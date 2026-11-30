@@ -14,6 +14,7 @@
 // that show are dirty and counted (what's under a bumper, inside an arch, behind a wheel can't be reached).
 
 import * as THREE from 'three';
+import type { Jobs, Layer, Tool } from '../data/CarJobs';
 
 /** How the player sees the car: the camera's field (degrees), how far and how high (degrees) it is, where it looks. */
 export interface CarView {
@@ -30,7 +31,7 @@ export const CAR = { length: 3.4, finer: 2 };
  */
 export const SMOOTH = { passes: 8, lambda: 0.5, mu: -0.53, crease: 60 };
 /** The faces that show: drawn from this many turns of the table, this many pixels square; a face showing this many at least. */
-const SEEN = { turns: 24, size: 320, least: 3 };
+const SEEN = { turns: 24, size: 320, least: 10 };
 /**
  * The look, live (the debug panel's Tuning changes it as it's drawn): the mud's colours, how patchy (its noise's scales) and
  * how much it darkens the paint under it; wet where the sponge has been: drying in `wetDry` seconds, the paint that much
@@ -41,7 +42,36 @@ export const LOOK = {
     wetDry: 2.6, wetDarken: 0.2, wetShine: 0.85, wetTight: 40, wetSheen: 0.22,
     /** Wet: drawn towards this darker blue (multiplied), this much, drying with it. */
     wetTint: '#4f78b4', wetTintAmount: 0.45,
+    /** Crusted mud (the power washer's): its colours, its grain, how dark its cracks. */
+    crustLight: '#6b5a44', crustDark: '#2e2419', crustScale: 13, crustCracks: 0.55,
+    /** Grime on the glass (the cloth's): its colour, how thick, its spots' size. */
+    grime: '#b7c0a8', grimeAmount: 0.62, grimeScale: 9,
+    /** Wax: the paint's mirror and highlight once waxed, how dull it is before (wax cars), the haze while it's rubbed in. */
+    waxRefl: 0.32, waxSpec: 1.4, waxDull: 0.45, waxHaze: 0.45,
 };
+
+/**
+ * What each tool takes off (a unit rubbed, or a second held for the washer, times the scene's rate): the sponge loose dirt,
+ * the washer crust (and some dirt), the cloth the glass's grime, the wax waxes. What's in the way stops it: dirt under crust
+ * can't be sponged; grime under dirt can't be wiped; only clean paint takes wax.
+ */
+export const WORK: Record<Tool, Partial<Record<Layer, number>>> = {
+    sponge: { dirt: 1 },
+    washer: { caked: 2.2, dirt: 1.2 },
+    cloth: { grime: 1 },
+    wax: { bare: 1 },
+    spray: { coat: 1 },
+    detail: {},
+};
+/** Where crust is (a noise over the car, more low down and on the wheels): over this much of it, roughly. */
+export const CRUST = { scale: 1.7, low: 0.55, wheels: 0.3, over: 0.78 };
+/** In the way: crust over the dirt, dirt over the grime, any of it over the paint to wax. */
+const BLOCK = { crust: 0.15, dirtOnGlass: 0.3, dirtyForWax: 0.08 };
+/**
+ * Done enough to count as done (what's left of a point under this can't be seen: the mud's patches, the crust's, the haze
+ * all fade out before it's gone): taken to nothing, so a car that looks clean is clean.
+ */
+export const SNAP: Record<Layer, number> = { dirt: 0.35, caked: 0.3, grime: 0.25, bare: 0.2, coat: 0.2 };
 
 /**
  * What each face is made of (tools/build-cars.mjs: _MAT), and how it looks: `refl` how much of the garage it mirrors face on
@@ -80,7 +110,65 @@ const SHARED = {
     uBase: { value: STUFF_ORDER.map((k) => STUFF[k].base) },
     uMetal: { value: STUFF_ORDER.map((k) => STUFF[k].metal) },
     uGlow: { value: STUFF_ORDER.map((k) => STUFF[k].glow) },
+    uCrustLight: { value: new THREE.Color(LOOK.crustLight) },
+    uCrustDark: { value: new THREE.Color(LOOK.crustDark) },
+    uCrustScale: { value: LOOK.crustScale },
+    uCrustCracks: { value: LOOK.crustCracks },
+    uGrime: { value: new THREE.Color(LOOK.grime) },
+    uGrimeAmount: { value: LOOK.grimeAmount },
+    uGrimeScale: { value: LOOK.grimeScale },
+    uWaxRefl: { value: LOOK.waxRefl },
+    uWaxSpec: { value: LOOK.waxSpec },
+    uWaxDull: { value: LOOK.waxDull },
+    uWaxHaze: { value: LOOK.waxHaze },
 };
+
+/** A layer to clean: how much at each point (1 all there, 0 gone), drawn by the material, and what's left of it all. */
+interface LayerData {
+    value: Float32Array;
+    attribute: THREE.BufferAttribute;
+    total: number;
+    left: number;
+}
+const LAYERS: Layer[] = ['dirt', 'caked', 'grime', 'bare', 'coat'];
+
+/**
+ * The car's parts (what the map shows, what flashes and pays when it's done): its front and back (the ends), its sides
+ * (left, right: as if sitting in it), its top (what faces up between the ends: roof, bonnet's back, windscreens), and each
+ * wheel. Every point is in one.
+ */
+export const PARTS = ['front', 'back', 'left', 'right', 'top', 'wheelFL', 'wheelFR', 'wheelBL', 'wheelBR'] as const;
+export type Part = (typeof PARTS)[number];
+/** The ends: this share of its length at each; the top: faces turned up this much at least. */
+const SPLIT = { ends: 0.24, up: 0.55 };
+/**
+ * Round the wheels: the body near a wheel (within `reach` of its radius from its hub, `side` of it across), facing at
+ * least `facing` towards it (-1: any way), or down. Hard to get at on a phone, so it's the wheel's: dirty and scrubbable,
+ * but not counted; clean as soon as its wheel's done.
+ */
+export const WELL = { reach: 1.6, side: 1.3, facing: -1, down: -0.3 };
+/** Details (decals) on a car at most, and the stripes' sizes (the car's own space: racing stripes' gap and width over
+ * its top; the side stripe's height, a share of the car's, and its thickness). */
+export const DETAIL = { most: 12, racingGap: 0.07, racingWidth: 0.13, sideAt: 0.45, sideWidth: 0.045 };
+
+/** A part's done at this share (what's left of it can be missed: it's cleaned off then); a wheel's sooner. */
+export const PART_DONE = 0.95;
+export const WHEEL_DONE = 0.75;
+/**
+ * The wheels, forgiving: a tool reaches this much further on them, and takes them off whichever way they face (a tyre's
+ * tread is a band seen edge on: only its side or rim is ever under the finger).
+ */
+export const WHEELS = { reach: 1.6 };
+/**
+ * A tool with a hard spot (the power washer): each layer it takes only within its own share of the tool's reach (crust in
+ * a bigger spot than dirt), full strength right across it and gone at its edge; nothing outside, not even wet (no soft
+ * ring round it hiding the jet). Tools without one (the pads) fade smoothly all the way out.
+ */
+export const BRUSH: Partial<Record<Tool, Partial<Record<Layer, number>>>> = { washer: { caked: 0.8, dirt: 0.45 }, spray: { coat: 0.9 } };
+/** The share a part's done at. */
+export const partDoneAt = (part: number): number => (PARTS[part].startsWith('wheel') ? WHEEL_DONE : PART_DONE);
+/** The flash when a part's done: how long (s). */
+const FLASH = { seconds: 1.1 };
 /** What's not counted (nor dirty): faces turned down past this, and those this low (of the car's height). */
 const UNDER = { facing: -0.55, low: 0.06 };
 
@@ -105,22 +193,58 @@ export class DirtyCar {
     public readonly collider: THREE.Mesh;
     private readonly mesh: THREE.Mesh;
     private readonly material: THREE.MeshLambertMaterial;
-    private readonly uniforms = { wash: { value: 1 }, roll: { value: 0 }, time: { value: 0 }, paint: { value: new THREE.Color() }, painted: { value: 0 } };
+    private readonly uniforms = {
+        wash: { value: 1 }, roll: { value: 0 }, time: { value: 0 }, paint: { value: new THREE.Color() }, painted: { value: 0 }, waxOn: { value: 0 },
+        /** The new colour sprayed on (a paint job), and whether it has one. */
+        coat: { value: new THREE.Color() }, coatOn: { value: 0 },
+        /** Details: each one's place (xyz) and size (w), its across (xyz), its facing (xyz) and shape (w), its colour; how many. */
+        decalAt: { value: Array.from({ length: DETAIL.most }, () => new THREE.Vector4()) },
+        decalU: { value: Array.from({ length: DETAIL.most }, () => new THREE.Vector3()) },
+        decalN: { value: Array.from({ length: DETAIL.most }, () => new THREE.Vector4()) },
+        decalColor: { value: Array.from({ length: DETAIL.most }, () => new THREE.Color()) },
+        decalCount: { value: 0 },
+        /** Stripes: racing (over its top) and side, each on (1) or off, and their colours; how tall the car is. */
+        racing: { value: 0 }, racingColor: { value: new THREE.Color() }, side: { value: 0 }, sideColor: { value: new THREE.Color() }, carTop: { value: 1 },
+        /** When each part was done (its flash), what's left to show up (a layer's number; -1: none), how strongly. */
+        flash: { value: PARTS.map(() => -100) }, reveal: { value: -1 }, revealOn: { value: 0 },
+    };
+    /** What's been sprayed on each point (0 to 1) and in what colour; the colour the paint gun has now. */
+    private readonly sprayed: Float32Array;
+    private readonly sprayedAttribute: THREE.BufferAttribute;
+    private readonly coatColor: Float32Array;
+    private readonly coatAttribute: THREE.BufferAttribute;
+    private readonly sprayColor = new THREE.Color(0xd8242a);
+    /** The details put on it, in order (the oldest goes when there are too many). */
+    private readonly decals: { kind: number; at: THREE.Vector3; u: THREE.Vector3; n: THREE.Vector3; size: number; color: THREE.Color }[] = [];
+    /** Each point's part, each part's share of what there is to clean and what's left of it, and which are done. */
+    private readonly part: Uint8Array;
+    private readonly partTotal = new Float64Array(PARTS.length);
+    private readonly partLeft = new Float64Array(PARTS.length);
+    private readonly partDone = PARTS.map(() => false);
+    /** Each part's middle (the car's own space). */
+    private readonly partMiddle: THREE.Vector3[] = PARTS.map(() => new THREE.Vector3());
     private readonly hubs: Map<number, Hub>;
     private readonly positions: Float32Array;
     private readonly normals: Float32Array;
     private readonly wheel: Float32Array;
-    private readonly dirt: Float32Array;
+    /** What each point is made of (STUFF_ORDER). */
+    private readonly mat: Float32Array;
+    /** What's on it to clean, and each point's share of the car (its faces' area; 0: not counted). */
+    private readonly layers: Record<Layer, LayerData>;
     private readonly weight: Float32Array;
-    private readonly dirtAttribute: THREE.BufferAttribute;
+    /** Each point's share of what counts (its weight, but 0 in a wheel's arch: that's done with its wheel). */
+    private readonly score: Float32Array;
+    /** In a wheel's arch: that wheel's part + 1 (0: not). */
+    private readonly well: Uint8Array;
+    /** Which points had each layer to start with (the parts' totals). */
+    private readonly had = {} as Record<Layer, Uint8Array>;
+    private readonly jobs: Jobs;
     /** When each point was last wet (seconds; the material dries it from then). */
     private readonly wetAt: Float32Array;
     private readonly wetAttribute: THREE.BufferAttribute;
     /** Points by grid cell (`cell` across): those near a spot, found quickly. */
     private readonly grid = new Map<number, number[]>();
     private readonly cell: number;
-    private total = 0;
-    private left = 0;
     /** Each low face became this many (as it was cut when it was made: Tuning may change CAR.finer since). */
     private readonly pieces: number;
     private shadow?: THREE.Mesh;
@@ -131,7 +255,11 @@ export class DirtyCar {
      * `reach`: the sponge's radius (the grid's cells are as big); `seen`: drawn for what the player can see, before it drives
      * in, so the dirt it arrives with is the dirt there is (no renderer: all of it but underneath).
      */
-    public constructor(model: THREE.Object3D, reach: number, seen?: { renderer: THREE.WebGLRenderer; view: CarView }) {
+    public constructor(model: THREE.Object3D, reach: number, seen?: { renderer: THREE.WebGLRenderer; view: CarView }, jobs: Jobs = { caked: false, grime: false, wax: false }) {
+        this.jobs = jobs;
+        this.uniforms.waxOn.value = jobs.wax ? 1 : 0;
+        this.uniforms.coatOn.value = jobs.paint !== undefined ? 1 : 0;
+        if (jobs.paint !== undefined) this.uniforms.coat.value.set(jobs.paint);
         const low = merged(model);
         this.collider = new THREE.Mesh(low, new THREE.MeshBasicMaterial({ visible: false }));
         this.hubs = hubsOf(low);
@@ -141,6 +269,7 @@ export class DirtyCar {
         this.positions = geometry.attributes.position.array as Float32Array;
         this.normals = geometry.attributes.normal.array as Float32Array;
         this.wheel = geometry.attributes.wheel.array as Float32Array;
+        this.mat = geometry.attributes.mat.array as Float32Array;
         // Each point's hub (its wheel's), for the material to roll it round.
         const count = this.positions.length / 3;
         const hub = new Float32Array(count * 4);
@@ -149,16 +278,40 @@ export class DirtyCar {
             if (h) hub.set([h.x, h.y, h.z, h.r], i * 4);
         }
         geometry.setAttribute('hub', new THREE.BufferAttribute(hub, 4));
-        this.dirt = new Float32Array(count);
         this.weight = new Float32Array(count);
-        this.dirtAttribute = new THREE.BufferAttribute(this.dirt, 1);
-        this.dirtAttribute.setUsage(THREE.DynamicDrawUsage);
-        geometry.setAttribute('dirt', this.dirtAttribute);
+        this.score = new Float32Array(count);
+        this.well = new Uint8Array(count);
+        const layers = {} as Record<Layer, LayerData>;
+        for (const name of LAYERS) {
+            const value = new Float32Array(count);
+            const attribute = new THREE.BufferAttribute(value, 1);
+            attribute.setUsage(THREE.DynamicDrawUsage);
+            geometry.setAttribute(name, attribute);
+            layers[name] = { value, attribute, total: 0, left: 0 };
+        }
+        this.layers = layers;
         this.wetAt = new Float32Array(count).fill(-1000);
         this.wetAttribute = new THREE.BufferAttribute(this.wetAt, 1);
         this.wetAttribute.setUsage(THREE.DynamicDrawUsage);
         geometry.setAttribute('wetAt', this.wetAttribute);
         this.cell = reach;
+        this.sprayed = new Float32Array(count);
+        this.sprayedAttribute = new THREE.BufferAttribute(this.sprayed, 1);
+        this.sprayedAttribute.setUsage(THREE.DynamicDrawUsage);
+        geometry.setAttribute('sprayed', this.sprayedAttribute);
+        this.coatColor = new Float32Array(count * 3);
+        this.coatAttribute = new THREE.BufferAttribute(this.coatColor, 3);
+        this.coatAttribute.setUsage(THREE.DynamicDrawUsage);
+        geometry.setAttribute('coatColor', this.coatAttribute);
+        this.part = new Uint8Array(count);
+        this.assignParts();
+        // What never changes, packed into one attribute (a GPU has only 16): its wheel, what it's made of, its part, whether
+        // it's in a wheel's arch.
+        const kind = new Float32Array(count * 4);
+        for (let i = 0; i < count; i++) kind.set([this.wheel[i], this.mat[i], this.part[i], this.well[i] ? 1 : 0], i * 4);
+        geometry.setAttribute('kind', new THREE.BufferAttribute(kind, 4));
+        geometry.deleteAttribute('wheel');
+        geometry.deleteAttribute('mat');
         this.shows = seen ? facesSeen(low, seen.renderer, seen.view) : null;
         this.fill(this.shows);
         this.material = dirtyMaterial(this.uniforms);
@@ -193,9 +346,78 @@ export class DirtyCar {
         return shadow;
     }
 
-    /** How clean it is (0 to 1). */
+    /** How clean it is (0 to 1): every layer it has, each by its area. */
     public get clean(): number {
-        return this.total > 0 ? 1 - Math.max(0, this.left) / this.total : 1;
+        let total = 0;
+        let left = 0;
+        for (const name of LAYERS) {
+            total += this.layers[name].total;
+            left += Math.max(0, this.layers[name].left);
+        }
+        return total > 0 ? 1 - left / total : 1;
+    }
+
+    /** How much of a part's been done (0 to 1; 1 if there's nothing on it), and whether there's anything on it. */
+    public partProgress(part: number): number {
+        return this.partTotal[part] > 0 ? 1 - Math.max(0, this.partLeft[part]) / this.partTotal[part] : 1;
+    }
+
+    public partHas(part: number): boolean {
+        return this.partTotal[part] > 0;
+    }
+
+    /** A part's middle (the car's own space). */
+    public partMiddleLocal(part: number): THREE.Vector3 {
+        return this.partMiddle[part].clone();
+    }
+
+    /** A part's middle (world). */
+    public partMiddleWorld(part: number): THREE.Vector3 {
+        return this.collider.localToWorld(this.partMiddle[part].clone());
+    }
+
+    /** Some of a part's points (world), for sparkles. */
+    public partPoints(part: number, most: number): THREE.Vector3[] {
+        const points: THREE.Vector3[] = [];
+        const count = this.part.length;
+        for (let tries = 0; tries < most * 30 && points.length < most; tries++) {
+            const i = Math.floor(Math.random() * count);
+            if (this.part[i] !== part || !this.weight[i]) continue;
+            points.push(this.collider.localToWorld(new THREE.Vector3().fromArray(this.positions, i * 3)));
+        }
+        return points;
+    }
+
+    /** The parts done since it was last asked (each flashes now); `all`: every part, done or not (it's finished). */
+    public takeDone(all = false): number[] {
+        const now = performance.now() / 1000;
+        const done: number[] = [];
+        PARTS.forEach((_, k) => {
+            if (this.partDone[k] || !this.partHas(k)) return;
+            if (!all && this.partProgress(k) < partDoneAt(k)) return;
+            this.partDone[k] = true;
+            this.uniforms.flash.value[k] = now;
+            this.cleanPart(k);
+            done.push(k);
+        });
+        return done;
+    }
+
+    /** What's left of a layer, shown up (pulsing orange), this strongly (0: not). */
+    public reveal(layer: Layer | null, strength: number): void {
+        this.uniforms.reveal.value = layer ? LAYERS.indexOf(layer) : -1;
+        this.uniforms.revealOn.value = layer ? strength : 0;
+    }
+
+    /** Whether it has this to clean at all. */
+    public has(layer: Layer): boolean {
+        return this.layers[layer].total > 0;
+    }
+
+    /** How much of this layer's been done (0 to 1; 1 if it has none). */
+    public progress(layer: Layer): number {
+        const data = this.layers[layer];
+        return data.total > 0 ? 1 - Math.max(0, data.left) / data.total : 1;
     }
 
     /** The clock its wet places dry by, and the look as it's tuned (each frame). */
@@ -213,6 +435,17 @@ export class DirtyCar {
         SHARED.uWetSheen.value = LOOK.wetSheen;
         SHARED.uWetTint.value.set(LOOK.wetTint);
         SHARED.uWetTintAmount.value = LOOK.wetTintAmount;
+        SHARED.uCrustLight.value.set(LOOK.crustLight);
+        SHARED.uCrustDark.value.set(LOOK.crustDark);
+        SHARED.uCrustScale.value = LOOK.crustScale;
+        SHARED.uCrustCracks.value = LOOK.crustCracks;
+        SHARED.uGrime.value.set(LOOK.grime);
+        SHARED.uGrimeAmount.value = LOOK.grimeAmount;
+        SHARED.uGrimeScale.value = LOOK.grimeScale;
+        SHARED.uWaxRefl.value = LOOK.waxRefl;
+        SHARED.uWaxSpec.value = LOOK.waxSpec;
+        SHARED.uWaxDull.value = LOOK.waxDull;
+        SHARED.uWaxHaze.value = LOOK.waxHaze;
         STUFF_ORDER.forEach((k, i) => {
             SHARED.uRefl.value[i] = STUFF[k].refl;
             SHARED.uRough.value[i] = STUFF[k].rough;
@@ -230,6 +463,99 @@ export class DirtyCar {
     public paint(color: THREE.ColorRepresentation | null): void {
         this.uniforms.painted.value = color === null ? 0 : 1;
         if (color !== null) this.uniforms.paint.value.set(color);
+    }
+
+    /**
+     * Debug: a tool over the whole car at once, one full pass: every point it can reach as if rubbed till it's done (what
+     * it's for gone; the washer's dirt only partly, as it does), what's in the way still in the way.
+     */
+    public workAll(tool: Tool): void {
+        const rates = WORK[tool];
+        const dirt = this.layers.dirt.value;
+        const caked = this.layers.caked.value;
+        const count = this.weight.length;
+        // (The layers in the order the tool takes them: crust before the dirt under it.)
+        for (const name of ['caked', 'dirt', 'grime', 'bare', 'coat'] as Layer[]) {
+            const rate = rates[name];
+            if (!rate) continue;
+            const data = this.layers[name];
+            for (let i = 0; i < count; i++) {
+                const has = data.value[i];
+                if (has <= 0 || !this.weight[i]) continue;
+                const inWay =
+                    (name === 'dirt' && tool === 'sponge' && caked[i] > BLOCK.crust) ||
+                    (name === 'grime' && dirt[i] > BLOCK.dirtOnGlass) ||
+                    ((name === 'bare' || name === 'coat') && (dirt[i] > BLOCK.dirtyForWax || caked[i] > BLOCK.dirtyForWax));
+                if (inWay) continue;
+                let next = Math.max(0, has - rate);
+                if (next < SNAP[name]) next = 0;
+                data.left -= (has - next) * this.score[i];
+                this.partLeft[this.part[i]] -= (has - next) * this.score[i];
+                data.value[i] = next;
+            }
+            data.attribute.needsUpdate = true;
+        }
+        if (tool !== 'wax') {
+            this.wetAt.fill(performance.now() / 1000);
+            this.wetAttribute.needsUpdate = true;
+        }
+    }
+
+    /** The colour the paint gun sprays now. */
+    public setSprayColor(color: number): void {
+        this.sprayColor.set(color);
+    }
+
+    /**
+     * A detail put on (the car's own space: where, which way it faces), this shape (DECALS' number), size and colour; it
+     * lies level (its up as near the car's up as it can be).
+     */
+    public addDecal(kind: number, at: THREE.Vector3, normal: THREE.Vector3, size: number, color: number): void {
+        const n = normal.clone().normalize();
+        const forward = new THREE.Vector3(1, 0, 0);
+        const u = forward.sub(n.clone().multiplyScalar(forward.dot(n)));
+        if (u.lengthSq() < 1e-4) u.set(0, 0, 1).sub(n.clone().multiplyScalar(n.z));
+        u.normalize();
+        // (Its up, n x u, pointing up the car, not down: else turned round.)
+        if (new THREE.Vector3().crossVectors(n, u).y < 0) u.negate();
+        if (this.decals.length >= DETAIL.most) this.decals.shift();
+        this.decals.push({ kind, at: at.clone(), u, n, size, color: new THREE.Color(color) });
+        this.syncDecals();
+    }
+
+    /** The last detail taken off. */
+    public undoDecal(): void {
+        this.decals.pop();
+        this.syncDecals();
+    }
+
+    /** Stripes on (a colour) or off (null): racing stripes over its top, or a stripe along its sides. */
+    public setStripe(kind: 'racing' | 'side', color: number | null): void {
+        const on = kind === 'racing' ? this.uniforms.racing : this.uniforms.side;
+        on.value = color === null ? 0 : 1;
+        if (color !== null) (kind === 'racing' ? this.uniforms.racingColor : this.uniforms.sideColor).value.set(color);
+    }
+
+    private syncDecals(): void {
+        const u = this.uniforms;
+        this.decals.forEach((decal, k) => {
+            u.decalAt.value[k].set(decal.at.x, decal.at.y, decal.at.z, decal.size);
+            u.decalU.value[k].copy(decal.u);
+            u.decalN.value[k].set(decal.n.x, decal.n.y, decal.n.z, decal.kind);
+            u.decalColor.value[k].copy(decal.color);
+        });
+        u.decalCount.value = this.decals.length;
+    }
+
+    /** Debug: these layers done at once (all their points clean, nothing of them left). */
+    public cleanOut(layers: Layer[]): void {
+        for (const name of layers) {
+            const data = this.layers[name];
+            data.value.fill(0);
+            data.left = 0;
+            data.attribute.needsUpdate = true;
+        }
+        this.recountParts();
     }
 
     /** Debug: dirty all over again (where it was), unwashed. */
@@ -267,13 +593,18 @@ export class DirtyCar {
         for (let i = 0; i < count; i += 3) {
             if (!this.wheel[i] || !this.weight[i] || shows.has(Math.floor(i / 3 / this.pieces))) continue;
             for (let k = 0; k < 3; k++) {
-                this.left -= this.dirt[i + k] * this.weight[i + k];
-                this.total -= this.weight[i + k];
-                this.dirt[i + k] = 0;
+                for (const name of LAYERS) {
+                    const data = this.layers[name];
+                    data.left -= data.value[i + k] * this.score[i + k];
+                    if (data.value[i + k] > 0) data.total -= this.score[i + k];
+                    data.value[i + k] = 0;
+                }
                 this.weight[i + k] = 0;
+                this.score[i + k] = 0;
             }
         }
-        this.dirtAttribute.needsUpdate = true;
+        for (const name of LAYERS) this.layers[name].attribute.needsUpdate = true;
+        this.recountParts();
     }
 
     /** Points of the wheels turned round their hubs, as the material turns them for `roll`. */
@@ -297,7 +628,8 @@ export class DirtyCar {
 
     /**
      * The dirt as it starts: on every face that faces up enough, isn't under it, and (`shows`: the low faces that can be
-     * seen) can be reached; each point's share of its face's area. And the grid of those points.
+     * seen) can be reached; each point's share of its face's area. Its jobs: crust in patches (more low down and on the
+     * wheels), grime on all its glass, all its paint to wax. And the grid of those points.
      */
     private fill(shows: Set<number> | null): void {
         const count = this.positions.length / 3;
@@ -314,7 +646,15 @@ export class DirtyCar {
         const c = new THREE.Vector3();
         const ab = new THREE.Vector3();
         const ac = new THREE.Vector3();
-        this.total = 0;
+        for (const name of LAYERS) {
+            this.layers[name].value.fill(0);
+            this.layers[name].total = 0;
+        }
+        const seed = Math.random() * 100;
+        const dirt = this.layers.dirt.value;
+        const caked = this.layers.caked.value;
+        const grime = this.layers.grime.value;
+        const bare = this.layers.bare.value;
         for (let i = 0; i < count; i += 3) {
             a.fromArray(this.positions, i * 3);
             b.fromArray(this.positions, i * 3 + 3);
@@ -328,13 +668,46 @@ export class DirtyCar {
             const showing = !shows || shows.has(Math.floor(i / 3 / pieces));
             const counted = up > UNDER.facing && !low && showing;
             for (let k = 0; k < 3; k++) {
-                this.dirt[i + k] = counted ? 1 : 0;
-                this.weight[i + k] = counted ? area / 3 : 0;
-                this.total += counted ? area / 3 : 0;
+                const j = i + k;
+                this.weight[j] = counted ? area / 3 : 0;
+                this.score[j] = counted && !this.well[j] ? area / 3 : 0;
+                if (!counted) continue;
+                // (Some cars dirty only in patches, more low down.)
+                const cover = this.jobs.cover ?? 1;
+                if (cover >= 1) dirt[j] = 1;
+                else {
+                    const y = (this.positions[j * 3 + 1] - bottom) / height;
+                    const n = valueNoise(this.positions[j * 3] * 1.3 + seed * 2, this.positions[j * 3 + 1] * 1.3, this.positions[j * 3 + 2] * 1.3);
+                    if (n * 0.75 + (1 - y) * 0.45 > 1.05 - cover * 0.85) dirt[j] = 1;
+                }
+                const stuff = Math.round(this.mat[j]);
+                if (this.jobs.grime && stuff === 1) grime[j] = 1;
+                if (this.jobs.wax && stuff === 0) bare[j] = 1;
+                if (this.jobs.paint !== undefined && stuff === 0) this.layers.coat.value[j] = 1;
+                if (this.jobs.caked) {
+                    const y = (this.positions[j * 3 + 1] - bottom) / height;
+                    const n = valueNoise(this.positions[j * 3] * CRUST.scale + seed, this.positions[j * 3 + 1] * CRUST.scale, this.positions[j * 3 + 2] * CRUST.scale);
+                    if (n + (1 - y) * CRUST.low + (this.wheel[j] ? CRUST.wheels : 0) > CRUST.over + CRUST.low * 0.5) caked[j] = 1;
+                }
             }
         }
-        this.left = this.total;
-        this.dirtAttribute.needsUpdate = true;
+        for (const name of LAYERS) {
+            const data = this.layers[name];
+            const had = new Uint8Array(count);
+            let total = 0;
+            for (let j = 0; j < count; j++) {
+                if (data.value[j] <= 0) continue;
+                total += this.score[j];
+                had[j] = 1;
+            }
+            this.had[name] = had;
+            data.total = total;
+            data.left = total;
+            data.attribute.needsUpdate = true;
+        }
+        this.partDone.fill(false);
+        this.uniforms.flash.value.fill(-100);
+        this.recountParts();
         this.grid.clear();
         for (let i = 0; i < count; i++) {
             if (!this.weight[i]) continue;
@@ -345,21 +718,116 @@ export class DirtyCar {
         }
     }
 
+    /** Each point's part: a wheel's by its hub (front or back, left or right), else by where it is and which way it faces. */
+    private assignParts(): void {
+        const box = new THREE.Box3();
+        const v = new THREE.Vector3();
+        const count = this.part.length;
+        for (let i = 0; i < count; i++) box.expandByPoint(v.fromArray(this.positions, i * 3));
+        const length = box.max.x - box.min.x;
+        const front = box.max.x - length * SPLIT.ends;
+        const back = box.min.x + length * SPLIT.ends;
+        const middle = (box.min.z + box.max.z) / 2;
+        const sums = PARTS.map(() => new THREE.Vector3());
+        const counts = new Float64Array(PARTS.length);
+        for (let i = 0; i < count; i++) {
+            const x = this.positions[i * 3];
+            const z = this.positions[i * 3 + 2];
+            let part: Part;
+            const hub = this.wheel[i] ? this.hubs.get(this.wheel[i]) : this.archOf(i);
+            // (Right is +z: facing +x, standing up.)
+            if (hub) part = hub.x > 0 ? (hub.z > middle ? 'wheelFR' : 'wheelFL') : hub.z > middle ? 'wheelBR' : 'wheelBL';
+            else if (x > front) part = 'front';
+            else if (x < back) part = 'back';
+            else if (this.normals[i * 3 + 1] > SPLIT.up) part = 'top';
+            else part = z > middle ? 'right' : 'left';
+            const k = PARTS.indexOf(part);
+            this.part[i] = k;
+            if (!this.wheel[i] && hub) this.well[i] = k + 1;
+            sums[k].add(v.fromArray(this.positions, i * 3));
+            counts[k]++;
+        }
+        PARTS.forEach((_, k) => this.partMiddle[k].copy(counts[k] ? sums[k].divideScalar(counts[k]) : box.getCenter(v)));
+        this.uniforms.carTop.value = box.max.y;
+    }
+
+    /** The wheel whose arch a point of the body is in (near its hub, facing into the arch), if any. */
+    private archOf(i: number): Hub | undefined {
+        const x = this.positions[i * 3];
+        const y = this.positions[i * 3 + 1];
+        const z = this.positions[i * 3 + 2];
+        for (const hub of this.hubs.values()) {
+            const dx = hub.x - x;
+            const dy = hub.y - y;
+            const round = Math.hypot(dx, dy);
+            if (round > hub.r * WELL.reach || Math.abs(z - hub.z) > hub.r * WELL.side) continue;
+            const nx = this.normals[i * 3];
+            const ny = this.normals[i * 3 + 1];
+            const towards = round > 1e-5 ? (nx * dx + ny * dy) / round : 0;
+            if (towards > WELL.facing || ny < WELL.down) return hub;
+        }
+        return undefined;
+    }
+
+    /** A part done: what's left on it cleaned off (every layer; a wheel's surroundings with it), counted as done. */
+    private cleanPart(part: number): void {
+        const count = this.part.length;
+        for (const name of LAYERS) {
+            const data = this.layers[name];
+            let any = false;
+            for (let i = 0; i < count; i++) {
+                if (this.part[i] !== part || data.value[i] <= 0) continue;
+                data.left -= data.value[i] * this.score[i];
+                this.partLeft[part] -= data.value[i] * this.score[i];
+                data.value[i] = 0;
+                any = true;
+            }
+            if (any) data.attribute.needsUpdate = true;
+        }
+    }
+
+    /** Each part's total and what's left of it, from the layers as they are. */
+    private recountParts(): void {
+        this.partTotal.fill(0);
+        this.partLeft.fill(0);
+        const count = this.part.length;
+        for (const name of LAYERS) {
+            const value = this.layers[name].value;
+            for (let i = 0; i < count; i++) {
+                if (!this.weight[i]) continue;
+                // (A point that had this layer: counted in its total once, what's left of it in its left.)
+                const had = this.had[name][i];
+                if (!had) continue;
+                this.partTotal[this.part[i]] += this.score[i];
+                this.partLeft[this.part[i]] += value[i] * this.score[i];
+            }
+        }
+    }
+
     private key(x: number, y: number, z: number): number {
         return cellKey(Math.floor(x / this.cell), Math.floor(y / this.cell), Math.floor(z / this.cell));
     }
 
     /**
-     * The sponge at a point (the car's own space), facing `normal`: dirt off within `radius`, most at its middle, `amount`
-     * of it (how much it was moved). Only what faces the sponge (not through the car to its other side). The clean that came.
+     * A tool at a point (the car's own space), facing `normal`: what it's for taken off within `radius`, most at its middle,
+     * `amount` of it (how far it was rubbed, or how long the washer was held). Only what faces it (not through the car to its
+     * other side). The clean that came, and how much it touched that it couldn't do (what's in the way: crust under the
+     * sponge, dirt under the cloth, dirty paint under the wax).
      */
-    public scrub(point: THREE.Vector3, normal: THREE.Vector3, radius: number, amount: number): number {
+    public work(tool: Tool, point: THREE.Vector3, normal: THREE.Vector3, radius: number, amount: number): { gained: number; blocked: number } {
         const r2 = radius * radius;
-        const before = this.left;
+        const wheelR2 = r2 * WHEELS.reach * WHEELS.reach;
+        const before = this.clean;
         const now = performance.now() / 1000;
-        let changed = false;
+        const rates = WORK[tool];
+        const dirt = this.layers.dirt;
+        const caked = this.layers.caked;
+        let blocked = 0;
         let wet = false;
-        const span = Math.ceil(radius / this.cell);
+        const wets = tool !== 'wax';
+        const changed = new Set<Layer>();
+        let sprayedSome = false;
+        const span = Math.ceil((radius * WHEELS.reach) / this.cell);
         const cx = Math.floor(point.x / this.cell);
         const cy = Math.floor(point.y / this.cell);
         const cz = Math.floor(point.z / this.cell);
@@ -371,22 +839,73 @@ export class DirtyCar {
                 const dy = this.positions[i * 3 + 1] - point.y;
                 const dz = this.positions[i * 3 + 2] - point.z;
                 const d2 = dx * dx + dy * dy + dz * dz;
-                if (d2 > r2) continue;
-                if (this.normals[i * 3] * normal.x + this.normals[i * 3 + 1] * normal.y + this.normals[i * 3 + 2] * normal.z < 0.15) continue;
+                const onWheel = this.wheel[i] > 0;
+                const limit = onWheel ? wheelR2 : r2;
+                if (d2 > limit) continue;
+                // (A hard spot: nothing outside its biggest.)
+                const brush = BRUSH[tool];
+                const d = Math.sqrt(d2);
+                const reach = Math.sqrt(limit);
+                if (brush && d > reach * Math.max(...Object.values(brush))) continue;
+                if (!onWheel && this.normals[i * 3] * normal.x + this.normals[i * 3 + 1] * normal.y + this.normals[i * 3 + 2] * normal.z < 0.15) continue;
                 // Wet now (clean or not), drying from here.
-                this.wetAt[i] = now;
-                wet = true;
-                const dirt = this.dirt[i];
-                if (dirt <= 0) continue;
-                const next = Math.max(0, dirt - amount * (1 - d2 / r2));
-                this.left -= (dirt - next) * this.weight[i];
-                this.dirt[i] = next;
-                changed = true;
+                if (wets) {
+                    this.wetAt[i] = now;
+                    wet = true;
+                }
+                const soft = amount * (1 - d2 / limit);
+                // The paint gun on the paint (clean): sprayed on, in its colour, in its spot.
+                if (tool === 'spray' && Math.round(this.mat[i]) === 0 && dirt.value[i] <= BLOCK.dirtyForWax && caked.value[i] <= BLOCK.dirtyForWax) {
+                    const spot = reach * (brush?.coat ?? 1);
+                    if (d <= spot) {
+                        const s = amount * (1 - Math.pow(d / spot, 4));
+                        this.sprayed[i] = Math.min(1, this.sprayed[i] + s);
+                        const k = Math.min(1, s * 1.5);
+                        this.coatColor[i * 3] += (this.sprayColor.r - this.coatColor[i * 3]) * k;
+                        this.coatColor[i * 3 + 1] += (this.sprayColor.g - this.coatColor[i * 3 + 1]) * k;
+                        this.coatColor[i * 3 + 2] += (this.sprayColor.b - this.coatColor[i * 3 + 2]) * k;
+                        sprayedSome = true;
+                    }
+                }
+                for (const name of LAYERS) {
+                    const rate = rates[name];
+                    const data = this.layers[name];
+                    const has = data.value[i];
+                    if (!rate || has <= 0) continue;
+                    // (A hard spot: this layer's own, flat across, falling off only at its very edge.)
+                    let strength = soft;
+                    if (brush) {
+                        const spot = reach * (brush[name] ?? 0);
+                        if (d > spot) continue;
+                        strength = amount * (1 - Math.pow(d / spot, 4));
+                    }
+                    // What's in the way.
+                    const inWay =
+                        (name === 'dirt' && tool === 'sponge' && caked.value[i] > BLOCK.crust) ||
+                        (name === 'grime' && dirt.value[i] > BLOCK.dirtOnGlass) ||
+                        ((name === 'bare' || name === 'coat') && (dirt.value[i] > BLOCK.dirtyForWax || caked.value[i] > BLOCK.dirtyForWax));
+                    if (inWay) {
+                        blocked += this.weight[i];
+                        continue;
+                    }
+                    let next = Math.max(0, has - strength * rate);
+                    if (next < SNAP[name]) next = 0;
+                    data.left -= (has - next) * this.score[i];
+                    this.partLeft[this.part[i]] -= (has - next) * this.score[i];
+                    data.value[i] = next;
+                    changed.add(name);
+                }
+                // The sponge on crust (nothing of it to take): in the way too.
+                if (tool === 'sponge' && caked.value[i] > BLOCK.crust) blocked += this.weight[i];
             }
         }
-        if (changed) this.dirtAttribute.needsUpdate = true;
+        for (const name of changed) this.layers[name].attribute.needsUpdate = true;
         if (wet) this.wetAttribute.needsUpdate = true;
-        return this.total > 0 ? (before - this.left) / this.total : 0;
+        if (sprayedSome) {
+            this.sprayedAttribute.needsUpdate = true;
+            this.coatAttribute.needsUpdate = true;
+        }
+        return { gained: this.clean - before, blocked };
     }
 
     /** All that's left, gone (in `seconds`): the last of it washed off once it's nearly clean. */
@@ -399,7 +918,22 @@ export class DirtyCar {
                 this.uniforms.wash.value = from * (1 - t);
                 if (t < 1) requestAnimationFrame(step);
                 else {
-                    this.left = 0;
+                    const want = this.jobs.paint !== undefined ? new THREE.Color(this.jobs.paint) : null;
+                    const had = this.had.coat;
+                    for (let i = 0; want && had && i < this.sprayed.length; i++) {
+                        if (!had[i] || this.sprayed[i] >= 0.5) continue;
+                        this.sprayed[i] = 1;
+                        this.coatColor.set([want.r, want.g, want.b], i * 3);
+                    }
+                    this.sprayedAttribute.needsUpdate = true;
+                    this.coatAttribute.needsUpdate = true;
+                    for (const name of LAYERS) {
+                        this.layers[name].left = 0;
+                        this.layers[name].value.fill(0);
+                        this.layers[name].attribute.needsUpdate = true;
+                    }
+                    this.partLeft.fill(0);
+                    this.uniforms.wash.value = 1;
                     done();
                 }
             };
@@ -421,6 +955,29 @@ export class DirtyCar {
 let shadowTexture: THREE.CanvasTexture | null = null;
 
 const cellKey = (x: number, y: number, z: number): number => ((x * 73856093) ^ (y * 19349663) ^ (z * 83492791)) | 0;
+
+/** A smooth noise over space (0 to 1): where the crust goes. */
+function valueNoise(x: number, y: number, z: number): number {
+    const hash = (a: number, b: number, c: number) => {
+        const h = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453;
+        return h - Math.floor(h);
+    };
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const iz = Math.floor(z);
+    const fx = x - ix;
+    const fy = y - iy;
+    const fz = z - iz;
+    const u = fx * fx * (3 - 2 * fx);
+    const v = fy * fy * (3 - 2 * fy);
+    const w = fz * fz * (3 - 2 * fz);
+    const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+    const x00 = lerp(hash(ix, iy, iz), hash(ix + 1, iy, iz), u);
+    const x10 = lerp(hash(ix, iy + 1, iz), hash(ix + 1, iy + 1, iz), u);
+    const x01 = lerp(hash(ix, iy, iz + 1), hash(ix + 1, iy, iz + 1), u);
+    const x11 = lerp(hash(ix, iy + 1, iz + 1), hash(ix + 1, iy + 1, iz + 1), u);
+    return lerp(lerp(x00, x10, v), lerp(x01, x11, v), w);
+}
 
 // ---------------------------------------------------------------- building it
 
@@ -704,7 +1261,7 @@ function facesSeen(low: THREE.BufferGeometry, renderer: THREE.WebGLRenderer, vie
  * The paint (its vertices' colours), under mud where there's dirt: patches over the car's own space, darker in their
  * depths. The wheels turned round their hubs as far as it's rolled (`roll`).
  */
-function dirtyMaterial(uniforms: { wash: { value: number }; roll: { value: number }; time: { value: number }; paint: { value: THREE.Color }; painted: { value: number } }): THREE.MeshLambertMaterial {
+function dirtyMaterial(uniforms: DirtyCar['uniforms']): THREE.MeshLambertMaterial {
     const material = new THREE.MeshLambertMaterial({ vertexColors: true });
     material.onBeforeCompile = (shader) => {
         shader.uniforms.uWash = uniforms.wash;
@@ -712,14 +1269,42 @@ function dirtyMaterial(uniforms: { wash: { value: number }; roll: { value: numbe
         shader.uniforms.uTime = uniforms.time;
         shader.uniforms.uPaint = uniforms.paint;
         shader.uniforms.uPainted = uniforms.painted;
+        shader.uniforms.uWaxOn = uniforms.waxOn;
+        shader.uniforms.uDecalAt = uniforms.decalAt;
+        shader.uniforms.uDecalU = uniforms.decalU;
+        shader.uniforms.uDecalN = uniforms.decalN;
+        shader.uniforms.uDecalColor = uniforms.decalColor;
+        shader.uniforms.uDecalCount = uniforms.decalCount;
+        shader.uniforms.uRacing = uniforms.racing;
+        shader.uniforms.uRacingColor = uniforms.racingColor;
+        shader.uniforms.uSide = uniforms.side;
+        shader.uniforms.uSideColor = uniforms.sideColor;
+        shader.uniforms.uCarTop = uniforms.carTop;
+        shader.uniforms.uFlash = uniforms.flash;
+        shader.uniforms.uReveal = uniforms.reveal;
+        shader.uniforms.uRevealOn = uniforms.revealOn;
         Object.assign(shader.uniforms, SHARED);
         shader.vertexShader = shader.vertexShader
             .replace('#include <common>', `#include <common>
 attribute float dirt;
-attribute float wheel;
+attribute float caked;
+attribute float grime;
+attribute float bare;
+attribute float coat;
+varying float vCoat;
+attribute float sprayed;
+attribute vec3 coatColor;
+varying float vSprayed;
+varying vec3 vCoatColor;
+varying vec3 vObjN;
+varying float vCaked;
+varying float vGrime;
+varying float vBare;
+varying float vPart;
+varying float vArch;
+attribute vec4 kind;
 attribute vec4 hub;
 attribute float wetAt;
-attribute float mat;
 varying float vMat;
 uniform float uRoll;
 uniform float uTime;
@@ -729,11 +1314,20 @@ varying float vWet;
 varying vec3 vObj;
 vec2 rollTurn(vec2 v, float a) { float c = cos(a); float s = sin(a); return vec2(v.x * c - v.y * s, v.x * s + v.y * c); }`)
             .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
-if (wheel > 0.5) objectNormal.xy = rollTurn(objectNormal.xy, -uRoll / max(hub.w, 0.001));`)
+if (kind.x > 0.5) objectNormal.xy = rollTurn(objectNormal.xy, -uRoll / max(hub.w, 0.001));`)
             .replace('#include <begin_vertex>', `#include <begin_vertex>
-if (wheel > 0.5) transformed.xy = rollTurn(transformed.xy - hub.xy, -uRoll / max(hub.w, 0.001)) + hub.xy;
+if (kind.x > 0.5) transformed.xy = rollTurn(transformed.xy - hub.xy, -uRoll / max(hub.w, 0.001)) + hub.xy;
 vDirt = dirt;
-vMat = mat;
+vCaked = caked;
+vPart = kind.z;
+vArch = kind.w;
+vGrime = grime;
+vBare = bare;
+vCoat = coat;
+vSprayed = sprayed;
+vCoatColor = coatColor;
+vObjN = objectNormal;
+vMat = kind.y;
 vWet = smoothstep(0.0, 1.0, 1.0 - (uTime - wetAt) / uWetDry);
 vObj = transformed;`);
         shader.fragmentShader = shader.fragmentShader
@@ -753,6 +1347,48 @@ uniform float uWetTintAmount;
 uniform samplerCube uEnv;
 uniform float uEnvBlur;
 uniform vec3 uPaint;
+varying float vCoat;
+varying float vSprayed;
+varying vec3 vCoatColor;
+varying vec3 vObjN;
+uniform vec4 uDecalAt[${DETAIL.most}];
+uniform vec3 uDecalU[${DETAIL.most}];
+uniform vec4 uDecalN[${DETAIL.most}];
+uniform vec3 uDecalColor[${DETAIL.most}];
+uniform int uDecalCount;
+uniform float uRacing;
+uniform vec3 uRacingColor;
+uniform float uSide;
+uniform vec3 uSideColor;
+uniform float uCarTop;
+float decalDot2(vec2 v) { return dot(v, v); }
+/** A five-pointed star (Inigo Quilez's). */
+float sdStar5(vec2 p, float r, float rf) {
+    const vec2 k1 = vec2(0.809016994375, -0.587785252292);
+    const vec2 k2 = vec2(-0.809016994375, -0.587785252292);
+    p.x = abs(p.x);
+    p -= 2.0 * max(dot(k1, p), 0.0) * k1;
+    p -= 2.0 * max(dot(k2, p), 0.0) * k2;
+    p.x = abs(p.x);
+    p.y -= r;
+    vec2 ba = rf * vec2(-k1.y, k1.x) - vec2(0.0, 1.0);
+    float h = clamp(dot(p, ba) / dot(ba, ba), 0.0, r);
+    return length(p - ba * h) * sign(p.y * ba.x - p.x * ba.y);
+}
+/** A heart (Inigo Quilez's), point down. */
+float sdHeart(vec2 p) {
+    p.x = abs(p.x);
+    if (p.y + p.x > 1.0) return sqrt(decalDot2(p - vec2(0.25, 0.75))) - sqrt(2.0) / 4.0;
+    return sqrt(min(decalDot2(p - vec2(0.0, 1.0)), decalDot2(p - 0.5 * max(p.x + p.y, 0.0)))) * sign(p.x - p.y);
+}
+/** A detail's shape (DECALS: star, ring, heart, diamond, checker), -1 to 1 across: under 0 inside. */
+float decalShape(int kind, vec2 p) {
+    if (kind == 0) return sdStar5(p * vec2(1.0, -1.0) * -1.0, 0.95, 0.45);
+    if (kind == 1) return min(abs(length(p) - 0.68) - 0.16, length(p) - 0.26);
+    if (kind == 2) return sdHeart(p * 0.62 + vec2(0.0, 0.52)) / 0.62;
+    if (kind == 3) return (abs(p.x) * 0.75 + abs(p.y) - 0.92) * 0.7;
+    return max(abs(p.x), abs(p.y)) - 0.86;
+}
 uniform float uPainted;
 uniform float uRefl[6];
 uniform float uRough[6];
@@ -760,9 +1396,32 @@ uniform float uSpec[6];
 uniform float uBase[6];
 uniform float uMetal[6];
 uniform float uGlow[6];
+uniform vec3 uCrustLight;
+uniform vec3 uCrustDark;
+uniform float uCrustScale;
+uniform float uCrustCracks;
+uniform vec3 uGrime;
+uniform float uGrimeAmount;
+uniform float uGrimeScale;
+uniform float uWaxOn;
+uniform float uWaxRefl;
+uniform float uWaxSpec;
+uniform float uWaxDull;
+uniform float uWaxHaze;
+uniform float uTime;
+uniform float uFlash[9];
+uniform float uReveal;
+uniform float uRevealOn;
+varying float vPart;
+varying float vArch;
 varying float vMat;
-/** How much mud's over this pixel (the colour's part sets it; the light's part reads it). */
+varying float vCaked;
+varying float vGrime;
+varying float vBare;
+/** How much mud's over this pixel (the colour's part sets it; the light's part reads it), grime, and wax. */
 float gMud;
+float gGrime;
+float gWax;
 varying float vDirt;
 varying float vWet;
 varying vec3 vObj;
@@ -784,6 +1443,44 @@ if (uPainted > 0.5 && int(vMat + 0.5) == 0) {
     float shade = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
     diffuseColor.rgb = uPaint * clamp(0.35 + shade * 1.3, 0.3, 1.4);
 }
+if (int(vMat + 0.5) == 0) {
+    // Paint sprayed on (the paint only): its colour, in the old one's shade, as far as it's been sprayed (a sprayed,
+    // slightly mottled edge).
+    float sprayed = clamp(vSprayed, 0.0, 1.0);
+    float cover = smoothstep(0.15, 0.85, sprayed + (mudNoise(vObj * 22.0) - 0.5) * 0.35 * (1.0 - sprayed));
+    float tone = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vCoatColor * clamp(0.35 + tone * 1.3, 0.3, 1.4), cover);
+    // Stripes: racing, over its top (two bands either side of the middle); along its sides.
+    vec3 on = normalize(vObjN);
+    if (uRacing > 0.5 && on.y > 0.3) {
+        float z = abs(vObj.z);
+        float band = smoothstep(${DETAIL.racingGap.toFixed(3)}, ${(DETAIL.racingGap + 0.008).toFixed(3)}, z) * (1.0 - smoothstep(${(DETAIL.racingGap + DETAIL.racingWidth).toFixed(3)}, ${(DETAIL.racingGap + DETAIL.racingWidth + 0.008).toFixed(3)}, z));
+        diffuseColor.rgb = mix(diffuseColor.rgb, uRacingColor, band);
+    }
+    if (uSide > 0.5 && abs(on.z) > 0.45) {
+        float band = 1.0 - smoothstep(${DETAIL.sideWidth.toFixed(3)}, ${(DETAIL.sideWidth + 0.008).toFixed(3)}, abs(vObj.y - uCarTop * ${DETAIL.sideAt.toFixed(3)}));
+        diffuseColor.rgb = mix(diffuseColor.rgb, uSideColor, band);
+    }
+    // Details: each laid on the paint from its own facing (not through the car), a white edge round it.
+    for (int k = 0; k < ${DETAIL.most}; k++) {
+        if (k >= uDecalCount) break;
+        vec3 d = vObj - uDecalAt[k].xyz;
+        float size = uDecalAt[k].w;
+        vec3 n = uDecalN[k].xyz;
+        if (abs(dot(d, n)) > size * 0.6 || dot(on, n) < 0.25) continue;
+        vec3 u = uDecalU[k];
+        vec2 p = vec2(dot(d, u), dot(d, cross(n, u))) / size;
+        if (max(abs(p.x), abs(p.y)) > 1.2) continue;
+        int kind = int(uDecalN[k].w + 0.5);
+        float sd = decalShape(kind, p);
+        float fill = 1.0 - smoothstep(-0.02, 0.02, sd);
+        float edge = (1.0 - smoothstep(0.05, 0.09, sd)) - fill;
+        vec3 color = uDecalColor[k];
+        if (kind == 4) color = mod(floor(p.x * 3.0 + 3.0) + floor(p.y * 3.0 + 3.0), 2.0) < 1.0 ? color : vec3(0.95);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97), clamp(edge, 0.0, 1.0));
+        diffuseColor.rgb = mix(diffuseColor.rgb, color, fill);
+    }
+}
 {
     float d = clamp(vDirt * uWash, 0.0, 1.0);
     float n = mudNoise(vObj * uMudScale) * 0.65 + mudNoise(vObj * uMudFine) * 0.35;
@@ -791,6 +1488,23 @@ if (uPainted > 0.5 && int(vMat + 0.5) == 0) {
     vec3 mudColor = mix(uDark, uMud, mudNoise(vObj * 5.0 + 7.0));
     diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - uMudDim * d), mudColor, mud * 0.94);
     gMud = mud * 0.94;
+    // Crust: thick, dark, grainy, cracked; in its own patches.
+    float c = clamp(vCaked * uWash, 0.0, 1.0);
+    float crust = smoothstep(0.08, 0.3, c * 1.25 - (1.0 - mudNoise(vObj * 2.3 + 3.0)) * 0.4);
+    float grain = mudNoise(vObj * uCrustScale);
+    float crack = 1.0 - smoothstep(0.0, 0.035, abs(mudNoise(vObj * uCrustScale * 0.45 + 11.0) - 0.5));
+    vec3 crustColor = mix(uCrustDark, uCrustLight, grain) * (0.8 + 0.4 * mudNoise(vObj * uCrustScale * 2.7));
+    crustColor *= 1.0 - uCrustCracks * crack;
+    diffuseColor.rgb = mix(diffuseColor.rgb, crustColor, crust);
+    gMud = max(gMud, crust);
+    // Grime on the glass: a milky film, thicker in spots.
+    float g = clamp(vGrime * uWash, 0.0, 1.0);
+    gGrime = g * (0.55 + 0.45 * smoothstep(0.3, 0.75, mudNoise(vObj * uGrimeScale))) * uGrimeAmount;
+    diffuseColor.rgb = mix(diffuseColor.rgb, uGrime, gGrime);
+    // Wax (paint, on wax cars): how much it's had; a haze while it's half rubbed in.
+    gWax = int(vMat + 0.5) == 0 ? uWaxOn * (1.0 - clamp(vBare * uWash, 0.0, 1.0)) : 0.0;
+    float haze = clamp(1.0 - abs(vBare * 2.0 - 1.0), 0.0, 1.0) * uWaxOn * float(int(vMat + 0.5) == 0) * uWash;
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95), haze * uWaxHaze * 0.6);
     // Wet: a little darker, and towards a deep blue, as water is; drying with it.
     diffuseColor.rgb *= 1.0 - uWetDarken * vWet;
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * uWetTint, uWetTintAmount * vWet);
@@ -799,17 +1513,20 @@ if (uPainted > 0.5 && int(vMat + 0.5) == 0) {
     // What it's made of: the garage mirrored in it (more at a slant, blurred as it's rough, tinted if it's metal), its own
     // colour's share, a highlight, a glow. Mud dulls it; water brings some of it back.
     int stuff = int(vMat + 0.5);
-    float rough = uRough[stuff];
+    // (Waxed paint: smoother and more of a mirror; on a wax car, unwaxed paint duller.)
+    float dull = stuff == 0 ? 1.0 - uWaxOn * uWaxDull * (1.0 - gWax) : 1.0;
+    float rough = uRough[stuff] * (1.0 - gWax * 0.7);
     vec3 eye = normalize(vViewPosition);
     float facing = max(dot(normal, eye), 0.0);
-    float mirror = uRefl[stuff] + (1.0 - uRefl[stuff]) * pow(1.0 - facing, 5.0) * (1.0 - rough);
-    mirror *= max(1.0 - gMud, vWet * 0.6);
+    float base = uRefl[stuff] + gWax * uWaxRefl;
+    float mirror = base + (1.0 - base) * pow(1.0 - facing, 5.0) * (1.0 - rough);
+    mirror *= max(1.0 - gMud, vWet * 0.6) * (1.0 - gGrime) * dull;
     vec3 bounce = inverseTransformDirection(reflect(-eye, normal), viewMatrix);
     vec3 env = textureLod(uEnv, bounce, rough * uEnvBlur).rgb;
     env = mix(env, env * diffuseColor.rgb, uMetal[stuff]);
     outgoingLight = mix(outgoingLight * uBase[stuff], env, clamp(mirror, 0.0, 1.0));
     vec3 lit = normalize(normalize(vec3(0.35, 0.8, 0.45)) + eye);
-    outgoingLight += vec3(1.0) * pow(max(dot(normal, lit), 0.0), mix(220.0, 6.0, rough)) * uSpec[stuff] * (1.0 - gMud);
+    outgoingLight += vec3(1.0) * pow(max(dot(normal, lit), 0.0), mix(220.0, 6.0, rough)) * uSpec[stuff] * (1.0 + gWax * uWaxSpec) * dull * (1.0 - gMud) * (1.0 - gGrime);
     outgoingLight += diffuseColor.rgb * uGlow[stuff] * (1.0 - gMud);
 }
 {
@@ -819,6 +1536,21 @@ if (uPainted > 0.5 && int(vMat + 0.5) == 0) {
     float shine = pow(max(dot(normal, halfway), 0.0), uWetTight);
     float sheen = pow(1.0 - max(dot(normal, toEye), 0.0), 3.0);
     outgoingLight += vec3(0.92, 0.96, 1.0) * (shine * uWetShine + sheen * uWetSheen) * vWet;
+}
+{
+    // A part just done: a flash, and a band of light sweeping up it.
+    float since = uTime - uFlash[int(vPart + 0.5)];
+    if (since >= 0.0 && since < ${FLASH.seconds.toFixed(2)}) {
+        float g = 1.0 - since / ${FLASH.seconds.toFixed(2)};
+        float band = exp(-pow((vObj.y - since * 3.0 + 0.4) * 5.0, 2.0));
+        outgoingLight += vec3(1.0, 0.98, 0.88) * (g * g * 0.5 + band * g * 0.9);
+    }
+    // What's left of the job in hand, shown up: pulsing orange.
+    if (uRevealOn > 0.0) {
+        float left = uReveal < 0.5 ? vDirt : uReveal < 1.5 ? vCaked : uReveal < 2.5 ? vGrime : uReveal < 3.5 ? vBare : vCoat;
+        float pulse = 0.55 + 0.45 * sin(uTime * 6.0);
+        outgoingLight += vec3(1.0, 0.42, 0.08) * smoothstep(0.05, 0.3, left) * pulse * uRevealOn * uWash * (1.0 - vArch);
+    }
 }
 #include <opaque_fragment>`);
     };

@@ -8,6 +8,17 @@ then send them on their way and bring in the next.
 ## Controls
 
 - **Scrub:** drag your finger (or the mouse) over the car; the sponge rubs the dirt off where it goes.
+- **Tools** (the toolbar at the foot; a tick when its job on this car is done, faded if this car doesn't need it):
+  - **Sponge:** loose dirt. Can't shift crusted mud (it says so).
+  - **Power washer** (from car 2): hold it on the car; blasts crusted mud off (and some dirt), with a jet and spray.
+  - **Glass cloth** (from car 3): rub the windows' milky grime off; the dirt on them has to go first.
+  - **Wax** (from car 4): rub it on clean paint (it hazes, then shines); a wax car's paint is dull till it's waxed.
+  Car 1 needs only the sponge; each of cars 2-4 brings one new tool (announced, with a hint); after that each car's a mix
+  ([CarJobs](game/data/CarJobs.ts)). Tuning → Tools has "Every job on every car" for testing.
+- **Find what's left:** the map (top right) is the car from above (front up): front, back, sides, top, four wheels, each
+  brown to blue as it's cleaned, green once done; the part with most left pulses yellow. Tap a part and the camera goes to
+  it. Near the end of a job (75%), what's left of it glows orange on the car. Each part done flashes, sparkles and pays
+  cash (coins fly to the counter, top right); the whole car pays more.
 - **Turn the car:** drag beside the car to spin the turntable and reach its other side.
 - **Get closer:** tap the camera button (bottom right) and markers show on the car (front, back, roof, each side); tap one and the
   turntable turns that spot to you and the camera moves in. Close in, the up and down arrows above it move
