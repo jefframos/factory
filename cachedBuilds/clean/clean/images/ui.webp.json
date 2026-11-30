@@ -1,0 +1,176 @@
+{
+  "frames": {
+    "Slider_Level02_Icon_Badge_Blue": {
+      "frame": {
+        "x": 2,
+        "y": 2,
+        "w": 102,
+        "h": 107
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 102,
+        "h": 107
+      },
+      "sourceSize": {
+        "w": 102,
+        "h": 107
+      }
+    },
+    "Slider_Level02_FillWide_White": {
+      "frame": {
+        "x": 106,
+        "y": 2,
+        "w": 40,
+        "h": 60
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 40,
+        "h": 60
+      },
+      "sourceSize": {
+        "w": 40,
+        "h": 60
+      }
+    },
+    "Slider_Level02_Bg_Single": {
+      "frame": {
+        "x": 2,
+        "y": 111,
+        "w": 26,
+        "h": 70
+      },
+      "rotated": true,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 26,
+        "h": 70
+      },
+      "sourceSize": {
+        "w": 26,
+        "h": 70
+      }
+    },
+    "Label_Tail_Single_Red": {
+      "frame": {
+        "x": 2,
+        "y": 139,
+        "w": 51,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 51,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 51,
+        "h": 48
+      }
+    },
+    "ItemFrame_BgGlow": {
+      "frame": {
+        "x": 148,
+        "y": 2,
+        "w": 133,
+        "h": 133
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 133,
+        "h": 133
+      },
+      "sourceSize": {
+        "w": 133,
+        "h": 133
+      }
+    },
+    "Image_Effect_Rotate": {
+      "frame": {
+        "x": 2,
+        "y": 189,
+        "w": 270,
+        "h": 275
+      },
+      "rotated": true,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 270,
+        "h": 275
+      },
+      "sourceSize": {
+        "w": 270,
+        "h": 275
+      }
+    },
+    "Button01_s_Green": {
+      "frame": {
+        "x": 283,
+        "y": 2,
+        "w": 70,
+        "h": 114
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 70,
+        "h": 114
+      },
+      "sourceSize": {
+        "w": 70,
+        "h": 114
+      }
+    },
+    "BasicFrame_Round12": {
+      "frame": {
+        "x": 106,
+        "y": 64,
+        "w": 32,
+        "h": 34
+      },
+      "rotated": true,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 34
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 34
+      }
+    }
+  },
+  "meta": {
+    "app": "http://github.com/pixijs/assetpack",
+    "version": "1.0",
+    "image": "ui.webp",
+    "format": "RGBA8888",
+    "size": {
+      "w": 355,
+      "h": 461
+    },
+    "scale": 1,
+    "related_multi_packs": []
+  }
+}
