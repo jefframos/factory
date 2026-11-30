@@ -9,6 +9,22 @@
 export const TOOLS = ['sponge', 'washer', 'cloth', 'wax', 'spray', 'detail'] as const;
 export type Tool = (typeof TOOLS)[number];
 
+/**
+ * The styling (painting, detailing) isn't open yet: it comes later. Its tools aren't got, no car asks for a paint job.
+ * (Progression's PAINT TEST still brings it in.)
+ */
+export const STYLING_OPEN = false;
+
+/**
+ * The tools in their sections, in the dock's order: the wash, the finish (both always shown, locked tools too), and the
+ * styling (shown once one of its tools is got). Each section's picture (the tasks' and the stages').
+ */
+export const SECTIONS: { id: 'wash' | 'finish' | 'style'; tools: Tool[]; always: boolean; icon: string }[] = [
+    { id: 'wash', tools: ['sponge', 'washer'], always: true, icon: 'water' },
+    { id: 'finish', tools: ['cloth', 'wax'], always: true, icon: 'sparkle' },
+    { id: 'style', tools: ['spray', 'detail'], always: false, icon: 'brush' },
+];
+
 /** What's on a car to clean (as DirtyCar holds it): loose dirt, crusted mud, grime on the glass, paint not yet waxed. */
 export type Layer = 'dirt' | 'caked' | 'grime' | 'bare' | 'coat';
 
@@ -36,8 +52,8 @@ export const TOOL_INFO: Record<Tool, { name: string; layer: Layer | null; from: 
     washer: { name: 'POWER WASHER', layer: 'caked', from: 1, hint: 'HOLD THE POWER WASHER ON THE CRUSTY MUD' },
     cloth: { name: 'GLASS CLOTH', layer: 'grime', from: 2, hint: 'WIPE THE WINDOWS WITH THE GLASS CLOTH' },
     wax: { name: 'WAX', layer: 'bare', from: 3, hint: 'RUB WAX ON THE CLEAN PAINT TO MAKE IT SHINE' },
-    spray: { name: 'PAINT', layer: 'coat', from: 4, hint: 'SPRAY THE NEW COLOUR ON' },
-    detail: { name: 'DETAIL', layer: null, from: 4, hint: '' },
+    spray: { name: 'PAINT', layer: 'coat', from: STYLING_OPEN ? 4 : Infinity, hint: 'SPRAY THE NEW COLOUR ON' },
+    detail: { name: 'DETAIL', layer: null, from: STYLING_OPEN ? 4 : Infinity, hint: '' },
 };
 
 /** After the first cars: how likely each job is. */
@@ -65,14 +81,15 @@ export function jobsFor(n: number): Jobs {
         case 3:
             return { caked: true, grime: true, wax: true };
         case 4:
-            return { caked: false, grime: false, wax: false, paint: PAINTS[0] };
+            if (STYLING_OPEN) return { caked: false, grime: false, wax: false, paint: PAINTS[0] };
+            break;
     }
     const roll = (salt: number) => {
         const x = Math.sin(n * 127.1 + salt * 311.7) * 43758.5453;
         return x - Math.floor(x);
     };
     const jobs: Jobs = { caked: roll(1) < MIX.caked, grime: roll(2) < MIX.grime, wax: roll(3) < MIX.wax };
-    if (roll(4) < MIX.paint) jobs.paint = PAINTS[Math.floor(roll(5) * PAINTS.length)];
+    if (STYLING_OPEN && roll(4) < MIX.paint) jobs.paint = PAINTS[Math.floor(roll(5) * PAINTS.length)];
     // (Never just the sponge again.)
     if (!jobs.caked && !jobs.grime && !jobs.wax) jobs.wax = true;
     return jobs;

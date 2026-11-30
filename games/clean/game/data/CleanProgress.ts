@@ -46,6 +46,12 @@ export const CleanProgress = {
         SaveStorage.setItem(KEY, JSON.stringify(state));
     },
 
+    /** Debug (Progression): start over: no cars cleaned, no cash (the first car's lessons again). */
+    reset(): void {
+        state = fresh();
+        SaveStorage.setItem(KEY, JSON.stringify(state));
+    },
+
     /** Debug (Progression): as if this many cars had been cleaned. */
     setCars(count: number): void {
         state.cars = Math.max(0, Math.floor(count));

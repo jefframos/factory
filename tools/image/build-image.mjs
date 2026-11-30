@@ -38,6 +38,13 @@ ensureFolderExists(outputManifest)
 ensureFolderExists(outputImagesN)
 ensureFolderExists(outputImages)
 
+// A game's own atlas settings (games/<GAME>/assets.config.json, optional): `atlas` goes to the texture packer, e.g.
+// { "atlas": { "allowTrim": false, "allowRotation": false, "padding": 4 } } for a game whose UI is nine-slices (Pixi's
+// nine-slice planes can't use frames that were trimmed or turned).
+const gameConfigPath = resolve(__dirname, `../../games/${GAME}/assets.config.json`);
+const atlasOptions = fs.existsSync(gameConfigPath) ? JSON.parse(fs.readFileSync(gameConfigPath, 'utf8')).atlas ?? {} : {};
+if (Object.keys(atlasOptions).length) console.log(`🧩 Atlas settings for ${GAME}:`, atlasOptions);
+
 const renamedPreloadImages = sanitizeAssetNames(rawImages, (msg) => console.log(msg));
 const renamedNonPreloadImages = sanitizeAssetNames(rawImagesN, (msg) => console.log(msg));
 const totalRenamedImages = renamedPreloadImages + renamedNonPreloadImages;
@@ -73,6 +80,7 @@ const pack = new AssetPack({
                     nameStyle: "short",
                     removeFileExtension: true,
                     textureFormat: 'webp',
+                    ...atlasOptions,
                 },
                 formats: [
                     { identifier: 'webp', encoder: 'webp' }

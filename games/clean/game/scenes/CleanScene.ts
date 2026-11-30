@@ -14,16 +14,20 @@ import { ThreeScene } from 'core/scene/ThreeScene';
 import SetupThree from 'core/scene/SetupThree';
 import ModelLoaderManager from 'core/three/ModelLoaderManager';
 import { DebugOverlay } from 'core/debug/DebugOverlay';
-import { BRUSH, CAR, CRUST, DirtyCar, LOOK, PARTS, SMOOTH, STUFF, WELL, partDoneAt } from '../car/DirtyCar';
+import { BRUSH, CAR, CRUST, DirtyCar, REACH, LOOK, PARTS, SMOOTH, STUFF, WELL, partDoneAt } from '../car/DirtyCar';
 import { BURST, Burst } from '../car/Burst';
 import { CarMap, MAP } from '../ui/CarMap';
 import { FOAM, PADS, SPONGE, Sponge } from '../car/Sponge';
 import { WASHER, Washer } from '../car/Washer';
 import { PUDDLE, WetFloor } from '../car/WetFloor';
-import { JOBS_DEBUG, PAINTS, TOOLS, TOOL_INFO, jobsFor, newToolFor, toolsFor, type Jobs, type Layer, type Tool } from '../data/CarJobs';
+import { JOBS_DEBUG, PAINTS, SECTIONS, TOOLS, TOOL_INFO, jobsFor, newToolFor, toolsFor, type Jobs, type Layer, type Tool } from '../data/CarJobs';
+import { CleanAudio } from '../audio/CleanAudio';
 import { CheckList } from '../ui/CheckList';
+import { SettingsPanel } from '../ui/Settings';
+import { Coach } from '../ui/Coach';
+import { SKEW, baked, glyph, slice, toolPicture } from '../ui/hudArt';
 import { DetailPanel, type Stripe } from '../ui/DetailPanel';
-import { ToolBar } from '../ui/ToolBar';
+import { ToolBar, drawIcon } from '../ui/ToolBar';
 import { CleanProgress } from '../data/CleanProgress';
 import { CleanHud } from '../ui/CleanHud';
 import { sprite } from '../ui/parts';
@@ -40,6 +44,8 @@ const DRIVE = { from: -15, inSeconds: 2.6, outSeconds: 2, parkTurn: 25, parkSeco
 const DOOR = { z: -5, width: 3.2, height: 2.5, seconds: 0.8 };
 /** The camera button's spots: times closer, looking down at a side / the roof (deg), how long the move takes (s). */
 const FOCUS = { near: 2.4, tilt: 16, roofTilt: 62, seconds: 0.55, step: 0.3, stepSeconds: 0.3, stepTilt: 12, stepYaw: 14, mostYaw: 70 };
+/** Changing a picked detail: a turn's step (radians), a size step (times), its least and most size (world units). */
+const DECAL_EDIT = { turn: Math.PI / 12, grow: 1.2, least: 0.08, most: 0.6 };
 /** Close to a spot, dragging off the car: degrees a pixel, how far round (each way), lowest and highest tilt (deg). */
 const ORBIT = { perPixel: 0.3, yaw: 85, lowest: -5, highest: 80 };
 /** The zoom buttons: a tap's step (times as far), the nearest and furthest (times the view's own), how long it eases (s). */
@@ -48,14 +54,18 @@ const ZOOM = { step: 0.8, near: 0.35, far: 1.2, seconds: 0.3 };
 const SCRUB = { radius: 0.2, rate: 2.4, most: 0.5 };
 /** The other tools: their reach (world units) and how much they do (the washer: a second held; the others: a unit rubbed). */
 const TOOL = {
-    washer: { radius: 0.2, rate: 4 }, cloth: { radius: 0.24, rate: 2.6 }, wax: { radius: 0.24, rate: 1.7 }, spray: { radius: 0.24, rate: 3 },
+    washer: { radius: 0.2, rate: 60 }, cloth: { radius: 0.24, rate: 2.6 }, wax: { radius: 0.24, rate: 1.7 }, spray: { radius: 0.24, rate: 3 },
     /** A detail's size (half across, world units). */
     detail: { radius: 0.22, rate: 0 },
 };
-/** Something in the way of the tool in hand: the tool that's needed is called for (at most this often, s). */
-const BLOCKED = { every: 2.2 };
+/**
+ * Something in the way of the tool in hand: the tool that's needed is called for (its icon where the finger is, its button
+ * bounces), at most `every` s the first time, `again` s after; a soft "no" only the first time a car; and not at all once the
+ * needed tool's job on this car is `enough` done (the player knows it by then).
+ */
+const BLOCKED = { every: 2.2, again: 4.5, enough: 0.5 };
 /** Clean enough: the rest washes off (s), and a moment shining before it goes. */
-const DONE = { at: 0.96, wash: 0.7, shine: 0.9 };
+const DONE = { at: 0.96, wash: 0.7, shine: 0.9, snap: 0.93 };
 /**
  * The turntable: radians a pixel dragged, how its spin dies away (a second's share kept); let go after the finger's been
  * still this long (s), or slower than `flick` (radians a second), it just stops (only a quick flick keeps it turning).
@@ -64,13 +74,18 @@ const TURN = { perPixel: 0.011, keep: 0.04, still: 0.08, flick: 3 };
 /** Cash: a part of a car done, and the whole car. */
 const CASH = { part: 5, car: 20 };
 /** What's left of the job in hand shows up (pulsing) once it's this far done, this strongly. */
-const REVEAL = { from: 0.75, strength: 0.85, always: false };
+const REVEAL = { from: 0.75, strength: 0.85, always: false, picked: 1.8, pickedFor: 1.4, hint: 2.4, hintFor: 3 };
 /** The camera: its field, how high it looks from (degrees), the room kept round the car, where it looks. */
 const VIEW = { fov: 40, tilt: 26, room: 1.25, across: 0.8, target: new THREE.Vector3(0, 0.55, 0) };
 /** The garage's reflection: the cube's size (pixels a side), and how high it's seen from. */
 const MIRROR = { size: 128, height: 1.1 };
+/**
+ * The light (more contrast, as the mockup: less light all round, a warm key light, a cool light from behind for an edge):
+ * the sky and ground's colours and strength, the key light's colour and strength, the back light's.
+ */
+const LIGHTS = { sky: '#c4d8ff', ground: '#141c29', ambient: 1.05, key: '#fff2dc', keyStrength: 2.3, back: '#6fa8ff', backStrength: 0.9 };
 const COLORS = {
-    background: 0x2b3846, floor: '#56606c', grout: '#454e59', wall: 0xd9e2ea, trim: 0x35c7ff, table: 0x3a424d, rim: 0xffc21f,
+    background: 0x18212f, floor: '#3a4557', grout: '#283140', wall: 0x8796ae, trim: 0x35c7ff, table: 0x262f3c, rim: 0xffc21f,
     door: '#c9d2db', slat: '#98a3b0', frame: 0xffc21f, outside: 0x3b4048, sky: 0xbfe3ff,
 };
 
@@ -83,6 +98,26 @@ const WHOLE: Record<Tool, boolean> = { sponge: false, washer: false, cloth: fals
 type Spot = { local: THREE.Vector3; normal: THREE.Vector3; roof: boolean };
 /** Where the camera looks, from how far, looking down how much and from how far round to the right (deg). */
 type View = { x: number; y: number; z: number; distance: number; tilt: number; yaw: number };
+
+/** The jobs in the order they're done (the stage strip's). */
+const STAGES: Tool[] = ['washer', 'sponge', 'cloth', 'wax', 'spray'];
+
+/** The arrow buttons close to a spot (off: the drag round the spot does it). */
+const ARROWS = { shown: false };
+
+/**
+ * The sounds: the rub's loudness for a unit rubbed (a frame's), the sponge's bubbles (a chance for a unit rubbed; at most
+ * this often, s), what's come off to be heard (the clean gained), and how often a chunk's heard (s).
+ */
+const SOUND = { rub: 18, bubbles: 6, bubbleEvery: 0.09, gained: 0.0004, chunkEvery: 0.18 };
+
+/** The first car's camera lesson: once it's been cleaned this long (s) and is this clean. */
+const LESSON = { cameraAfter: 20, cameraFrom: 0.35 };
+
+/** Where the TASKS and COVERAGE title tabs sit (down from the top of the safe area, under the stages). */
+const PANELS_AT = 204;
+/** The COVERAGE map's size, against the TASKS list's. */
+const MAP_SIZE = 0.78;
 
 /** Whether a car needs this tool (the detailing: always there to use). */
 const needs = (car: DirtyCar, tool: Tool): boolean => {
@@ -108,15 +143,34 @@ export default class CleanScene extends ThreeScene {
     private readonly sprayer = new Washer({ body: 0xe5e7eb, jet: 0xd8242a, drop: 0xd8242a });
     /** The paint and detail panel (over the toolbar with the paint gun or the detail tool in hand), its colour, the stripes on. */
     private readonly detailPanel = new DetailPanel({
-        color: (color) => this.setPaintColor(color),
+        color: (color) => {
+            this.setPaintColor(color);
+            if (this.picked >= 0) this.car?.colorDecal(this.picked, color);
+        },
         shape: () => undefined,
         stripe: (kind) => this.toggleStripe(kind),
         undo: () => this.car?.undoDecal(),
+        turn: (dir) => this.car?.turnDecal(this.picked, dir * DECAL_EDIT.turn),
+        size: (dir) => this.car?.sizeDecal(this.picked, dir > 0 ? DECAL_EDIT.grow : 1 / DECAL_EDIT.grow, DECAL_EDIT.least, DECAL_EDIT.most),
+        remove: () => {
+            this.car?.removeDecal(this.picked);
+            this.pickDecal(-1);
+        },
+        done: () => this.pickDecal(-1),
     });
+    /** The detail picked on the car to change (-1: none). */
+    private picked = -1;
     private paintColor = PAINTS[0];
     private readonly stripes: Record<Stripe, number | null> = { racing: null, side: null };
     /** Done, being styled: the button that sends it off, and what it's waiting on. */
     private readonly goButton = new PIXI.Container();
+    /** Top left: settings (a gear). */
+    private readonly settingsButton = new PIXI.Container();
+    /** Under the cash: a hint (a bulb): where's left of the job in hand flashes, the camera goes to the part with most left. */
+    private readonly hintButton = new PIXI.Container();
+    /** The settings popup (the gear opens it): the music and the sounds. */
+    private readonly settings = new SettingsPanel();
+    private hintAt = -10;
     private go: (() => void) | null = null;
     private tool: Tool = 'sponge';
     private readonly toolbar = new ToolBar((tool) => this.pickTool(tool));
@@ -128,6 +182,17 @@ export default class CleanScene extends ThreeScene {
     /** A tool this car brings for the first time: its hint shows till its job's under way. */
     private teaching: Tool | null = null;
     private toastAt = -10;
+    /** This car's new tool's hint shown yet. */
+    private taught = false;
+    /** This car's had its soft "no" (a tool held up). */
+    private warned = false;
+    /** When the tool in hand was picked up (its job's places flash then). */
+    private pickedAt = -10;
+    /** When a bubble last popped, and a chunk came off (sounds, not too often). */
+    private bubbledAt = -10;
+    private chunkAt = -10;
+    /** The section the dock's showing (null: none yet, this car). */
+    private section: 'wash' | 'finish' | 'style' | null = null;
     /** The tools on the toolbar now. */
     private tools: Tool[] = ['sponge'];
     private readonly raycaster = new THREE.Raycaster();
@@ -136,7 +201,7 @@ export default class CleanScene extends ThreeScene {
     private phase: Phase = 'waiting';
     private next?: Promise<THREE.Object3D>;
     /** The finger: which, scrubbing the car or turning the table, its last spot. */
-    private touch: { id: number; mode: 'scrub' | 'turn' | 'orbit'; x: number; y: number; sx: number; sy: number; last?: THREE.Vector3; movedAt?: number } | null = null;
+    private touch: { id: number; mode: 'scrub' | 'turn' | 'orbit'; x: number; y: number; sx: number; sy: number; last?: THREE.Vector3; movedAt?: number; decal?: number } | null = null;
     /** The car's parts, seen from above (top right): tapping one takes the camera to it. */
     private readonly map = new CarMap((part) => this.focusOn(this.spotForPart(part)));
     /** Sparkles over a part when it's done. */
@@ -169,12 +234,27 @@ export default class CleanScene extends ThreeScene {
     private side: { min: number; max: number } | null = null;
     /** Where the camera's headed, close to a spot (the arrows move it). */
     private readonly aim: View = { x: 0, y: 0, z: 0, distance: 1, tilt: 0, yaw: 0 };
+    /** The garage's lights (Tuning changes them as it's played). */
+    private lights!: { sky: THREE.HemisphereLight; sun: THREE.DirectionalLight; back: THREE.DirectionalLight };
+    /** Curved arrows on the floor either side of the car: it can be turned. */
+    private readonly floorArrows: THREE.Mesh[] = [];
     /** The roll-up door. */
     private door!: THREE.Mesh;
     private spin = 0;
     private turned = 0;
     private time = 0;
-    private hinted: 'scrub' | 'turn' | 'none' = 'scrub';
+    private hinted: 'scrub' | 'turn' | 'camera' | 'spot' | 'none' = 'scrub';
+    /**
+     * The first car (its lessons): nothing on screen but the car (no dock, tasks, coverage, cash); the progress shows once
+     * it's being scrubbed, the camera button once it's been a while (its lesson then).
+     */
+    private ftue = false;
+    private progressShown = true;
+    private cameraShown = true;
+    /** How long this car's been cleaned (s). */
+    private cleaningTime = 0;
+    /** The first car's lessons, shown not told: the sponge over the car, a hand swiping beside it. */
+    private readonly coach = new Coach();
     /** Debug: the repaint as set in Tuning (each new car gets it too). */
     private repaint: () => void = () => undefined;
 
@@ -186,10 +266,13 @@ export default class CleanScene extends ThreeScene {
     public build(): void {
         this.threeScene.background = new THREE.Color(COLORS.background);
         this.threeCamera.fov = VIEW.fov;
-        this.threeScene.add(new THREE.HemisphereLight(0xffffff, 0x3a4654, 1.7));
-        const sun = new THREE.DirectionalLight(0xffffff, 1.5);
+        const sky = new THREE.HemisphereLight(LIGHTS.sky, LIGHTS.ground, LIGHTS.ambient);
+        const sun = new THREE.DirectionalLight(LIGHTS.key, LIGHTS.keyStrength);
         sun.position.set(3, 7, 5);
-        this.threeScene.add(sun);
+        const back = new THREE.DirectionalLight(LIGHTS.back, LIGHTS.backStrength);
+        back.position.set(-4, 4, -6);
+        this.threeScene.add(sky, sun, back);
+        this.lights = { sky, sun, back };
         this.buildGarage();
         this.mirrorGarage();
         this.threeScene.add(this.turntable, this.washer.group, this.washer.sprayMesh, this.sprayer.group, this.sprayer.sprayMesh);
@@ -202,8 +285,10 @@ export default class CleanScene extends ThreeScene {
         window.addEventListener('pointercancel', this.onUp, true);
         this.buildButton();
         this.threeScene.add(this.burst.mesh);
-        this.game.uiLayer.addChild(this.zone, this.hud, this.checklist, this.map, this.toolbar, this.marks, this.button, this.upButton, this.downButton, this.leftButton, this.rightButton, this.zoomIn, this.zoomOut, this.detailPanel, this.goButton);
+        this.game.uiLayer.addChild(this.zone, this.hud, this.checklist, this.map, this.toolbar, this.marks, this.button, this.upButton, this.downButton, this.leftButton, this.rightButton, this.zoomIn, this.zoomOut, this.detailPanel, this.goButton, this.settingsButton, this.hintButton, this.coach, this.hud.front, this.settings);
         this.buildGoButton();
+        this.buildSettingsButton();
+        this.buildHintButton();
         this.detailPanel.visible = false;
         this.threeScene.add(this.wetFloor.mesh);
         this.hud.setCash(CleanProgress.cash);
@@ -245,7 +330,7 @@ export default class CleanScene extends ThreeScene {
         tools.number(TOOL.washer, 'radius', { id: 'washer-radius', label: 'Washer: reach', min: 0.08, max: 0.6, step: 0.01 });
         tools.number(BRUSH.washer!, 'caked', { id: 'washer-spot-crust', label: 'Washer: spot on crust (share of reach)', min: 0.05, max: 1, step: 0.01 });
         tools.number(BRUSH.washer!, 'dirt', { id: 'washer-spot-dirt', label: 'Washer: spot on dirt (share of reach)', min: 0.05, max: 1, step: 0.01 });
-        tools.number(TOOL.washer, 'rate', { id: 'washer-rate', label: 'Washer: strength (a second)', min: 0.2, max: 6, step: 0.1 });
+        tools.number(TOOL.washer, 'rate', { id: 'washer-rate', label: 'Washer: strength (a second; 60: at once)', min: 0.2, max: 100, step: 0.5 });
         tools.number(TOOL.cloth, 'radius', { id: 'cloth-radius', label: 'Glass cloth: reach', min: 0.08, max: 0.6, step: 0.01 });
         tools.number(TOOL.cloth, 'rate', { id: 'cloth-rate', label: 'Glass cloth: strength', min: 0.3, max: 8, step: 0.1 });
         tools.number(TOOL.wax, 'radius', { id: 'wax-radius', label: 'Wax: reach', min: 0.08, max: 0.6, step: 0.01 });
@@ -254,6 +339,11 @@ export default class CleanScene extends ThreeScene {
         tools.number(TOOL.spray, 'rate', { id: 'spray-rate', label: 'Paint gun: strength (a second)', min: 0.3, max: 10, step: 0.1 });
         tools.number(BRUSH.spray!, 'coat', { id: 'spray-spot', label: 'Paint gun: spot (share of reach)', min: 0.1, max: 1, step: 0.01 });
         tools.number(WASHER, 'perSecond', { id: 'washer-spray', label: 'Washer: spray drops a second', min: 0, max: 300, step: 5 });
+        tools.number(WASHER, 'screenX', { id: 'washer-x', label: 'Washer: held across the screen (-1 to 1)', min: -1, max: 1, step: 0.01 });
+        tools.number(WASHER, 'screenY', { id: 'washer-y', label: 'Washer: held up the screen (-1 to 1)', min: -1, max: 1, step: 0.01 });
+        tools.number(WASHER, 'hold', { id: 'washer-hold', label: 'Washer: held this far in front', min: 0.4, max: 3, step: 0.05 });
+        tools.number(WASHER, 'jet', { id: 'washer-jet', label: 'Washer: jet width at the car', min: 0.005, max: 0.12, step: 0.005 });
+        tools.number(WASHER, 'streamPerSecond', { id: 'washer-stream', label: 'Washer: drops along the jet a second', min: 0, max: 200, step: 5 });
         tools.number(CRUST, 'over', { id: 'crust-over', label: 'Crust: less of it (next car)', min: 0.3, max: 1.2, step: 0.01 });
         tools.number(CRUST, 'low', { id: 'crust-low', label: 'Crust: low down (next car)', min: 0, max: 1.5, step: 0.01 });
         tools.number(WELL, 'reach', { id: 'well-reach', label: 'Wheel arch: how far round the wheel (next car)', min: 1, max: 2.5, step: 0.05 });
@@ -311,8 +401,12 @@ export default class CleanScene extends ThreeScene {
         play.number(REVEAL, 'from', { id: 'reveal-from', label: 'What is left glows from (share done)', min: 0, max: 1, step: 0.01 });
         play.number(REVEAL, 'strength', { id: 'reveal-strength', label: 'What is left: glow', min: 0, max: 2, step: 0.05 });
         play.toggle(REVEAL, 'always', { id: 'reveal-always', label: 'What is left always glows' });
+        play.number(REVEAL, 'picked', { id: 'reveal-picked', label: 'A tool picked up: its places flash (bright)', min: 0, max: 4, step: 0.05 });
+        play.number(REVEAL, 'pickedFor', { id: 'reveal-picked-for', label: 'A tool picked up: flash lasts (s)', min: 0, max: 4, step: 0.05 });
         play.number(CASH, 'part', { id: 'cash-part', label: 'Cash: a part done', min: 0, max: 100, step: 1 });
         play.number(CASH, 'car', { id: 'cash-car', label: 'Cash: a car done', min: 0, max: 500, step: 1 });
+        play.number(DONE, 'snap', { id: 'done-snap', label: 'A job this done: the rest cleans itself', min: 0.5, max: 1, step: 0.005 });
+        play.number(REACH, 'facing', { id: 'reach-facing', label: 'Tools reach round edges (-1: all; 0.15: strict)', min: -1, max: 0.5, step: 0.05 });
         play.number(DONE, 'at', { id: 'done-at', label: 'Done at (share clean)', min: 0.5, max: 1, step: 0.005 });
         play.number(DONE, 'wash', { id: 'done-wash', label: 'Last of it washed off in (s)', min: 0.1, max: 3, step: 0.05 });
         play.number(DRIVE, 'inSeconds', { id: 'drive-in', label: 'Drives in (s)', min: 0.5, max: 6, step: 0.1 });
@@ -333,6 +427,24 @@ export default class CleanScene extends ThreeScene {
         focus.number(ORBIT, 'perPixel', { id: 'orbit-per', label: 'Drag round a spot: deg a pixel', min: 0.05, max: 1, step: 0.01 });
         focus.number(FOCUS, 'stepTilt', { id: 'focus-step-tilt', label: 'Up / down: a tap tilts (deg)', min: 0, max: 30, step: 1 });
         focus.number(FOCUS, 'stepSeconds', { id: 'focus-step-seconds', label: 'Up / down: takes (s)', min: 0.05, max: 1, step: 0.01 });
+        const light = panel.folder('Light (contrast)');
+        const relight = () => {
+            this.lights.sky.color.set(LIGHTS.sky);
+            this.lights.sky.groundColor.set(LIGHTS.ground);
+            this.lights.sky.intensity = LIGHTS.ambient;
+            this.lights.sun.color.set(LIGHTS.key);
+            this.lights.sun.intensity = LIGHTS.keyStrength;
+            this.lights.back.color.set(LIGHTS.back);
+            this.lights.back.intensity = LIGHTS.backStrength;
+        };
+        light.number(LIGHTS, 'ambient', { id: 'light-ambient', label: 'All round (lower: more contrast)', min: 0, max: 3, step: 0.05, onChange: relight });
+        light.color(LIGHTS, 'sky', { id: 'light-sky', label: 'All round: from above', onChange: relight });
+        light.color(LIGHTS, 'ground', { id: 'light-ground', label: 'All round: from below', onChange: relight });
+        light.number(LIGHTS, 'keyStrength', { id: 'light-key', label: 'Key light', min: 0, max: 5, step: 0.05, onChange: relight });
+        light.color(LIGHTS, 'key', { id: 'light-key-color', label: 'Key light: colour', onChange: relight });
+        light.number(LIGHTS, 'backStrength', { id: 'light-back', label: 'Back light (edges)', min: 0, max: 3, step: 0.05, onChange: relight });
+        light.color(LIGHTS, 'back', { id: 'light-back-color', label: 'Back light: colour', onChange: relight });
+        relight();
         const view = panel.folder('Camera');
         const onChange = () => this.resize();
         view.number(VIEW, 'fov', { id: 'view-fov', label: 'Field of view', min: 20, max: 70, step: 1, onChange });
@@ -363,6 +475,7 @@ export default class CleanScene extends ThreeScene {
                 this.rebuildCar();
             },
         })));
+        panel.button('START OVER (first car, its lessons)', () => this.startOver());
         panel.button('PAINT TEST (clean car, paint only)', () =>
             this.rebuildCar({ jobs: { caked: false, grime: false, wax: false, paint: PAINTS[Math.floor(Math.random() * PAINTS.length)] }, done: ['dirt'], tool: 'spray' }));
         panel.button('WAX TEST (clean car, wax only)', () => this.rebuildCar({ jobs: { caked: false, grime: false, wax: true }, done: ['dirt'], tool: 'wax' }));
@@ -414,6 +527,7 @@ export default class CleanScene extends ThreeScene {
         sky.position.set(0, 8, DOOR.z - 20);
         this.threeScene.add(floor, drive, sky);
         this.buildWall();
+        this.buildFloorArrows();
         for (const x of [-6, -2, 2, 6]) {
             const light = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 0.1), new THREE.MeshBasicMaterial({ color: 0xfaffff }));
             light.position.set(x, 5.2, DOOR.z + 0.05);
@@ -432,6 +546,55 @@ export default class CleanScene extends ThreeScene {
         rim.position.y = 0.004;
         this.threeScene.add(drain, table, rim);
         this.turntable.position.y = 0;
+    }
+
+    /**
+     * Two curved arrows painted on the turntable either side of the car (turning round it: it can be turned), white with
+     * a soft shadow, drawn once on a canvas (smooth), lying flat.
+     */
+    private buildFloorArrows(): void {
+        const size = 256;
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = size;
+        const g = canvas.getContext('2d')!;
+        const draw = (color: string, dx: number, dy: number) => {
+            g.save();
+            g.translate(dx, dy);
+            g.strokeStyle = color;
+            g.fillStyle = color;
+            g.lineWidth = 26;
+            g.lineCap = 'round';
+            g.beginPath();
+            g.arc(size * 0.62, size * 0.5, size * 0.36, Math.PI * 0.72, Math.PI * 1.28);
+            g.stroke();
+            // Its head, at the top end, pointing on round.
+            const a = Math.PI * 1.28;
+            const hx = size * 0.62 + Math.cos(a) * size * 0.36;
+            const hy = size * 0.5 + Math.sin(a) * size * 0.36;
+            g.beginPath();
+            g.moveTo(hx + 34, hy - 30);
+            g.lineTo(hx - 30, hy - 18);
+            g.lineTo(hx + 8, hy + 34);
+            g.closePath();
+            g.fill();
+            g.restore();
+        };
+        g.filter = 'blur(6px)';
+        draw('rgba(0,0,0,0.45)', 0, 8);
+        g.filter = 'none';
+        draw('#ffffff', 0, 0);
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        for (const side of [-1, 1]) {
+            const arrow = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1), new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, opacity: 0.55 }));
+            arrow.rotation.x = -Math.PI / 2;
+            // (The right one turned half round: the left's head points up, the right's down, one turn round the car.)
+            if (side > 0) arrow.rotation.z = Math.PI;
+            arrow.position.set(side * 1.5, 0.012, -0.2);
+            arrow.renderOrder = 2;
+            this.threeScene.add(arrow);
+            this.floorArrows.push(arrow);
+        }
     }
 
     /** The back wall, a door-sized hole in it, its frame, and the roll-up door (it slides up behind the wall). */
@@ -481,7 +644,15 @@ export default class CleanScene extends ThreeScene {
         const y = open ? DOOR.height * 1.5 : DOOR.height / 2;
         gsap.killTweensOf(this.door.position);
         if (Math.abs(this.door.position.y - y) < 1e-3) return Promise.resolve();
-        return new Promise((resolve) => gsap.to(this.door.position, { y, duration: DOOR.seconds, ease: 'power2.inOut', onComplete: () => resolve() }));
+        CleanAudio.play('doorRoll', 1, open ? 1.05 : 0.95);
+        return new Promise((resolve) =>
+            gsap.to(this.door.position, {
+                y, duration: DOOR.seconds, ease: 'power2.inOut',
+                onComplete: () => {
+                    if (!open) CleanAudio.play('doorShut');
+                    resolve();
+                },
+            }));
     }
 
     /**
@@ -515,17 +686,25 @@ export default class CleanScene extends ThreeScene {
         if (test) car.cleanOut(test.done);
         // Its tools: those the player has (a new one popping in), the sponge in hand.
         const fresh = test ? null : newToolFor(n);
+        this.ftue = !test && n === 0;
+        this.progressShown = this.cameraShown = !this.ftue;
+        // (The lessons are the first car's only.)
+        if (!this.ftue) this.hinted = 'none';
+        this.cleaningTime = 0;
         this.tools = test ? [...TOOLS] : toolsFor(n);
-        this.toolbar.setTools(this.tools, (tool) => needs(car, tool), fresh);
+        this.section = null;
+        this.taught = false;
+        this.warned = false;
         this.checklist.setJobs((layer) => car.has(layer), jobs.paint);
+        this.hud.stages.setStages(SECTIONS.map((section) => ({ icon: section.icon, tools: section.tools.filter((tool) => needs(car, tool) && TOOL_INFO[tool].layer) })));
         this.car = car;
         this.detailPanel.setRequested(jobs.paint);
         this.setPaintColor(jobs.paint ?? this.paintColor);
         this.stripes.racing = this.stripes.side = null;
+        this.pickDecal(-1);
         this.detailPanel.setStripes(false, false);
         this.map.reset();
-        this.pickTool('sponge');
-        this.placeToolbar();
+        this.showSection(car);
         this.teaching = fresh && needs(car, fresh) && TOOL_INFO[fresh].layer ? fresh : null;
         this.car = car;
         this.repaint();
@@ -543,6 +722,7 @@ export default class CleanScene extends ThreeScene {
         await this.moveDoor(true);
         if (this.car !== car) return;
         let closing = false;
+        CleanAudio.play('engine');
         gsap.to(car.group.position, {
             z: 0, duration: DRIVE.inSeconds, ease: 'power2.out',
             onUpdate: () => {
@@ -554,6 +734,7 @@ export default class CleanScene extends ThreeScene {
                 }
             },
             onComplete: () => {
+                CleanAudio.play('drops');
                 // Parked: its wheels kept where they stopped.
                 car.settle({ renderer: SetupThree.renderer, view: this.carView });
                 // On the turntable now: it turns with it.
@@ -566,10 +747,8 @@ export default class CleanScene extends ThreeScene {
                     // (A test: its tool in hand, no hints.)
                     this.pickTool(test.tool);
                     this.hud.setHint('');
-                } else if (this.teaching) {
-                    this.hud.announce(`NEW: ${TOOL_INFO[this.teaching].name}!`, 1.4);
-                    this.hud.setHint(TOOL_INFO[this.teaching].hint);
-                } else if (this.hinted === 'scrub') this.hud.setHint('SCRUB THE DIRT OFF!');
+                } else if (this.teaching) this.teachIfDue();
+                else if (this.hinted === 'scrub') this.coach.show('scrub');
             },
         });
     }
@@ -581,6 +760,7 @@ export default class CleanScene extends ThreeScene {
         this.phase = 'finishing';
         this.release();
         this.hud.setHint('');
+        this.coach.hide();
         this.teaching = null;
         this.unfocus();
         await car.finish(DONE.wash);
@@ -588,16 +768,20 @@ export default class CleanScene extends ThreeScene {
         this.payAt(CASH.car, car.group.getWorldPosition(new THREE.Vector3()).setY(1.2));
         this.hud.setClean(1);
         this.hud.announce('SPOTLESS!');
+        CleanAudio.play('win');
+        CleanAudio.play('cash');
         CleanProgress.carDone();
         await new Promise((resolve) => gsap.delayedCall(DONE.shine, resolve));
         // Styling: paint it, detail it, as the player likes; the flag sends it off.
         if (this.tools.includes('detail') && this.car === car) {
             this.phase = 'styling';
+            this.showSection(car, 'style');
             this.pickTool('detail');
             await new Promise<void>((resolve) => (this.go = resolve));
             if (this.car !== car) return;
             this.release();
             this.unfocus();
+            this.pickDecal(-1);
             this.detailPanel.visible = false;
             this.phase = 'finishing';
         }
@@ -606,6 +790,7 @@ export default class CleanScene extends ThreeScene {
         await new Promise((resolve) => gsap.to(this.turntable.rotation, { y: yaw + wrap(Math.PI - yaw), duration: 0.8, ease: 'power2.inOut', onComplete: resolve }));
         this.threeScene.attach(car.group);
         this.phase = 'leaving';
+        CleanAudio.play('engine', 1, 1.08);
         await this.moveDoor(true);
         const from = car.group.position.z;
         gsap.to(car.group.position, {
@@ -646,6 +831,7 @@ export default class CleanScene extends ThreeScene {
     }
 
     private onDown(event: PIXI.FederatedPointerEvent): void {
+        CleanAudio.startMusic();
         if (this.touch || !this.working) return;
         // (The spots, if shown, go: the finger's for the car.)
         this.showSpots(false);
@@ -655,7 +841,7 @@ export default class CleanScene extends ThreeScene {
         const mode = on ? 'scrub' : this.focused ? 'orbit' : 'turn';
         this.touch = { id: event.pointerId, mode, x: event.global.x, y: event.global.y, sx: event.global.x, sy: event.global.y };
         // (The washer sprays as long as it's held: each frame.)
-        if (on && this.tool === 'detail') this.placeDecal(on);
+        if (on && this.tool === 'detail') this.detailAt(on, this.touch);
         else if (on && !this.held) this.scrubAt(on, 0);
     }
 
@@ -664,6 +850,15 @@ export default class CleanScene extends ThreeScene {
         if (!touch || touch.id !== event.pointerId || !this.working) return;
         touch.sx = event.global.x;
         touch.sy = event.global.y;
+        // A picked detail dragged across the paint.
+        if (touch.mode === 'scrub' && touch.decal !== undefined && this.car) {
+            const on = this.hitCar(event.global.x, event.global.y);
+            if (on) {
+                const local = this.toCar(on);
+                this.car.moveDecal(touch.decal, local.point, local.normal);
+            }
+            return;
+        }
         if (touch.mode === 'scrub' && (this.held || this.tool === 'detail')) return;
         if (touch.mode === 'orbit') {
             // Round the spot: across turns it, up and down tilts it (the world dragged with the finger).
@@ -729,12 +924,40 @@ export default class CleanScene extends ThreeScene {
         this.detailPanel.setStripes(this.stripes.racing !== null, this.stripes.side !== null);
     }
 
+    /** A point on the car (world) in the car's own space. */
+    private toCar(on: { point: THREE.Vector3; normal: THREE.Vector3 }): { point: THREE.Vector3; normal: THREE.Vector3 } {
+        const car = this.car!;
+        const inverse = new THREE.Matrix4().copy(car.collider.matrixWorld).invert();
+        return { point: car.collider.worldToLocal(on.point.clone()), normal: on.normal.clone().transformDirection(inverse) };
+    }
+
+    /**
+     * The detail tool on the car: on a detail, it's picked (and dragging moves it); off one with one picked, it's let go;
+     * else a new detail's put on.
+     */
+    private detailAt(on: { point: THREE.Vector3; normal: THREE.Vector3 }, touch: { decal?: number } | null): void {
+        const car = this.car!;
+        const local = this.toCar(on);
+        const hit = car.decalAt(local.point, local.normal);
+        if (hit >= 0) {
+            this.pickDecal(hit);
+            if (touch) touch.decal = hit;
+        } else if (this.picked >= 0) this.pickDecal(-1);
+        else this.placeDecal(on);
+    }
+
+    /** A detail picked to change (it glows; the panel's row turns to changing it), or none (-1). */
+    private pickDecal(index: number): void {
+        this.picked = index;
+        this.car?.pickDecal(index);
+        this.detailPanel.setEditing(index >= 0);
+    }
+
     /** A detail put on the car there (the shape and colour in hand), with a little sparkle. */
     private placeDecal(on: { point: THREE.Vector3; normal: THREE.Vector3 }): void {
         const car = this.car!;
-        const local = car.collider.worldToLocal(on.point.clone());
-        const inverse = new THREE.Matrix4().copy(car.collider.matrixWorld).invert();
-        const normal = on.normal.clone().transformDirection(inverse);
+        const { point: local, normal } = this.toCar(on);
+        CleanAudio.play('pop', 1, 1.1);
         car.addDecal(this.detailPanel.shapeKind, local, normal, TOOL.detail.radius, this.paintColor);
         const points = Array.from({ length: 10 }, () => on.point.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.4)));
         this.burst.at(points);
@@ -742,7 +965,7 @@ export default class CleanScene extends ThreeScene {
 
     /** The button that sends a styled car off: green, a chequered flag. */
     private buildGoButton(): void {
-        const back = sprite('Button01_s_Green', 128);
+        const back = slice('btn_green', 132, 116, 0.9);
         const flag = new PIXI.Graphics();
         flag.beginFill(0xffffff).drawRect(-20, -24, 5, 48).endFill();
         for (let x = 0; x < 4; x++) for (let y = 0; y < 3; y++) flag.beginFill((x + y) % 2 ? 0x1b1e24 : 0xffffff).drawRect(-15 + x * 9, -24 + y * 9, 9, 9).endFill();
@@ -758,6 +981,54 @@ export default class CleanScene extends ThreeScene {
         });
     }
 
+    /** Top left: the settings button (a gear on a navy button): it opens the settings (the music, the sounds). */
+    private buildSettingsButton(): void {
+        const back = slice('btn_idle', 62, 56, 0.6);
+        const gear = sprite('Icon_Setting', 40);
+        this.settingsButton.addChild(back, gear);
+        this.settingsButton.eventMode = 'static';
+        this.settingsButton.cursor = 'pointer';
+        this.settingsButton.on('pointerdown', () => {
+            gsap.fromTo(this.settingsButton.scale, { x: 0.88, y: 0.88 }, { x: 1, y: 1, duration: 0.25, ease: 'back.out(3)' });
+            this.release();
+            this.settings.setOpen(true);
+            gsap.fromTo(gear, { rotation: 0 }, { rotation: Math.PI / 3, duration: 0.35, ease: 'power2.out' });
+        });
+    }
+
+    /** Under the cash: the hint button (a bulb on a yellow button). */
+    private buildHintButton(): void {
+        const back = slice('btn_yellow', 62, 56, 0.6);
+        const bulb = glyph('PictoIcon_Bulb', 38);
+        this.hintButton.addChild(back, bulb);
+        this.hintButton.eventMode = 'static';
+        this.hintButton.cursor = 'pointer';
+        this.hintButton.visible = false;
+        this.hintButton.on('pointerdown', () => {
+            gsap.fromTo(this.hintButton.scale, { x: 0.88, y: 0.88 }, { x: 1, y: 1, duration: 0.25, ease: 'back.out(3)' });
+            CleanAudio.play('sparkle', 0.7, 1.2);
+            this.useHint();
+        });
+    }
+
+    /** A hint: what's left of the job in hand flashes (bright, a while), and the camera goes to the part with most left. */
+    private useHint(): void {
+        const car = this.car;
+        if (!car || this.phase !== 'cleaning') return;
+        this.hintAt = this.time;
+        let worst = -1;
+        let least = Infinity;
+        PARTS.forEach((_, k) => {
+            if (!car.partHas(k)) return;
+            const done = car.partProgress(k);
+            if (done < partDoneAt(k) && done < least) {
+                least = done;
+                worst = k;
+            }
+        });
+        if (worst >= 0) this.focusOn(this.spotForPart(worst));
+    }
+
     /** The paint and detail panel over the toolbar (smaller if it must be). */
     private placePanel(): void {
         const safe = Game.safeScreenData ?? Game.overlayScreenData;
@@ -766,7 +1037,9 @@ export default class CleanScene extends ThreeScene {
         const scale = Math.min(1, (safe.width - 24) / Math.max(1, box.width));
         this.detailPanel.scale.set(scale);
         this.detailPanel.position.set(safe.topLeft.x + safe.width / 2, this.toolbar.y - 70 * this.toolbar.scale.y - (box.height / 2) * scale - 6);
-        this.goButton.position.set(safe.topLeft.x + safe.width / 2, safe.topLeft.y + 190);
+        this.goButton.position.set(safe.topLeft.x + safe.width / 2, safe.topLeft.y + 260);
+        this.settingsButton.position.set(safe.topLeft.x + 14 + 36, safe.topLeft.y + 44);
+        this.hintButton.position.set(safe.topLeft.x + safe.width - 14 - 36, safe.topLeft.y + 112);
     }
 
     /** The tool in hand if it's held on to work (the washer, the paint gun), not rubbed. */
@@ -784,6 +1057,11 @@ export default class CleanScene extends ThreeScene {
         this.pad?.place(on.point, on.normal, moved);
         if (this.touch) this.touch.last = on.point;
         if (moved <= 0) return;
+        CleanAudio.loop('rub', moved * SOUND.rub);
+        if (this.tool === 'sponge' && this.time - this.bubbledAt > SOUND.bubbleEvery && Math.random() < moved * SOUND.bubbles) {
+            this.bubbledAt = this.time;
+            CleanAudio.play('bubble');
+        }
         this.workAt(on, moved * this.reachOf(this.tool).rate);
     }
 
@@ -798,10 +1076,45 @@ export default class CleanScene extends ThreeScene {
         const inverse = new THREE.Matrix4().copy(car.collider.matrixWorld).invert();
         const normal = on.normal.clone().transformDirection(inverse);
         const { gained, blocked } = car.work(this.tool, local, normal, this.reachOf(this.tool).radius, amount);
-        if (gained <= 1e-6 && blocked > 0 && this.time - this.toastAt > BLOCKED.every) {
-            this.toastAt = this.time;
-            this.toolbar.callFor(this.neededFor(this.tool));
+        if (gained > SOUND.gained && this.time - this.chunkAt > SOUND.chunkEvery) {
+            if (this.tool === 'washer') {
+                // (Crust coming off: the hiss swells and rises a little, a moment.)
+                this.chunkAt = this.time;
+            } else if (this.tool === 'cloth') {
+                this.chunkAt = this.time;
+                CleanAudio.play('glass');
+            }
         }
+        if (gained <= 1e-6 && blocked > 0 && this.time - this.toastAt > (this.warned ? BLOCKED.again : BLOCKED.every)) {
+            const needed = this.neededFor(this.tool);
+            const layer = TOOL_INFO[needed].layer;
+            const known = !!layer && car.has(layer) && car.progress(layer) >= BLOCKED.enough;
+            if (!known) {
+                this.toastAt = this.time;
+                if (!this.warned) CleanAudio.play('error');
+                this.warned = true;
+                this.toolbar.callFor(needed);
+                this.popTool(needed, on.point);
+            }
+        }
+    }
+
+    /** The tool that's needed, its picture popping up where the finger is on the car (rising, fading). */
+    private popTool(tool: Tool, world: THREE.Vector3): void {
+        this.threeCamera.updateMatrixWorld();
+        const ndc = world.clone().project(this.threeCamera);
+        const layer = this.hud.front;
+        const at = layer.toLocal(new PIXI.Point(((ndc.x + 1) / 2) * window.innerWidth, ((1 - ndc.y) / 2) * window.innerHeight));
+        const pop = new PIXI.Container();
+        // (On a soft dark disc, so it reads over any paint.)
+        const disc = baked(new PIXI.Graphics().beginFill(0x0b1628, 0.55).drawCircle(0, 0, 40).endFill());
+        pop.addChild(disc, toolPicture(tool, 64, (t) => drawIcon(t)));
+        pop.position.set(at.x, at.y - 30);
+        layer.addChild(pop);
+        const timeline = gsap.timeline({ onComplete: () => pop.destroy({ children: true }) });
+        timeline.fromTo(pop.scale, { x: 0.2, y: 0.2 }, { x: 1, y: 1, duration: 0.35, ease: 'back.out(3)' });
+        timeline.to(pop, { y: at.y - 80, duration: 1.1, ease: 'power1.out' }, 0);
+        timeline.to(pop, { alpha: 0, duration: 0.3 }, 0.85);
     }
 
     /** What's needed first where this tool's held up: crust (the washer), else dirt (the sponge). */
@@ -820,6 +1133,10 @@ export default class CleanScene extends ThreeScene {
         this.release();
         this.tool = tool;
         this.toolbar.select(tool);
+        this.pickDecal(-1);
+        // (Where it's needed on the car flashes.)
+        this.pickedAt = this.time;
+        CleanAudio.play('tap');
         // The paint gun and the detail tool: the panel (just the colours for the gun).
         this.detailPanel.visible = tool === 'spray' || tool === 'detail';
         this.detailPanel.setMode(tool === 'detail' ? 'detail' : 'paint');
@@ -834,13 +1151,72 @@ export default class CleanScene extends ThreeScene {
         if (tool) this.toolbar.callFor(tool);
     }
 
+    /**
+     * The dock shows only the section being done (the wash, then the finish, then the styling): the tools of it this car
+     * needs. A new section's tools pop in and its first is taken up. `force`: this section, whatever's left.
+     */
+    private showSection(car: DirtyCar, force?: 'wash' | 'finish' | 'style'): void {
+        const left = (tool: Tool) => {
+            const layer = TOOL_INFO[tool].layer;
+            return !!layer && car.has(layer) && car.progress(layer) < DONE.at;
+        };
+        const section =
+            SECTIONS.find((s) => s.id === force) ??
+            SECTIONS.find((s) => s.tools.some((tool) => this.tools.includes(tool) && left(tool))) ??
+            SECTIONS[SECTIONS.length - 1];
+        if (section.id === this.section) return;
+        const first = this.section !== null;
+        // (The section just done: its last specks gone, so nothing of it stands in the next one's way.)
+        const before = SECTIONS.find((s) => s.id === this.section);
+        if (before && !force) car.cleanOut(before.tools.map((tool) => TOOL_INFO[tool].layer).filter((layer): layer is Layer => !!layer));
+        this.section = section.id;
+        const only = section.tools.filter((tool) => this.tools.includes(tool) && needs(car, tool));
+        this.toolbar.setTools(this.tools, (tool) => needs(car, tool), null, only);
+        this.placeToolbar();
+        this.placePanel();
+        const pick = only.find(left) ?? only[0];
+        if (pick) {
+            this.pickTool(pick);
+            if (first) {
+                this.toolbar.callFor(pick);
+                CleanAudio.play('complete');
+            }
+        }
+        this.teachIfDue();
+    }
+
+    /**
+     * A tool this car brings for the first time: its "NEW" and its hint, once it's time to use it (its section on the
+     * dock), not before; once a car.
+     */
+    private teachIfDue(): void {
+        const tool = this.teaching;
+        if (!tool || this.taught || this.phase !== 'cleaning' || !this.toolbar.has(tool)) return;
+        this.taught = true;
+        this.hud.announce(`NEW: ${TOOL_INFO[tool].name}!`, 1.4);
+        this.hud.setHint(TOOL_INFO[tool].hint);
+    }
+
+    /** A job nearly done (DONE.snap): what's left of it's cleaned off, sparkling (the last specks never hold it up). */
+    private snapJobs(car: DirtyCar): void {
+        for (const layer of ['caked', 'dirt', 'grime', 'bare', 'coat'] as Layer[]) {
+            if (!car.has(layer)) continue;
+            const done = car.progress(layer);
+            if (done < DONE.snap || done >= 1) continue;
+            car.cleanOut([layer]);
+            this.burst.at(Array.from({ length: 14 }, () => car.group.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3((Math.random() - 0.5) * 2.6, 0.3 + Math.random() * 1.1, (Math.random() - 0.5) * 2.6))));
+        }
+    }
+
     /** The toolbar at the foot, beside the camera button (smaller if it must be). */
     private placeToolbar(): void {
         const safe = Game.safeScreenData ?? Game.overlayScreenData;
         if (!safe) return;
-        const room = safe.width - 190;
-        this.toolbar.scale.set(Math.min(1, room / Math.max(1, this.toolbar.across)));
-        this.toolbar.position.set(safe.topLeft.x + 16 + room / 2, safe.topLeft.y + safe.height - 84);
+        // (It leans: its foot reaches out to the left; kept clear of the edge. Its panel's edge round its slots: 48.)
+        const room = safe.width - 150;
+        this.toolbar.scale.set(Math.min(1, room / Math.max(1, this.toolbar.across + 48)));
+        const lean = Math.abs(Math.tan(SKEW)) * 70 * this.toolbar.scale.y;
+        this.toolbar.position.set(safe.topLeft.x + 16 + lean + room / 2, safe.topLeft.y + safe.height - 84);
     }
 
     private readonly onUp = (event: PointerEvent): void => {
@@ -859,6 +1235,7 @@ export default class CleanScene extends ThreeScene {
         for (const part of parts) {
             this.map.flash(part);
             this.burst.at(car.partPoints(part, 26));
+            CleanAudio.play('sparkle', 1, 0.95 + Math.random() * 0.15);
             this.payAt(CASH.part, car.partMiddleWorld(part));
         }
     }
@@ -867,6 +1244,11 @@ export default class CleanScene extends ThreeScene {
     private payAt(amount: number, world: THREE.Vector3): void {
         if (amount <= 0) return;
         CleanProgress.pay(amount);
+        CleanAudio.play('coins');
+        if (this.ftue) {
+            this.hud.setCash(CleanProgress.cash);
+            return;
+        }
         this.threeCamera.updateMatrixWorld();
         const ndc = world.clone().project(this.threeCamera);
         const at = this.hud.toLocal(new PIXI.Point(((ndc.x + 1) / 2) * window.innerWidth, ((1 - ndc.y) / 2) * window.innerHeight));
@@ -894,21 +1276,20 @@ export default class CleanScene extends ThreeScene {
 
     /** Bottom right: a camera (shows the spots to get close to) that's a way back out when close to one. */
     private buildButton(): void {
-        const back = sprite('Button01_s_Green', 116);
+        const back = slice('btn_green', 84, 76, 0.7);
         const camera = this.cameraIcon;
-        camera.beginFill(0xffffff).drawRoundedRect(-24, -13, 48, 32, 8).drawRect(-9, -19, 18, 8).endFill();
-        camera.beginFill(0x2f7d23).drawCircle(0, 3, 10).endFill();
-        camera.beginFill(0xffffff).drawCircle(0, 3, 5).endFill();
+        camera.addChild(glyph('PictoIcon_Camera', 44));
         const out = this.backIcon;
-        out.lineStyle(6, 0xffffff).drawCircle(-5, -5, 14).moveTo(5, 5).lineTo(17, 17).moveTo(-12, -5).lineTo(2, -5);
+        out.addChild(glyph('PictoIcon_Zoom_Out', 42));
         out.visible = false;
-        camera.y = out.y = -4;
+        camera.y = out.y = -3;
         this.button.addChild(back, camera, out);
         this.button.eventMode = 'static';
         this.button.cursor = 'pointer';
         this.button.visible = false;
         this.button.on('pointerdown', () => {
             gsap.fromTo(this.button.scale, { x: 0.88, y: 0.88 }, { x: 1, y: 1, duration: 0.25, ease: 'back.out(3)' });
+            CleanAudio.play('tap');
             if (!this.working) return;
             if (this.focused) this.unfocus();
             else this.showSpots(!this.marks.visible);
@@ -923,26 +1304,23 @@ export default class CleanScene extends ThreeScene {
         ];
         // Zoom in and out: magnifying glasses, a plus and a minus.
         for (const [button, sign] of [[this.zoomIn, 1], [this.zoomOut, -1]] as const) {
-            const glass = new PIXI.Graphics();
-            glass.lineStyle(6, 0xffffff).drawCircle(-5, -5, 15).moveTo(6, 6).lineTo(18, 18);
-            glass.moveTo(-13, -5).lineTo(3, -5);
-            if (sign > 0) glass.moveTo(-5, -13).lineTo(-5, 3);
-            glass.y = -3;
-            button.addChild(sprite('Button01_s_Blue', 88), glass);
+            const glass = glyph(sign > 0 ? 'PictoIcon_Zoom_In' : 'PictoIcon_Zoom_Out', 42);
+            glass.y = -1;
+            button.addChild(slice('btn_blue', 66, 60, 0.7), glass);
             button.eventMode = 'static';
             button.cursor = 'pointer';
             button.visible = false;
             button.on('pointerdown', () => {
                 gsap.fromTo(button.scale, { x: 0.88, y: 0.88 }, { x: 1, y: 1, duration: 0.25, ease: 'back.out(3)' });
+                CleanAudio.play('tap', 0.8, sign > 0 ? 1.1 : 0.9);
                 this.zoomBy(sign);
             });
         }
         for (const [button, angle, act] of arrows) {
-            const arrow = new PIXI.Graphics();
-            arrow.beginFill(0xffffff).drawPolygon([-16, 9, 16, 9, 0, -11]).endFill();
+            const arrow = baked(new PIXI.Graphics().beginFill(0xffffff).drawPolygon([-13, 8, 13, 8, 0, -10]).endFill());
             arrow.rotation = angle;
-            arrow.y = -3;
-            button.addChild(sprite('Button01_s_Green', 88), arrow);
+            arrow.y = -2;
+            button.addChild(slice('btn_blue', 72, 64, 0.7), arrow);
             button.eventMode = 'static';
             button.cursor = 'pointer';
             button.visible = false;
@@ -993,7 +1371,7 @@ export default class CleanScene extends ThreeScene {
         this.moveView({ ...this.aim }, FOCUS.stepSeconds);
     }
 
-    /** The spots on this car (its own frame, from its size): its front, back, roof, and the front and back of each side. */
+    /** The spots on this car (its own frame, from its size): its front, back, roof, and each side at its front wheel, its middle and its back wheel. */
     private spotsOf(car: DirtyCar): Spot[] {
         const geometry = car.collider.geometry;
         if (!geometry.boundingBox) geometry.computeBoundingBox();
@@ -1007,7 +1385,7 @@ export default class CleanScene extends ThreeScene {
             { local: new THREE.Vector3(middle.x, box.max.y, middle.z), normal: new THREE.Vector3(0, 1, 0), roof: true },
         ];
         for (const s of [1, -1]) {
-            for (const along of [0.22, -0.22]) {
+            for (const along of [0.22, 0, -0.22]) {
                 spots.push({ local: new THREE.Vector3(middle.x + size.x * along, low, s > 0 ? box.max.z : box.min.z), normal: new THREE.Vector3(0, 0, s), roof: false });
             }
         }
@@ -1018,14 +1396,15 @@ export default class CleanScene extends ThreeScene {
     private showSpots(on: boolean): void {
         if (on === this.marks.visible) return;
         this.marks.visible = on;
+        if (on) CleanAudio.play('pop');
         if (!on || !this.car) return;
         this.spots = this.spotsOf(this.car);
         while (this.marks.children.length < this.spots.length) {
             const mark = new PIXI.Container();
-            const disc = new PIXI.Graphics();
-            disc.beginFill(0xffffff, 0.95).lineStyle(6, COLORS.trim).drawCircle(0, 0, 32).endFill();
-            disc.lineStyle(5, 0x1f49a8).drawCircle(-4, -4, 11).moveTo(4, 4).lineTo(13, 13);
-            mark.addChild(disc);
+            const shadow = baked(new PIXI.Graphics().beginFill(0x000000, 0.35).drawCircle(0, 5, 32).endFill());
+            const disc = baked(new PIXI.Graphics().lineStyle(5, 0x071a3c).beginFill(0xffffff).drawCircle(0, 0, 30).endFill()
+                .lineStyle(0).beginFill(0x2f86f0).drawCircle(0, 0, 24).endFill().beginFill(0x56b8ff).drawEllipse(0, -8, 18, 12).endFill());
+            mark.addChild(shadow, disc, glyph('PictoIcon_Search', 34));
             mark.eventMode = 'static';
             mark.cursor = 'pointer';
             const index = this.marks.children.length;
@@ -1074,6 +1453,7 @@ export default class CleanScene extends ThreeScene {
         point.applyAxisAngle(new THREE.Vector3(0, 1, 0), turn);
         this.spin = 0;
         this.focused = spot;
+        CleanAudio.play('whoosh');
         gsap.killTweensOf(this.turntable.rotation);
         gsap.to(this.turntable.rotation, { y: this.turntable.rotation.y + turn, duration: FOCUS.seconds, ease: 'power2.inOut' });
         // How far the arrows may move it: a side, from near the sill to near the roof; the roof, as long as the car is
@@ -1134,6 +1514,7 @@ export default class CleanScene extends ThreeScene {
 
     public update(delta: number): void {
         this.time += delta;
+        CleanAudio.update(delta);
         // The turntable's spin dying away (when no finger's turning it).
         if (this.touch?.mode !== 'turn' && this.working && !this.focused) {
             this.turntable.rotation.y += this.spin * delta;
@@ -1147,11 +1528,15 @@ export default class CleanScene extends ThreeScene {
             // (Only water goes on the floor.)
             const ground = on || held !== this.washer ? null : this.hitFloor(touch.sx, touch.sy);
             if (on) {
-                held.aim(on.point, on.normal, this.threeCamera.position);
+                held.aim(on.point, on.normal, this.threeCamera);
+                // (On the car: the hiss, swelling and rising a little as something comes off.)
+                const biting = this.time - this.chunkAt < 0.25;
+                CleanAudio.loop('spray', biting ? 1.25 : 1, biting ? 1.08 : 1);
                 this.workAt(on, this.reachOf(this.tool).rate * delta);
             } else if (ground) {
                 // Off the car: still spraying, the floor wet where it lands.
-                held.aim(ground, this.floor.normal, this.threeCamera.position);
+                held.aim(ground, this.floor.normal, this.threeCamera);
+                CleanAudio.loop('spray', 0.75, 0.9);
                 this.wetFloor.spray(ground, delta);
             } else held.idle();
         }
@@ -1163,25 +1548,34 @@ export default class CleanScene extends ThreeScene {
         this.washer.update(delta);
         this.sprayer.update(delta);
         this.car?.update();
-        this.toolbar.visible = this.working || this.phase === 'entering';
-        this.checklist.visible = this.toolbar.visible || this.phase === 'finishing';
+        this.toolbar.visible = (this.working || this.phase === 'entering') && !this.ftue;
+        this.checklist.visible = (this.toolbar.visible || this.phase === 'finishing') && !this.ftue;
+        this.hud.showParts(this.progressShown, !this.ftue);
         this.goButton.visible = this.phase === 'styling';
         if (this.goButton.visible) this.goButton.scale.set(1 + Math.sin(this.time * 5) * 0.05);
         if (this.car && this.checklist.visible) {
             const car = this.car;
-            this.checklist.update(delta, (layer) => (this.phase !== 'cleaning' ? 1 : car.progress(layer)));
+            this.checklist.update(delta, (layer) => (this.phase === 'finishing' || this.phase === 'styling' ? 1 : car.progress(layer)));
+            this.hud.stages.update(delta, (tool) => (this.phase === 'finishing' || this.phase === 'styling' ? 1 : car.progress(TOOL_INFO[tool].layer!)));
         }
         if (this.car) for (const tool of this.tools) {
             const layer = TOOL_INFO[tool].layer;
             this.toolbar.setDone(tool, !!layer && this.car.has(layer) && this.car.progress(layer) >= DONE.at);
+        }
+        if (this.car && this.phase === 'cleaning') {
+            this.snapJobs(this.car);
+            this.showSection(this.car);
+            this.cleaningTime += delta;
         }
         // A new tool's hint, till its job's under way.
         if (this.teaching && this.car && this.car.progress(TOOL_INFO[this.teaching].layer!) > 0.35) {
             this.teaching = null;
             this.hud.setHint('');
         }
-        this.button.visible = this.working;
-        this.upButton.visible = this.downButton.visible = this.leftButton.visible = this.rightButton.visible = this.button.visible && !!this.focused;
+        this.button.visible = this.working && this.cameraShown;
+        this.hintButton.visible = this.phase === 'cleaning' && this.cameraShown;
+        // (The arrow buttons: hidden. Close to a spot, dragging off the car moves the camera round it instead; ARROWS brings them back.)
+        this.upButton.visible = this.downButton.visible = this.leftButton.visible = this.rightButton.visible = ARROWS.shown && this.button.visible && !!this.focused;
         this.zoomIn.visible = this.zoomOut.visible = this.button.visible;
         // The parts: the map, those done flashing and paying; what's left of the job in hand glowing near the end.
         this.map.visible = this.checklist.visible;
@@ -1191,9 +1585,28 @@ export default class CleanScene extends ThreeScene {
             this.partsDone(car, car.takeDone());
             const layer = TOOL_INFO[this.tool].layer;
             const glow = !!layer && car.has(layer) && (REVEAL.always || car.progress(layer) >= REVEAL.from);
-            car.reveal(layer, glow ? REVEAL.strength : 0);
+            // (Just picked up: where it's needed flashes bright, fading.)
+            const since = this.time - this.pickedAt;
+            const hinted = this.time - this.hintAt;
+            const flash = Math.max(
+                since < REVEAL.pickedFor ? REVEAL.picked * (1 - since / REVEAL.pickedFor) : 0,
+                hinted < REVEAL.hintFor ? REVEAL.hint * (1 - hinted / REVEAL.hintFor) : 0,
+            );
+            car.reveal(layer, Math.max(glow ? REVEAL.strength : 0, flash));
         } else this.car?.reveal(null, 0);
         this.burst.update(delta, this.threeCamera.quaternion);
+        if (this.coach.showing) {
+            const { car, side } = this.coachSpots();
+            this.coach.update(delta, car, side, this.tapSpot());
+        }
+        // The floor arrows: while it's there to turn (and the whole car's in view), softly pulsing.
+        const arrowsOn = this.working && !this.focused;
+        for (const arrow of this.floorArrows) {
+            arrow.visible = arrowsOn;
+            // (Brighter while the hand shows the turn.)
+            const bright = this.coach.showing === 'turn' ? 0.3 : 0;
+            (arrow.material as THREE.MeshBasicMaterial).opacity = 0.45 + bright + Math.sin(this.time * 3) * 0.15;
+        }
         if (this.marks.visible) this.placeSpots();
         if (this.car && this.phase === 'cleaning') {
             const clean = this.car.clean;
@@ -1204,19 +1617,66 @@ export default class CleanScene extends ThreeScene {
         super.update(delta);
     }
 
-    /** The first car's hints: scrub it, then turn it. */
+    /** The first car's lessons, shown: scrub it (the sponge over it), then turn it (a hand swiping beside it). */
     private hint(clean: number): void {
         if (this.teaching) return;
-        if (this.hinted === 'scrub' && clean > 0.05) {
+        if (this.hinted === 'scrub' && clean > 0.03) {
             this.hinted = 'turn';
-            this.hud.setHint('');
+            this.coach.hide();
+            // (Scrubbing: now there's progress to show.)
+            this.progressShown = true;
         }
         if (this.hinted === 'turn' && clean > 0.3) {
             if (this.turned > 0.8) {
-                this.hinted = 'none';
-                this.hud.setHint('');
-            } else this.hud.setHint('DRAG BESIDE THE CAR TO TURN IT');
+                this.hinted = this.ftue ? 'camera' : 'none';
+                this.coach.hide();
+            } else this.coach.show('turn');
         }
+        // The camera, once it's been a while: its button pops in, a hand taps it; then a hand taps a spot; close up, done.
+        if (this.hinted === 'camera' && !this.cameraShown && this.cleaningTime > LESSON.cameraAfter && clean > LESSON.cameraFrom) {
+            this.cameraShown = true;
+            for (const button of [this.button, this.zoomIn, this.zoomOut]) gsap.fromTo(button.scale, { x: 0.3, y: 0.3 }, { x: 1, y: 1, duration: 0.45, ease: 'back.out(2.5)' });
+        }
+        if (this.hinted === 'camera' && this.cameraShown) {
+            if (this.marks.visible) this.hinted = 'spot';
+            else this.coach.show('tap');
+        }
+        if (this.hinted === 'spot') {
+            if (this.focused) {
+                this.hinted = 'none';
+                this.coach.hide();
+            } else if (!this.marks.visible) this.hinted = 'camera';
+            else this.coach.show('tap');
+        }
+    }
+
+    /** Where the coach shows its moves: over the car's middle, and on the floor in front of it, under it on screen (this frame's screen). */
+    private coachSpots(): { car: PIXI.Point; side: PIXI.Point } {
+        const toScreen = (world: THREE.Vector3) => {
+            const ndc = world.project(this.threeCamera);
+            return this.coach.toLocal(new PIXI.Point(((ndc.x + 1) / 2) * window.innerWidth, ((1 - ndc.y) / 2) * window.innerHeight));
+        };
+        return { car: toScreen(new THREE.Vector3(0, 0.75, 0.3)), side: toScreen(new THREE.Vector3(0, 0.02, 2.05)) };
+    }
+
+    /** Where the coach's hand taps: the camera button (its lesson), then a spot on the car (shown). */
+    private tapSpot(): PIXI.IPointData | undefined {
+        if (this.hinted === 'camera') return this.coach.toLocal(this.button.getGlobalPosition());
+        if (this.hinted === 'spot') {
+            const mark = this.marks.children.find((child) => child.visible);
+            return mark ? this.coach.toLocal(mark.getGlobalPosition()) : undefined;
+        }
+        return undefined;
+    }
+
+    /** Debug (Progression): start over (no cars cleaned, no cash), the first car's lessons again. */
+    private startOver(): void {
+        CleanProgress.reset();
+        this.hinted = 'scrub';
+        this.turned = 0;
+        this.hud.setCash(0);
+        this.coach.hide();
+        this.rebuildCar();
     }
 
     // ---------------------------------------------------------------- the frame
@@ -1248,27 +1708,35 @@ export default class CleanScene extends ThreeScene {
         if (screen) this.zone.hitArea = new PIXI.Rectangle(screen.topLeft.x - 400, screen.topLeft.y - 400, screen.width + 800, screen.height + 800);
         const safe = Game.safeScreenData ?? screen;
         if (safe) {
-            this.button.position.set(safe.topLeft.x + safe.width - 84, safe.topLeft.y + safe.height - 84);
+            const right = safe.topLeft.x + safe.width;
+            this.button.position.set(right - 58, safe.topLeft.y + safe.height - 84);
             // (Zoom: a column above the camera button. The arrows: a cross to its left.)
-            this.zoomIn.position.set(this.button.x, this.button.y - 206);
-            this.zoomOut.position.set(this.button.x, this.button.y - 112);
-            const cx = this.button.x - 196;
-            const cy = this.button.y - 206;
-            this.upButton.position.set(cx, cy - 92);
-            this.downButton.position.set(cx, cy + 92);
-            this.leftButton.position.set(cx - 92, cy);
-            this.rightButton.position.set(cx + 92, cy);
-            const mapScale = Math.min(1, (safe.width * 0.3) / MAP.width);
-            this.map.scale.set(mapScale);
-            this.map.position.set(safe.topLeft.x + safe.width - 14 - (MAP.width / 2) * mapScale, safe.topLeft.y + 84 + (MAP.height / 2) * mapScale);
+            this.zoomIn.position.set(right - 50, this.button.y - 166);
+            this.zoomOut.position.set(right - 50, this.button.y - 94);
+            const cx = right - 230;
+            const cy = this.button.y - 322;
+            this.upButton.position.set(cx, cy - 72);
+            this.downButton.position.set(cx, cy + 72);
+            this.leftButton.position.set(cx - 80, cy);
+            this.rightButton.position.set(cx + 80, cy);
+            // TASKS (left) and COVERAGE (right): flush to their sides, their title tabs on one line, the same size.
+            const panels = Math.min(1, safe.width / 640);
+            const tabs = safe.topLeft.y + PANELS_AT;
+            // (The map smaller than the list: a glance, not a panel to read.)
+            const map = panels * MAP_SIZE;
+            this.map.scale.set(map);
+            this.map.fitTitle(MAP_SIZE);
+            this.map.position.set(safe.topLeft.x + safe.width - 14 - (MAP.width / 2) * map, tabs + (MAP.height / 2) * map);
+            this.checklist.scale.set(panels);
+            this.checklist.position.set(safe.topLeft.x + 14, tabs);
         }
         this.placeToolbar();
         this.placePanel();
         if (safe) {
-            this.checklist.scale.set(Math.min(1, (safe.width * 0.5) / 318));
-            this.checklist.position.set(safe.topLeft.x + 14, safe.topLeft.y + 128);
+
         }
         this.hud.reposition();
+        this.settings.reposition();
     }
 
     /** The camera where the view says: looking at its point, from its distance (zoomed), down at its tilt, round by its yaw. */
@@ -1296,6 +1764,10 @@ export default class CleanScene extends ThreeScene {
         this.zoomIn.destroy({ children: true });
         this.detailPanel.destroy();
         this.goButton.destroy({ children: true });
+        this.coach.destroy();
+        this.settingsButton.destroy({ children: true });
+        this.hintButton.destroy({ children: true });
+        this.settings.destroy({ children: true });
         this.zoomOut.destroy({ children: true });
         gsap.killTweensOf(this.lens);
         this.wetFloor.dispose();

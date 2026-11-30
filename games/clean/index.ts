@@ -15,6 +15,7 @@ import * as PIXI from 'pixi.js';
 
 import loaderConfig from './loader.config';
 import platformConfig from './platforms.config.json';
+import { CleanAudio } from './game/audio/CleanAudio';
 import { CleanProgress } from './game/data/CleanProgress';
 import CleanScene from './game/scenes/CleanScene';
 
@@ -46,8 +47,9 @@ export default class CleanGame extends Game {
             PlatformHandler.GAME_ID = config?.gameId || '';
             PlatformHandler.ENABLE_VIDEO_ADS = config?.enableAds ?? true;
             await PlatformHandler.instance.initialize(await getPlatformInstance(platformName));
-            await SaveStorage.load(CleanProgress.saveKeys);
+            await SaveStorage.load([...CleanProgress.saveKeys, ...CleanAudio.saveKeys]);
             CleanProgress.begin();
+            CleanAudio.initialize(this.folderPath);
             PlatformHandler.instance.platform.startLoad();
             this.stageContainer.addChild(this.gameContainer);
             this.sceneManager = new SceneManager(this.gameContainer);
@@ -70,6 +72,8 @@ export default class CleanGame extends Game {
             await Promise.race([scene.ready, new Promise((resolve) => window.setTimeout(resolve, MAX_SCENE_WAIT_MS))]);
             PlatformHandler.instance.platform.loadFinished();
             this.loaderScene.hide();
+            // (The sounds after the first screen: nothing in its way.)
+            CleanAudio.loadInBackground();
         } catch (error) {
             console.error('Failed to start:', error);
         }

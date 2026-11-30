@@ -9,7 +9,8 @@ import * as PIXI from 'pixi.js';
 import gsap from 'gsap';
 import type { Layer, Tool } from '../data/CarJobs';
 import { drawIcon } from './ToolBar';
-import { sprite } from './parts';
+import { SliceBar, baked, foldable, icon, slice, titleTab, toolPicture } from './hudArt';
+import { sprite, text } from './parts';
 
 /** The jobs in order, in their groups: each one's tool and layer. */
 const JOBS: { group: 'wash' | 'finish'; tool: Tool; layer: Layer }[] = [
@@ -20,21 +21,25 @@ const JOBS: { group: 'wash' | 'finish'; tool: Tool; layer: Layer }[] = [
     { group: 'finish', tool: 'spray', layer: 'coat' },
 ];
 /** Its size: across, a line's height, the group's mark's room (at the left), the edge; a job's done at this share. */
-const LIST = { width: 236, row: 56, mark: 34, pad: 8, gap: 10, done: 0.96 };
+const LIST = { width: 236, row: 44, mark: 30, pad: 10, gap: 8, done: 0.96 };
 
 interface Row {
     job: (typeof JOBS)[number];
     root: PIXI.Container;
-    back: PIXI.Graphics;
-    bar: PIXI.Graphics;
+    back: PIXI.Sprite;
+    bar: SliceBar;
     tick: PIXI.Sprite;
     tickSize: number;
     shown: number;
 }
 
 export class CheckList extends PIXI.Container {
-    private readonly back = new PIXI.Graphics();
-    private readonly marks = { wash: washMark(), finish: finishMark() };
+    /** Its navy panel (sized to its lines), and the line between the wash and the finish. */
+    private readonly back = new PIXI.Container();
+    private readonly divider = new PIXI.Graphics();
+    /** All but the title tab (it folds away). */
+    private readonly body = new PIXI.Container();
+    private readonly marks = { wash: icon('water', 28), finish: icon('sparkle', 32) };
     private readonly rows: Row[] = [];
     private lit: Row | null = null;
     private washed = false;
@@ -44,7 +49,13 @@ export class CheckList extends PIXI.Container {
     /** `onPick`: a line tapped (its tool); `onWashed`: the wash all done (once a car, if there's a finish to do). */
     public constructor(private readonly onPick: (tool: Tool) => void, private readonly onWashed: () => void) {
         super();
-        this.addChild(this.back, this.marks.wash, this.marks.finish);
+        // Its title tab, over its top edge.
+        const title = titleTab(124, text('TASKS', 24, 0x12263e, 0xfff3b0, 3));
+        // (Its left edge on the panel's: the panel's on the screen's left.)
+        title.position.set(124 / 2 + 6, 0);
+        this.body.addChild(this.back, this.divider, this.marks.wash, this.marks.finish);
+        this.addChild(this.body, title);
+        foldable(title, this.body);
     }
 
     /** This car's jobs (`has`: whether it has a layer; `paint`: its new colour, on the paint job's line), all to do. */
@@ -57,7 +68,8 @@ export class CheckList extends PIXI.Container {
         this.rows.length = 0;
         this.lit = null;
         this.washed = false;
-        let y = LIST.pad;
+        // (Room at the top for the title tab.)
+        let y = LIST.pad + 18;
         for (const group of ['wash', 'finish'] as const) {
             const jobs = JOBS.filter((job) => job.group === group && has(job.layer));
             const mark = this.marks[group];
@@ -73,42 +85,47 @@ export class CheckList extends PIXI.Container {
                 this.rows.push(row);
             }
         }
-        this.back.clear().beginFill(0x0a2a4a, 0.62).drawRoundedRect(0, 0, LIST.width, y + LIST.pad, 18).endFill();
+        this.back.removeChildren().forEach((child) => child.destroy());
+        const panel = slice('panel', LIST.width, y + LIST.pad);
+        panel.position.x += LIST.width / 2;
+        panel.position.y += (y + LIST.pad) / 2;
+        this.back.addChild(panel);
         // A line between the wash and the finish.
+        this.divider.clear();
         const finishRow = this.rows.find((row) => row.job.group === 'finish');
         if (finishRow && this.rows[0] !== finishRow) {
             const at = finishRow.root.y - LIST.gap / 2;
-            this.back.lineStyle(3, 0xbfeaff, 0.35).moveTo(LIST.pad + 6, at).lineTo(LIST.width - LIST.pad - 6, at);
+            this.divider.lineStyle(3, 0x93b8dd, 0.4).moveTo(LIST.pad + 6, at).lineTo(LIST.width - LIST.pad - 6, at);
         }
     }
 
     private makeRow(job: (typeof JOBS)[number]): Row {
         const root = new PIXI.Container();
-        const back = new PIXI.Graphics();
         const left = LIST.pad + LIST.mark;
-        const icon = drawIcon(job.tool, this.paint);
-        icon.scale.set(0.62);
-        icon.position.set(left + 28, LIST.row / 2 - 2);
-        const bar = new PIXI.Graphics();
-        bar.position.set(left + 62, LIST.row / 2);
-        const tick = sprite('Icon_Check03_s', 38);
-        tick.position.set(LIST.width - LIST.pad - 22, LIST.row / 2);
+        // (Its yellow edge when it's the next to do: baked smooth, shown or not.)
+        const back = baked(new PIXI.Graphics().lineStyle(4, 0xffd23c).beginFill(0xffd23c, 0.14).drawRoundedRect(left - 2, 3, LIST.width - LIST.pad - left + 2, LIST.row - 6, 14).endFill());
+        back.visible = false;
+        const picture = toolPicture(job.tool, 38, (tool) => drawIcon(tool, this.paint));
+        picture.position.set(left + 22, LIST.row / 2);
+        const barWidth = LIST.width - LIST.pad * 2 - LIST.mark - 50 - 32;
+        const bar = new SliceBar(barWidth, 18, 0.7);
+        bar.position.set(left + 50 + barWidth / 2, LIST.row / 2);
+        const tick = sprite('Icon_Check03_s', 28);
+        tick.position.set(LIST.width - LIST.pad - 16, LIST.row / 2);
         tick.visible = false;
-        root.addChild(back, icon, bar, tick);
+        root.addChild(back, picture, bar, tick);
         root.eventMode = 'static';
         root.cursor = 'pointer';
         root.hitArea = new PIXI.Rectangle(left, 0, LIST.width - left, LIST.row);
         root.on('pointerdown', () => this.onPick(job.tool));
-        this.addChild(root);
+        this.body.addChild(root);
         const row: Row = { job, root, back, bar, tick, tickSize: tick.scale.x, shown: -1 };
         this.drawBar(row, 0);
         return row;
     }
 
     private drawBar(row: Row, share: number): void {
-        const width = LIST.width - LIST.pad * 2 - LIST.mark - 62 - 48;
-        row.bar.clear().beginFill(0x000000, 0.35).drawRoundedRect(0, -6, width, 12, 6).endFill();
-        if (share > 0) row.bar.beginFill(share >= LIST.done ? 0x5cf03c : 0x35c7ff).drawRoundedRect(0, -6, Math.max(12, width * Math.min(1, share / LIST.done)), 12, 6).endFill();
+        row.bar.setShare(share / LIST.done, share >= LIST.done);
     }
 
     /** How far each job's got (`progress`: a layer's share done), and which is next. */
@@ -141,9 +158,9 @@ export class CheckList extends PIXI.Container {
         }
         // The next one lit up.
         if (next !== this.lit) {
-            this.lit?.back.clear();
+            if (this.lit) this.lit.back.visible = false;
             this.lit = next;
-            next?.back.clear().lineStyle(4, 0xffd23c).beginFill(0xffd23c, 0.14).drawRoundedRect(LIST.pad + LIST.mark - 2, 3, LIST.width - LIST.pad * 2 - LIST.mark + 4, LIST.row - 6, 14).endFill();
+            if (next) next.back.visible = true;
         }
         if (this.lit) this.lit.back.alpha = 0.7 + Math.sin(this.time * 6) * 0.3;
     }
@@ -152,29 +169,4 @@ export class CheckList extends PIXI.Container {
         for (const row of this.rows) gsap.killTweensOf(row.tick.scale);
         super.destroy({ children: true });
     }
-}
-
-/** The wash's mark: a water drop. */
-function washMark(): PIXI.Graphics {
-    const g = new PIXI.Graphics();
-    g.beginFill(0x35c7ff).lineStyle(3, 0x0a5a8a);
-    g.moveTo(0, -15).bezierCurveTo(6, -6, 11, 0, 11, 5).bezierCurveTo(11, 12, 6, 16, 0, 16).bezierCurveTo(-6, 16, -11, 12, -11, 5).bezierCurveTo(-11, 0, -6, -6, 0, -15);
-    g.endFill();
-    g.lineStyle(0).beginFill(0xffffff, 0.8).drawEllipse(-4, 6, 3, 5).endFill();
-    return g;
-}
-
-/** The finish's mark: a sparkle. */
-function finishMark(): PIXI.Graphics {
-    const g = new PIXI.Graphics();
-    const star = (x: number, y: number, r: number) => {
-        const w = r * 0.3;
-        g.drawPolygon([x, y - r, x + w, y - w, x + r, y, x + w, y + w, x, y + r, x - w, y + w, x - r, y, x - w, y - w]);
-    };
-    g.beginFill(0xfff27a).lineStyle(2, 0xb88400);
-    star(-1, 1, 15);
-    g.endFill().lineStyle(0).beginFill(0xffffff);
-    star(10, -11, 6);
-    g.endFill();
-    return g;
 }

@@ -31,7 +31,7 @@ export const CAR = { length: 3.4, finer: 2 };
  */
 export const SMOOTH = { passes: 8, lambda: 0.5, mu: -0.53, crease: 60 };
 /** The faces that show: drawn from this many turns of the table, this many pixels square; a face showing this many at least. */
-const SEEN = { turns: 24, size: 320, least: 10 };
+const SEEN = { turns: 24, size: 320, least: 24 };
 /**
  * The look, live (the debug panel's Tuning changes it as it's drawn): the mud's colours, how patchy (its noise's scales) and
  * how much it darkens the paint under it; wet where the sponge has been: drying in `wetDry` seconds, the paint that much
@@ -164,13 +164,17 @@ export const WHEELS = { reach: 1.6 };
  * a bigger spot than dirt), full strength right across it and gone at its edge; nothing outside, not even wet (no soft
  * ring round it hiding the jet). Tools without one (the pads) fade smoothly all the way out.
  */
-export const BRUSH: Partial<Record<Tool, Partial<Record<Layer, number>>>> = { washer: { caked: 0.8, dirt: 0.45 }, spray: { coat: 0.9 } };
+export const BRUSH: Partial<Record<Tool, Partial<Record<Layer, number>>>> = { washer: { caked: 0.8, dirt: 0.28 }, spray: { coat: 0.9 } };
+/** A hard spot's wet patch: this much wider than what it's cleaning there. */
+export const WET_SPOT = 1.35;
 /** The share a part's done at. */
 export const partDoneAt = (part: number): number => (PARTS[part].startsWith('wheel') ? WHEEL_DONE : PART_DONE);
 /** The flash when a part's done: how long (s). */
 const FLASH = { seconds: 1.1 };
+/** A tool cleans what faces at least this much the way the face under the finger does (-1: anything; 0: up to square on). */
+export const REACH = { facing: -0.15 };
 /** What's not counted (nor dirty): faces turned down past this, and those this low (of the car's height). */
-const UNDER = { facing: -0.55, low: 0.06 };
+const UNDER = { facing: -0.3, low: 0.06 };
 
 /** A wheel's hub (the car's own space) and its radius. */
 interface Hub {
@@ -203,6 +207,8 @@ export class DirtyCar {
         decalN: { value: Array.from({ length: DETAIL.most }, () => new THREE.Vector4()) },
         decalColor: { value: Array.from({ length: DETAIL.most }, () => new THREE.Color()) },
         decalCount: { value: 0 },
+        /** The detail picked to be changed (-1: none): it glows and a dashed ring turns round it. */
+        decalPick: { value: -1 },
         /** Stripes: racing (over its top) and side, each on (1) or off, and their colours; how tall the car is. */
         racing: { value: 0 }, racingColor: { value: new THREE.Color() }, side: { value: 0 }, sideColor: { value: new THREE.Color() }, carTop: { value: 1 },
         /** When each part was done (its flash), what's left to show up (a layer's number; -1: none), how strongly. */
@@ -215,7 +221,7 @@ export class DirtyCar {
     private readonly coatAttribute: THREE.BufferAttribute;
     private readonly sprayColor = new THREE.Color(0xd8242a);
     /** The details put on it, in order (the oldest goes when there are too many). */
-    private readonly decals: { kind: number; at: THREE.Vector3; u: THREE.Vector3; n: THREE.Vector3; size: number; color: THREE.Color }[] = [];
+    private readonly decals: { kind: number; at: THREE.Vector3; u: THREE.Vector3; n: THREE.Vector3; size: number; color: THREE.Color; angle: number }[] = [];
     /** Each point's part, each part's share of what there is to clean and what's left of it, and which are done. */
     private readonly part: Uint8Array;
     private readonly partTotal = new Float64Array(PARTS.length);
@@ -512,20 +518,73 @@ export class DirtyCar {
      */
     public addDecal(kind: number, at: THREE.Vector3, normal: THREE.Vector3, size: number, color: number): void {
         const n = normal.clone().normalize();
-        const forward = new THREE.Vector3(1, 0, 0);
-        const u = forward.sub(n.clone().multiplyScalar(forward.dot(n)));
-        if (u.lengthSq() < 1e-4) u.set(0, 0, 1).sub(n.clone().multiplyScalar(n.z));
-        u.normalize();
-        // (Its up, n x u, pointing up the car, not down: else turned round.)
-        if (new THREE.Vector3().crossVectors(n, u).y < 0) u.negate();
         if (this.decals.length >= DETAIL.most) this.decals.shift();
-        this.decals.push({ kind, at: at.clone(), u, n, size, color: new THREE.Color(color) });
+        this.decals.push({ kind, at: at.clone(), u: levelAcross(n), n, size, color: new THREE.Color(color), angle: 0 });
         this.syncDecals();
     }
 
     /** The last detail taken off. */
     public undoDecal(): void {
         this.decals.pop();
+        this.uniforms.decalPick.value = -1;
+        this.syncDecals();
+    }
+
+    /** The detail under a point (the car's own space, the face there looking along `normal`): the newest on top; -1: none. */
+    public decalAt(point: THREE.Vector3, normal: THREE.Vector3): number {
+        for (let k = this.decals.length - 1; k >= 0; k--) {
+            const decal = this.decals[k];
+            const d = point.clone().sub(decal.at);
+            if (Math.abs(d.dot(decal.n)) > decal.size * 0.6 || normal.dot(decal.n) < 0.25) continue;
+            const u = turned(decal.u, decal.n, decal.angle);
+            const v = new THREE.Vector3().crossVectors(decal.n, u);
+            const x = d.dot(u) / decal.size;
+            const y = d.dot(v) / decal.size;
+            if (Math.max(Math.abs(x), Math.abs(y)) <= 1.1) return k;
+        }
+        return -1;
+    }
+
+    /** The detail picked to be changed (it glows; -1: none). */
+    public pickDecal(index: number): void {
+        this.uniforms.decalPick.value = index >= 0 && index < this.decals.length ? index : -1;
+    }
+
+    /** A detail turned (radians), made bigger or smaller (times), moved (to a point and its facing), recoloured, or taken off. */
+    public turnDecal(index: number, radians: number): void {
+        const decal = this.decals[index];
+        if (!decal) return;
+        decal.angle += radians;
+        this.syncDecals();
+    }
+
+    public sizeDecal(index: number, times: number, least: number, most: number): void {
+        const decal = this.decals[index];
+        if (!decal) return;
+        decal.size = Math.max(least, Math.min(most, decal.size * times));
+        this.syncDecals();
+    }
+
+    public moveDecal(index: number, at: THREE.Vector3, normal: THREE.Vector3): void {
+        const decal = this.decals[index];
+        if (!decal) return;
+        decal.at.copy(at);
+        decal.n.copy(normal).normalize();
+        decal.u.copy(levelAcross(decal.n));
+        this.syncDecals();
+    }
+
+    public colorDecal(index: number, color: number): void {
+        const decal = this.decals[index];
+        if (!decal) return;
+        decal.color.set(color);
+        this.syncDecals();
+    }
+
+    public removeDecal(index: number): void {
+        if (!this.decals[index]) return;
+        this.decals.splice(index, 1);
+        this.uniforms.decalPick.value = -1;
         this.syncDecals();
     }
 
@@ -540,7 +599,7 @@ export class DirtyCar {
         const u = this.uniforms;
         this.decals.forEach((decal, k) => {
             u.decalAt.value[k].set(decal.at.x, decal.at.y, decal.at.z, decal.size);
-            u.decalU.value[k].copy(decal.u);
+            u.decalU.value[k].copy(turned(decal.u, decal.n, decal.angle));
             u.decalN.value[k].set(decal.n.x, decal.n.y, decal.n.z, decal.kind);
             u.decalColor.value[k].copy(decal.color);
         });
@@ -847,9 +906,18 @@ export class DirtyCar {
                 const d = Math.sqrt(d2);
                 const reach = Math.sqrt(limit);
                 if (brush && d > reach * Math.max(...Object.values(brush))) continue;
-                if (!onWheel && this.normals[i * 3] * normal.x + this.normals[i * 3 + 1] * normal.y + this.normals[i * 3 + 2] * normal.z < 0.15) continue;
-                // Wet now (clean or not), drying from here.
-                if (wets) {
+                // (Forgiving: what faces a little away from it still gets it (round an edge, a sill), not what's behind.)
+                if (!onWheel && this.normals[i * 3] * normal.x + this.normals[i * 3 + 1] * normal.y + this.normals[i * 3 + 2] * normal.z < REACH.facing) continue;
+                // Wet now (clean or not), drying from here. A tool with a hard spot (the washer): wet only a little past what
+                // it's cleaning there (the spot of what's under it: crust's wide, dirt's tight; clean paint: dirt's).
+                let wetHere = true;
+                if (brush) {
+                    let spot = 0;
+                    for (const name of LAYERS) if (brush[name] && this.layers[name].value[i] > 0) spot = Math.max(spot, brush[name]!);
+                    if (!spot) spot = brush.dirt ?? Math.min(...Object.values(brush));
+                    wetHere = d <= reach * spot * WET_SPOT;
+                }
+                if (wets && wetHere) {
                     this.wetAt[i] = now;
                     wet = true;
                 }
@@ -949,6 +1017,21 @@ export class DirtyCar {
         this.material.dispose();
         (this.collider.material as THREE.Material).dispose();
     }
+}
+
+/** Across a detail facing `n`, level (along the car where it can be), its up (n x across) up the car, not down. */
+function levelAcross(n: THREE.Vector3): THREE.Vector3 {
+    const forward = new THREE.Vector3(1, 0, 0);
+    const u = forward.sub(n.clone().multiplyScalar(forward.dot(n)));
+    if (u.lengthSq() < 1e-4) u.set(0, 0, 1).sub(n.clone().multiplyScalar(n.z));
+    u.normalize();
+    if (new THREE.Vector3().crossVectors(n, u).y < 0) u.negate();
+    return u;
+}
+
+/** `u` turned round `n` by `angle`. */
+function turned(u: THREE.Vector3, n: THREE.Vector3, angle: number): THREE.Vector3 {
+    return u.clone().applyAxisAngle(n, angle);
 }
 
 /** The shadow's gradient (every car's). */
@@ -1275,6 +1358,7 @@ function dirtyMaterial(uniforms: DirtyCar['uniforms']): THREE.MeshLambertMateria
         shader.uniforms.uDecalN = uniforms.decalN;
         shader.uniforms.uDecalColor = uniforms.decalColor;
         shader.uniforms.uDecalCount = uniforms.decalCount;
+        shader.uniforms.uDecalPick = uniforms.decalPick;
         shader.uniforms.uRacing = uniforms.racing;
         shader.uniforms.uRacingColor = uniforms.racingColor;
         shader.uniforms.uSide = uniforms.side;
@@ -1356,6 +1440,7 @@ uniform vec3 uDecalU[${DETAIL.most}];
 uniform vec4 uDecalN[${DETAIL.most}];
 uniform vec3 uDecalColor[${DETAIL.most}];
 uniform int uDecalCount;
+uniform int uDecalPick;
 uniform float uRacing;
 uniform vec3 uRacingColor;
 uniform float uSide;
@@ -1422,6 +1507,8 @@ varying float vBare;
 float gMud;
 float gGrime;
 float gWax;
+/** How much of a picked detail's glow is on this pixel (its own light, so it shows in the shade too). */
+float gPick;
 varying float vDirt;
 varying float vWet;
 varying vec3 vObj;
@@ -1443,6 +1530,7 @@ if (uPainted > 0.5 && int(vMat + 0.5) == 0) {
     float shade = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
     diffuseColor.rgb = uPaint * clamp(0.35 + shade * 1.3, 0.3, 1.4);
 }
+gPick = 0.0;
 if (int(vMat + 0.5) == 0) {
     // Paint sprayed on (the paint only): its colour, in the old one's shade, as far as it's been sprayed (a sprayed,
     // slightly mottled edge).
@@ -1470,13 +1558,25 @@ if (int(vMat + 0.5) == 0) {
         if (abs(dot(d, n)) > size * 0.6 || dot(on, n) < 0.25) continue;
         vec3 u = uDecalU[k];
         vec2 p = vec2(dot(d, u), dot(d, cross(n, u))) / size;
-        if (max(abs(p.x), abs(p.y)) > 1.2) continue;
+        bool picked = k == uDecalPick;
+        if (max(abs(p.x), abs(p.y)) > (picked ? 1.6 : 1.2)) continue;
         int kind = int(uDecalN[k].w + 0.5);
         float sd = decalShape(kind, p);
         float fill = 1.0 - smoothstep(-0.02, 0.02, sd);
         float edge = (1.0 - smoothstep(0.05, 0.09, sd)) - fill;
         vec3 color = uDecalColor[k];
         if (kind == 4) color = mod(floor(p.x * 3.0 + 3.0) + floor(p.y * 3.0 + 3.0), 2.0) < 1.0 ? color : vec3(0.95);
+        if (picked) {
+            // Picked: a thick yellow glow round its shape, pulsing, and a dashed ring turning round it.
+            float pulse = 0.6 + 0.4 * sin(uTime * 7.0);
+            float glow = (1.0 - smoothstep(0.06, 0.3, sd)) - fill;
+            float dash = step(0.5, fract(atan(p.y, p.x) * 1.909859 + uTime * 0.8));
+            float ring = (1.0 - smoothstep(0.03, 0.07, abs(length(p) - 1.35))) * dash;
+            gPick = max(gPick, clamp(glow, 0.0, 1.0) * pulse + ring);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.82, 0.15), clamp(glow, 0.0, 1.0) * pulse);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.9, 0.3), ring);
+            color = mix(color, vec3(1.0), 0.18 * pulse);
+        }
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97), clamp(edge, 0.0, 1.0));
         diffuseColor.rgb = mix(diffuseColor.rgb, color, fill);
     }
@@ -1538,6 +1638,8 @@ if (int(vMat + 0.5) == 0) {
     outgoingLight += vec3(0.92, 0.96, 1.0) * (shine * uWetShine + sheen * uWetSheen) * vWet;
 }
 {
+    // A picked detail's glow, lit of its own.
+    outgoingLight += vec3(1.0, 0.8, 0.2) * gPick * 0.45;
     // A part just done: a flash, and a band of light sweeping up it.
     float since = uTime - uFlash[int(vPart + 0.5)];
     if (since >= 0.0 && since < ${FLASH.seconds.toFixed(2)}) {
