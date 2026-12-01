@@ -1,0 +1,106 @@
+{
+  "front": [
+    {
+      "value": "HairFront_BangSideFlicks",
+      "label": "Bang Side Flicks"
+    },
+    {
+      "value": "HairFront_Fohawk",
+      "label": "Fauxhawk"
+    },
+    {
+      "value": "Hairfront_HangingDreads",
+      "label": "Hanging Dreads"
+    },
+    {
+      "value": "HairFront_Hime",
+      "label": "Hime"
+    },
+    {
+      "value": "HairFront_LongSweeps",
+      "label": "Long Sweeps"
+    },
+    {
+      "value": "HairFront_Messy",
+      "label": "Messy"
+    },
+    {
+      "value": "HairFront_QuicklyHair",
+      "label": "Quickly Hair"
+    },
+    {
+      "value": "HairFront_SweaptBack",
+      "label": "Swept Back"
+    },
+    {
+      "value": "HairFront_SweaptDreads",
+      "label": "Swept Dreads"
+    },
+    {
+      "value": "HairFront_WolfCut",
+      "label": "Wolf Cut"
+    }
+  ],
+  "back": [
+    {
+      "value": "HairBack_Buzzed",
+      "label": "Buzzed"
+    },
+    {
+      "value": "HairBack_DreadBack",
+      "label": "Dread Back"
+    },
+    {
+      "value": "HairBack_Flare",
+      "label": "Flare"
+    },
+    {
+      "value": "HairBack_LongDreads",
+      "label": "Long Dreads"
+    },
+    {
+      "value": "HairBack_LongStreight",
+      "label": "Long Straight"
+    },
+    {
+      "value": "HairBack_PonyTailLong",
+      "label": "Pony Tail Long"
+    },
+    {
+      "value": "HairBack_PonyTailShort",
+      "label": "Pony Tail Short"
+    },
+    {
+      "value": "HairBack_TwinTailLong",
+      "label": "Twin Tail Long"
+    },
+    {
+      "value": "HairBack_TwinTailShort",
+      "label": "Twin Tail Short"
+    },
+    {
+      "value": "HairBack_Punk",
+      "label": "Punk"
+    },
+    {
+      "value": "HairBack_Scrappy",
+      "label": "Scrappy"
+    },
+    {
+      "value": "HairBack_ShortBob",
+      "label": "Short Bob"
+    },
+    {
+      "value": "HairBack_Short",
+      "label": "Short"
+    },
+    {
+      "value": "HairBack_WildTail",
+      "label": "Wild Tail"
+    },
+    {
+      "value": "HairBack_Wild",
+      "label": "Wild"
+    }
+  ]
+}

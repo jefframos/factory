@@ -2,6 +2,7 @@
     "ant",
     "bandit",
     "bandit-controller",
+    "character",
     "clean",
     "clog",
     "dig",

@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "pickaxe",
+      "label": "Pickaxe",
+      "asset": "pickaxe.glb",
+      "action": "mine",
+      "hold": "relaxed",
+      "speed": 1,
+      "fit": {
+        "position": [
+          0,
+          -0.04695,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": 0.85
+      },
+      "fits": {}
+    },
+    {
+      "id": "sword",
+      "label": "Sword",
+      "asset": "sword.glb",
+      "action": "slash",
+      "hold": "relaxed",
+      "speed": 1,
+      "fit": {
+        "position": [
+          0,
+          0.08879,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": 1.05
+      },
+      "fits": {
+        "block": {
+          "position": [
+            -0.004999333046093389,
+            0.04630372604119644,
+            0.022382408299484187
+          ],
+          "rotation": [
+            0,
+            78,
+            0
+          ],
+          "scale": 1.05
+        }
+      }
+    },
+    {
+      "id": "pistol",
+      "label": "Pistol",
+      "asset": "pistol.glb",
+      "action": "shoot",
+      "hold": "aim",
+      "speed": 1,
+      "fit": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": 0.4
+      },
+      "fits": {}
+    }
+  ]
+}
