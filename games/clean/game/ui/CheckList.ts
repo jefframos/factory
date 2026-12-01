@@ -9,16 +9,21 @@ import * as PIXI from 'pixi.js';
 import gsap from 'gsap';
 import type { Layer, Tool } from '../data/CarJobs';
 import { drawIcon } from './ToolBar';
+import { drawShape } from './DetailPanel';
+
+/** A job's key: a layer, or the sticker asked for. */
+export type JobKey = Layer | 'decal';
 import { SliceBar, baked, foldable, icon, slice, titleTab, toolPicture } from './hudArt';
 import { sprite, text } from './parts';
 
 /** The jobs in order, in their groups: each one's tool and layer. */
-const JOBS: { group: 'wash' | 'finish'; tool: Tool; layer: Layer }[] = [
+const JOBS: { group: 'wash' | 'finish'; tool: Tool; layer: JobKey }[] = [
     { group: 'wash', tool: 'washer', layer: 'caked' },
     { group: 'wash', tool: 'sponge', layer: 'dirt' },
     { group: 'finish', tool: 'cloth', layer: 'grime' },
     { group: 'finish', tool: 'wax', layer: 'bare' },
     { group: 'finish', tool: 'spray', layer: 'coat' },
+    { group: 'finish', tool: 'detail', layer: 'decal' },
 ];
 /** Its size: across, a line's height, the group's mark's room (at the left), the edge; a job's done at this share. */
 const LIST = { width: 236, row: 44, mark: 30, pad: 10, gap: 8, done: 0.96 };
@@ -44,6 +49,7 @@ export class CheckList extends PIXI.Container {
     private lit: Row | null = null;
     private washed = false;
     private paint: number | undefined;
+    private decal: number | undefined;
     private time = 0;
 
     /** `onPick`: a line tapped (its tool); `onWashed`: the wash all done (once a car, if there's a finish to do). */
@@ -59,8 +65,9 @@ export class CheckList extends PIXI.Container {
     }
 
     /** This car's jobs (`has`: whether it has a layer; `paint`: its new colour, on the paint job's line), all to do. */
-    public setJobs(has: (layer: Layer) => boolean, paint?: number): void {
+    public setJobs(has: (key: JobKey) => boolean, paint?: number, decal?: number): void {
         this.paint = paint;
+        this.decal = decal;
         for (const row of this.rows) {
             gsap.killTweensOf(row.tick.scale);
             row.root.destroy({ children: true });
@@ -105,7 +112,17 @@ export class CheckList extends PIXI.Container {
         // (Its yellow edge when it's the next to do: baked smooth, shown or not.)
         const back = baked(new PIXI.Graphics().lineStyle(4, 0xffd23c).beginFill(0xffd23c, 0.14).drawRoundedRect(left - 2, 3, LIST.width - LIST.pad - left + 2, LIST.row - 6, 14).endFill());
         back.visible = false;
-        const picture = toolPicture(job.tool, 38, (tool) => drawIcon(tool, this.paint));
+        // (The sticker asked for: its shape, gold; the others, their tool.)
+        let picture: PIXI.Container;
+        if (job.layer === 'decal' && this.decal !== undefined) {
+            const g = new PIXI.Graphics();
+            drawShape(g, this.decal);
+            g.tint = 0xffd23c;
+            g.scale.set(0.62);
+            const holder = new PIXI.Container();
+            holder.addChild(g);
+            picture = baked(holder);
+        } else picture = toolPicture(job.tool, 38, (tool) => drawIcon(tool, this.paint));
         picture.position.set(left + 22, LIST.row / 2);
         const barWidth = LIST.width - LIST.pad * 2 - LIST.mark - 50 - 32;
         const bar = new SliceBar(barWidth, 18, 0.7);
@@ -129,7 +146,7 @@ export class CheckList extends PIXI.Container {
     }
 
     /** How far each job's got (`progress`: a layer's share done), and which is next. */
-    public update(delta: number, progress: (layer: Layer) => number): void {
+    public update(delta: number, progress: (key: JobKey) => number): void {
         this.time += delta;
         let next: Row | null = null;
         let washing = false;

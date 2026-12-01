@@ -16,6 +16,7 @@
 import * as THREE from 'three';
 import type { Jobs, Layer, Tool } from '../data/CarJobs';
 import { PaintLayer, decodeStrokes, encodeStrokes, skirt, unwrap, type Dab, type Stroke } from './PaintLayer';
+import type { Finish } from '../data/Finishes';
 
 /**
  * The paint gun's dabs: how strong one is for how much was sprayed; how far apart they're put along a stroke (a share of
@@ -75,7 +76,7 @@ export const LOOK = {
  * can't be sponged; grime under dirt can't be wiped; only clean paint takes wax.
  */
 export const WORK: Record<Tool, Partial<Record<Layer, number>>> = {
-    sponge: { dirt: 1 },
+    sponge: { dirt: 1, caked: 0.22 },
     washer: { caked: 2.2, dirt: 1.2 },
     cloth: { grime: 1 },
     wax: { bare: 1 },
@@ -234,6 +235,12 @@ export class DirtyCar {
         flash: { value: PARTS.map(() => -100) }, reveal: { value: -1 }, revealOn: { value: 0 },
         /** The paint gun's paint (PaintLayer's texture). */
         paintMap: { value: NO_PAINT as THREE.Texture },
+        /** A rare finish on its paint (on: 1): how metal, how much of a mirror, how rough (times), its flakes; pearl's shift. */
+        finish: { value: new THREE.Vector4(0, 0, 1, 0) }, finishOn: { value: 0 }, pearl: { value: 0 },
+        /** When a gleam last swept across its paint (s, performance time). */
+        gleamAt: { value: -100 },
+        /** The before/after: on (1), and where the line is along it (x: dirty as it came past it, clean before it). */
+        wipe: { value: 0 }, wipeOn: { value: 0 },
     };
     /** The colour the paint gun has now. */
     private sprayColor = 0xd8242a;
@@ -243,6 +250,10 @@ export class DirtyCar {
     private readonly renderer: THREE.WebGLRenderer | null;
     /** Every dab sprayed on, kept (My Cars); the last one (a stroke goes on from it; null: the finger was lifted). */
     private readonly strokes: Stroke[] = [];
+    /** The dirt (mud or crust) each point came in with (the before/after puts it back for a moment); its length. */
+    private readonly before: Float32Array;
+    private readonly beforeAttribute: THREE.BufferAttribute;
+    private readonly length: number;
     private lastDab: Dab | null = null;
     /** The details put on it, in order (the oldest goes when there are too many). */
     private readonly decals: { kind: number; at: THREE.Vector3; u: THREE.Vector3; n: THREE.Vector3; size: number; color: THREE.Color; angle: number }[] = [];
@@ -327,6 +338,10 @@ export class DirtyCar {
             layers[name] = { value, attribute, total: 0, left: 0 };
         }
         this.layers = layers;
+        this.before = new Float32Array(count);
+        this.beforeAttribute = new THREE.BufferAttribute(this.before, 1);
+        geometry.setAttribute('before', this.beforeAttribute);
+        this.length = length;
         this.wetAt = new Float32Array(count).fill(-1000);
         this.wetAttribute = new THREE.BufferAttribute(this.wetAt, 1);
         this.wetAttribute.setUsage(THREE.DynamicDrawUsage);
@@ -492,6 +507,45 @@ export class DirtyCar {
     public paint(color: THREE.ColorRepresentation | null): void {
         this.uniforms.painted.value = color === null ? 0 : 1;
         if (color !== null) this.uniforms.paint.value.set(color);
+    }
+
+    /** What's under the dirt: its paint's colour (or its own), and a rare one's shine (metal, mirror, flakes, pearl). */
+    public setFinish(finish: Finish): void {
+        this.paint(finish.color);
+        const u = this.uniforms;
+        u.finishOn.value = finish.rare ? 1 : 0;
+        u.finish.value.set(finish.metal ?? 0, finish.refl ?? 0, finish.rough ?? 1, finish.flake ?? 0);
+        u.pearl.value = finish.pearl ?? 0;
+    }
+
+    /** A gleam of light across its paint (a rare finish showing through). */
+    public gleam(): void {
+        this.uniforms.gleamAt.value = performance.now() / 1000;
+    }
+
+    /**
+     * The before/after: the dirt it came in with back on, all of it, then wiped off along it by a bright line (`seconds`),
+     * clean again. Resolves when it's done.
+     */
+    public beforeAfter(seconds: number): Promise<void> {
+        const u = this.uniforms;
+        const half = this.length / 2 + 0.2;
+        u.wipeOn.value = 1;
+        u.wipe.value = -half;
+        const start = performance.now();
+        return new Promise((done) => {
+            const step = () => {
+                const t = Math.min(1, (performance.now() - start) / (seconds * 1000));
+                const eased = t * t * (3 - 2 * t);
+                u.wipe.value = -half + eased * half * 2;
+                if (t < 1) requestAnimationFrame(step);
+                else {
+                    u.wipeOn.value = 0;
+                    done();
+                }
+            };
+            requestAnimationFrame(step);
+        });
     }
 
     /**
@@ -660,6 +714,11 @@ export class DirtyCar {
         this.syncDecals();
     }
 
+    /** Whether it has a detail of this shape on it. */
+    public hasDecal(kind: number): boolean {
+        return this.decals.some((decal) => decal.kind === kind);
+    }
+
     /** The last detail taken off. */
     public undoDecal(): void {
         this.decals.pop();
@@ -680,6 +739,12 @@ export class DirtyCar {
             if (Math.max(Math.abs(x), Math.abs(y)) <= 1.1) return k;
         }
         return -1;
+    }
+
+    /** A detail's centre in world space, or null when it no longer exists. */
+    public decalWorldPoint(index: number): THREE.Vector3 | null {
+        const decal = this.decals[index];
+        return decal ? this.collider.localToWorld(decal.at.clone()) : null;
     }
 
     /** The detail picked to be changed (it glows; -1: none). */
@@ -901,6 +966,8 @@ export class DirtyCar {
             data.left = total;
             data.attribute.needsUpdate = true;
         }
+        for (let j = 0; j < count; j++) this.before[j] = Math.max(dirt[j], caked[j]);
+        this.beforeAttribute.needsUpdate = true;
         this.partDone.fill(false);
         this.uniforms.flash.value.fill(-100);
         this.recountParts();
@@ -1504,6 +1571,12 @@ function dirtyMaterial(uniforms: DirtyCar['uniforms']): THREE.MeshLambertMateria
         shader.uniforms.uReveal = uniforms.reveal;
         shader.uniforms.uRevealOn = uniforms.revealOn;
         shader.uniforms.uPaintMap = uniforms.paintMap;
+        shader.uniforms.uFinish = uniforms.finish;
+        shader.uniforms.uFinishOn = uniforms.finishOn;
+        shader.uniforms.uPearl = uniforms.pearl;
+        shader.uniforms.uGleamAt = uniforms.gleamAt;
+        shader.uniforms.uWipe = uniforms.wipe;
+        shader.uniforms.uWipeOn = uniforms.wipeOn;
         Object.assign(shader.uniforms, SHARED);
         shader.vertexShader = shader.vertexShader
             .replace('#include <common>', `#include <common>
@@ -1515,6 +1588,8 @@ attribute float coat;
 varying float vCoat;
 attribute vec2 uvPaint;
 varying vec2 vUvPaint;
+attribute float before;
+varying float vBefore;
 varying vec3 vObjN;
 varying float vCaked;
 varying float vGrime;
@@ -1544,6 +1619,7 @@ vGrime = grime;
 vBare = bare;
 vCoat = coat;
 vUvPaint = uvPaint;
+vBefore = before;
 vObjN = objectNormal;
 vMat = kind.y;
 vWet = smoothstep(0.0, 1.0, 1.0 - (uTime - wetAt) / uWetDry);
@@ -1568,6 +1644,13 @@ uniform vec3 uPaint;
 varying float vCoat;
 varying vec2 vUvPaint;
 uniform sampler2D uPaintMap;
+uniform vec4 uFinish;
+uniform float uFinishOn;
+uniform float uPearl;
+uniform float uGleamAt;
+uniform float uWipe;
+uniform float uWipeOn;
+varying float vBefore;
 varying vec3 vObjN;
 uniform vec4 uDecalAt[${DETAIL.most}];
 uniform vec3 uDecalU[${DETAIL.most}];
@@ -1718,7 +1801,8 @@ if (int(vMat + 0.5) == 0) {
     }
 }
 {
-    float d = clamp(vDirt * uWash, 0.0, 1.0);
+    // (The before/after: the dirt it came in with, past the wiping line.)
+    float d = max(clamp(vDirt * uWash, 0.0, 1.0), uWipeOn * vBefore * step(uWipe, vObj.x));
     float n = mudNoise(vObj * uMudScale) * 0.65 + mudNoise(vObj * uMudFine) * 0.35;
     float mud = smoothstep(0.05, 0.3, d * 1.2 - (1.0 - n) * 0.5);
     vec3 mudColor = mix(uDark, uMud, mudNoise(vObj * 5.0 + 7.0));
@@ -1752,18 +1836,30 @@ if (int(vMat + 0.5) == 0) {
     // (Waxed paint: smoother and more of a mirror; on a wax car, unwaxed paint duller.)
     float dull = stuff == 0 ? 1.0 - uWaxOn * uWaxDull * (1.0 - gWax) : 1.0;
     float rough = uRough[stuff] * (1.0 - gWax * 0.7);
+    bool rare = stuff == 0 && uFinishOn > 0.5;
+    if (rare) rough *= uFinish.z;
     vec3 eye = normalize(vViewPosition);
     float facing = max(dot(normal, eye), 0.0);
     float base = uRefl[stuff] + gWax * uWaxRefl;
+    if (rare) base = max(base, uFinish.y);
     float mirror = base + (1.0 - base) * pow(1.0 - facing, 5.0) * (1.0 - rough);
     mirror *= max(1.0 - gMud, vWet * 0.6) * (1.0 - gGrime) * dull;
     vec3 bounce = inverseTransformDirection(reflect(-eye, normal), viewMatrix);
     vec3 env = textureLod(uEnv, bounce, rough * uEnvBlur).rgb;
-    env = mix(env, env * diffuseColor.rgb, uMetal[stuff]);
+    env = mix(env, env * diffuseColor.rgb, rare ? uFinish.x : uMetal[stuff]);
     outgoingLight = mix(outgoingLight * uBase[stuff], env, clamp(mirror, 0.0, 1.0));
     vec3 lit = normalize(normalize(vec3(0.35, 0.8, 0.45)) + eye);
     outgoingLight += vec3(1.0) * pow(max(dot(normal, lit), 0.0), mix(220.0, 6.0, rough)) * uSpec[stuff] * (1.0 + gWax * uWaxSpec) * dull * (1.0 - gMud) * (1.0 - gGrime);
     outgoingLight += diffuseColor.rgb * uGlow[stuff] * (1.0 - gMud);
+    if (rare) {
+        float clear = (1.0 - gMud) * (1.0 - gGrime);
+        // Flakes: tiny glints, coming and going as it turns.
+        float glint = step(0.972, mudHash(floor(vObj * 150.0) + floor(facing * 7.0)));
+        outgoingLight += vec3(1.0, 0.96, 0.88) * glint * uFinish.w * 0.9 * clear;
+        // Pearl: pink at a slant, a cool blue face on.
+        vec3 shift = mix(vec3(1.0, 0.5, 0.85), vec3(0.45, 0.9, 1.0), facing);
+        outgoingLight += shift * uPearl * 0.3 * clear;
+    }
 }
 {
     // Wet: a shine from the light above, and a sheen at the edges, drying away.
@@ -1774,6 +1870,15 @@ if (int(vMat + 0.5) == 0) {
     outgoingLight += vec3(0.92, 0.96, 1.0) * (shine * uWetShine + sheen * uWetSheen) * vWet;
 }
 {
+    // A gleam sweeping across the paint (a rare finish showing through the dirt).
+    float sinceGleam = uTime - uGleamAt;
+    if (int(vMat + 0.5) == 0 && sinceGleam >= 0.0 && sinceGleam < 1.1) {
+        float along = sinceGleam / 1.1 * 7.0 - 3.5;
+        float bandGleam = exp(-pow((vObj.x + vObj.y * 0.7 - along) * 3.5, 2.0));
+        outgoingLight += vec3(1.0, 0.92, 0.7) * bandGleam * 0.9 * (1.0 - gMud * 0.6);
+    }
+    // The before/after's line: bright where it's wiping.
+    if (uWipeOn > 0.5) outgoingLight += vec3(1.0, 0.97, 0.85) * exp(-pow((vObj.x - uWipe) * 12.0, 2.0)) * 1.1;
     // A picked detail's glow, lit of its own.
     outgoingLight += vec3(1.0, 0.8, 0.2) * gPick * 0.45;
     // A part just done: a flash, and a band of light sweeping up it.

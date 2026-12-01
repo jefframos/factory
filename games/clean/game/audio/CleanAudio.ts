@@ -53,7 +53,7 @@ const LOOPS = {
 export type LoopName = keyof typeof LOOPS;
 
 /** The music: how loud, how long it takes to come in (ms). */
-const MUSIC = { file: 'music', volume: 0.28, comesIn: 3500 };
+const MUSIC = { file: 'music', volume: 0.16, comesIn: 3500 };
 
 const loaded = new Map<string, Howl>();
 const loops = new Map<LoopName, { howl: Howl; id: number; level: number; target: number; rate: number; targetRate: number }>();

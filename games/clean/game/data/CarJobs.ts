@@ -13,7 +13,14 @@ export type Tool = (typeof TOOLS)[number];
  * The styling (painting, detailing) isn't open yet: it comes later. Its tools aren't got, no car asks for a paint job.
  * (Progression's PAINT TEST still brings it in.)
  */
-export const STYLING_OPEN = false;
+export const STYLING_OPEN = true;
+
+/**
+ * The styling, brought in as the cleaning tools are: the paint gun comes with this car (it asks for a colour), the stickers
+ * with this one (it asks for a sticker); after that, painting and stickers are the player's own choice once a car's clean
+ * (and some cars ask for them).
+ */
+export const STYLE_FROM = { spray: 5, detail: 7 };
 
 /**
  * The tools in their sections, in the dock's order: the wash, the finish (both always shown, locked tools too), and the
@@ -37,6 +44,8 @@ export interface Jobs {
     cover?: number;
     /** A new colour for its paint (the paint only), sprayed on last; none: as it is. */
     paint?: number;
+    /** A sticker it asks for (DECALS' number), anywhere on it; none: no sticker asked for. */
+    decal?: number;
 }
 
 /** The details that can be put on a car (DirtyCar's decal shapes, in this order). */
@@ -52,12 +61,12 @@ export const TOOL_INFO: Record<Tool, { name: string; layer: Layer | null; from: 
     washer: { name: 'POWER WASHER', layer: 'caked', from: 1, hint: 'HOLD THE POWER WASHER ON THE CRUSTY MUD' },
     cloth: { name: 'GLASS CLOTH', layer: 'grime', from: 2, hint: 'WIPE THE WINDOWS WITH THE GLASS CLOTH' },
     wax: { name: 'WAX', layer: 'bare', from: 3, hint: 'RUB WAX ON THE CLEAN PAINT TO MAKE IT SHINE' },
-    spray: { name: 'PAINT', layer: 'coat', from: STYLING_OPEN ? 4 : Infinity, hint: 'SPRAY THE NEW COLOUR ON' },
-    detail: { name: 'DETAIL', layer: null, from: STYLING_OPEN ? 4 : Infinity, hint: '' },
+    spray: { name: 'PAINT', layer: 'coat', from: STYLING_OPEN ? STYLE_FROM.spray : Infinity, hint: 'SPRAY THE NEW COLOUR ON' },
+    detail: { name: 'STICKERS', layer: null, from: STYLING_OPEN ? STYLE_FROM.detail : Infinity, hint: 'TAP THE CAR TO PUT THE STICKER ON' },
 };
 
 /** After the first cars: how likely each job is. */
-const MIX = { caked: 0.65, grime: 0.6, wax: 0.7, paint: 0.45 };
+const MIX = { caked: 0.65, grime: 0.6, wax: 0.7, paint: 0.25, decal: 0.2 };
 
 /** Debug (Tuning): every job on every car. */
 export const JOBS_DEBUG = { all: false };
@@ -80,16 +89,17 @@ export function jobsFor(n: number): Jobs {
             return { caked: false, grime: true, wax: false };
         case 3:
             return { caked: true, grime: true, wax: true };
-        case 4:
-            if (STYLING_OPEN) return { caked: false, grime: false, wax: false, paint: PAINTS[0] };
-            break;
     }
+    // (The cars that bring the styling: a light wash, then what they ask for.)
+    if (STYLING_OPEN && n === STYLE_FROM.spray) return { caked: false, grime: false, wax: false, cover: 0.6, paint: PAINTS[1] };
+    if (STYLING_OPEN && n === STYLE_FROM.detail) return { caked: false, grime: false, wax: false, cover: 0.6, decal: 0 };
     const roll = (salt: number) => {
         const x = Math.sin(n * 127.1 + salt * 311.7) * 43758.5453;
         return x - Math.floor(x);
     };
     const jobs: Jobs = { caked: roll(1) < MIX.caked, grime: roll(2) < MIX.grime, wax: roll(3) < MIX.wax };
-    if (STYLING_OPEN && roll(4) < MIX.paint) jobs.paint = PAINTS[Math.floor(roll(5) * PAINTS.length)];
+    if (STYLING_OPEN && n > STYLE_FROM.spray && roll(4) < MIX.paint) jobs.paint = PAINTS[Math.floor(roll(5) * PAINTS.length)];
+    if (STYLING_OPEN && n > STYLE_FROM.detail && roll(6) < MIX.decal) jobs.decal = Math.floor(roll(7) * DECALS.length);
     // (Never just the sponge again.)
     if (!jobs.caked && !jobs.grime && !jobs.wax) jobs.wax = true;
     return jobs;

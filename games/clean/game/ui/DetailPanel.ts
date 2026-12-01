@@ -29,23 +29,25 @@ export interface DetailHandlers {
     done: () => void;
     /** The paint gun's brush: 0 precise (a fine line, to draw with), 1 wide (to cover). */
     brush: (kind: 0 | 1) => void;
-    /** Kept, as the player's own (My Cars): whether there was room. */
-    keep: () => boolean;
 }
 
 export class DetailPanel extends PIXI.Container {
     private readonly back = new PIXI.Container();
     private readonly swatches: { color: number; root: PIXI.Container; ring: PIXI.Sprite; star: PIXI.Sprite }[] = [];
+    /**
+     * The colours: a bar of their own, up the screen's left side (the scene places it, and shows it with the panel), so
+     * the panel itself is one short row over the dock (the brushes, or the stickers), off the car.
+     */
+    public readonly colors = new PIXI.Container();
     private readonly shapesRow = new PIXI.Container();
-    private readonly shapes: { root: PIXI.Container; lit: PIXI.Sprite }[] = [];
+    private readonly shapes: { root: PIXI.Container; lit: PIXI.Sprite; star: PIXI.Sprite }[] = [];
     private readonly stripes = new Map<Stripe, PIXI.Sprite>();
     private readonly editRow = new PIXI.Container();
+    /** Delete and confirm float beside the detail being edited. */
+    public readonly editActions = new PIXI.Container();
     /** The paint gun's brushes (over the colours, with the gun in hand): precise and wide; the one in hand lit. */
     private readonly brushRow = new PIXI.Container();
     private readonly brushLit: PIXI.Sprite[] = [];
-    /** Keep this car (My Cars): a heart, beside the panel's top row; a tick on it when it's kept. */
-    private readonly keepButton = new PIXI.Container();
-    private readonly keptTick: PIXI.Sprite;
     private mode: 'paint' | 'detail' = 'paint';
     private editing = false;
     private color = PAINTS[0];
@@ -54,8 +56,14 @@ export class DetailPanel extends PIXI.Container {
     public constructor(private readonly handlers: DetailHandlers) {
         super();
         this.addChild(this.back);
-        // The colours.
-        const across = PAINTS.length * SWATCH.size + (PAINTS.length - 1) * SWATCH.gap;
+        // The colours, down their bar.
+        const down = PAINTS.length * SWATCH.size + (PAINTS.length - 1) * SWATCH.gap;
+        const iconRoom = 82;
+        const panelHeight = down + PANEL.pad * 2 + iconRoom + 8;
+        const bar = slice('panel', SWATCH.size + PANEL.pad * 2 + 18, panelHeight);
+        const sprayCan = icon('spray_can', 54);
+        sprayCan.position.set(0, -panelHeight / 2 + iconRoom / 2 + PANEL.pad / 2);
+        this.colors.addChild(bar, sprayCan);
         PAINTS.forEach((color, k) => {
             const root = new PIXI.Container();
             const ring = baked(new PIXI.Graphics().lineStyle(5, 0xffffff).drawCircle(0, 0, SWATCH.size / 2 + 4));
@@ -67,7 +75,7 @@ export class DetailPanel extends PIXI.Container {
             star.position.set(SWATCH.size * 0.36, -SWATCH.size * 0.36);
             star.visible = false;
             root.addChild(ring, disc, star);
-            root.position.set(-across / 2 + SWATCH.size / 2 + k * (SWATCH.size + SWATCH.gap), 0);
+            root.position.set(0, iconRoom / 2 - down / 2 + SWATCH.size / 2 + k * (SWATCH.size + SWATCH.gap));
             root.eventMode = 'static';
             root.cursor = 'pointer';
             root.on('pointerdown', () => {
@@ -75,7 +83,7 @@ export class DetailPanel extends PIXI.Container {
                 this.setColor(color);
                 this.handlers.color(color);
             });
-            this.addChild(root);
+            this.colors.addChild(root);
             this.swatches.push({ color, root, ring, star });
         });
         // What to put on.
@@ -85,17 +93,17 @@ export class DetailPanel extends PIXI.Container {
             { draw: (g) => drawStripe(g, 'side'), act: () => this.handlers.stripe('side'), stripe: 'side' as Stripe },
             { draw: drawUndo, act: () => this.handlers.undo() },
         ];
-        const shapesAcross = items.length * SHAPE.size + (items.length - 1) * SHAPE.gap;
+        const shapesDown = items.length * 48 + (items.length - 1) * 4;
         items.forEach((item, k) => {
             const root = new PIXI.Container();
-            const lit = baked(new PIXI.Graphics().lineStyle(4, 0xffd23c).beginFill(0xffd23c, 0.18).drawRoundedRect(-SHAPE.size / 2, -SHAPE.size / 2, SHAPE.size, SHAPE.size, 12).endFill());
+            const lit = slice('btn_yellow', 48, 48, 0.55);
             lit.visible = false;
-            const pad = baked(new PIXI.Graphics().beginFill(0x1c3a5a).drawRoundedRect(-SHAPE.size / 2 + 3, -SHAPE.size / 2 + 3, SHAPE.size - 6, SHAPE.size - 6, 10).endFill());
+            const pad = slice('btn_idle', 48, 48, 0.55);
             const drawing = new PIXI.Graphics();
             item.draw(drawing);
             const icon = baked(drawing);
-            root.addChild(lit, pad, icon);
-            root.position.set(-shapesAcross / 2 + SHAPE.size / 2 + k * (SHAPE.size + SHAPE.gap), 0);
+            root.addChild(pad, lit, icon);
+            root.position.set(0, -shapesDown / 2 + 24 + k * 52);
             root.eventMode = 'static';
             root.cursor = 'pointer';
             root.on('pointerdown', () => {
@@ -103,7 +111,14 @@ export class DetailPanel extends PIXI.Container {
                 item.act();
             });
             this.shapesRow.addChild(root);
-            if (item.shape !== undefined) this.shapes.push({ root, lit });
+            if (item.shape !== undefined) {
+                // (A gold star on the one the customer asked for.)
+                const star = starBadge();
+                star.position.set(SHAPE.size * 0.36, -SHAPE.size * 0.36);
+                star.visible = false;
+                root.addChild(star);
+                this.shapes.push({ root, lit, star });
+            }
             if (item.stripe) this.stripes.set(item.stripe, lit);
         });
         this.addChild(this.shapesRow);
@@ -113,13 +128,11 @@ export class DetailPanel extends PIXI.Container {
             { draw: (g) => void g.addChild(icon('rotate_right', 40)), act: () => this.handlers.turn(1) },
             { draw: (g) => drawSize(g, -1), act: () => this.handlers.size(-1) },
             { draw: (g) => drawSize(g, 1), act: () => this.handlers.size(1) },
-            { draw: drawBin, act: () => this.handlers.remove(), color: 0x8a1f1f },
-            { draw: drawTick, act: () => this.handlers.done(), color: 0x1f7a2f },
         ];
         const editsAcross = edits.length * SHAPE.size + (edits.length - 1) * SHAPE.gap;
         edits.forEach((item, k) => {
             const root = new PIXI.Container();
-            const pad = baked(new PIXI.Graphics().beginFill(item.color ?? 0x1c3a5a).drawRoundedRect(-SHAPE.size / 2 + 3, -SHAPE.size / 2 + 3, SHAPE.size - 6, SHAPE.size - 6, 10).endFill());
+            const pad = slice('btn_blue', SHAPE.size, SHAPE.size, 0.65);
             const drawing = new PIXI.Graphics();
             item.draw(drawing);
             const icon = baked(drawing);
@@ -138,14 +151,37 @@ export class DetailPanel extends PIXI.Container {
         this.editRow.addChildAt(edge, 0);
         this.editRow.visible = false;
         this.addChild(this.editRow);
-        // The brushes: a small dot (precise) and a big one (wide).
+        const actionItems = [
+            { draw: drawBin, action: () => this.handlers.remove(), color: 0x8a1f1f },
+            { draw: drawTick, action: () => this.handlers.done(), color: 0x1f7a2f },
+        ];
+        actionItems.forEach((item, k) => {
+            const button = new PIXI.Container();
+            const pad = slice(item.color === 0x1f7a2f ? 'btn_green' : 'btn_yellow', 50, 50, 0.6);
+            if (item.color === 0x8a1f1f) pad.tint = 0xe85a5a;
+            const drawing = new PIXI.Graphics();
+            item.draw(drawing);
+            const mark = baked(drawing);
+            mark.position.set(0, 0);
+            button.addChild(pad, mark);
+            button.x = (k - 0.5) * 58;
+            button.eventMode = 'static';
+            button.cursor = 'pointer';
+            button.on('pointerdown', () => {
+                pop(button);
+                item.action();
+            });
+            this.editActions.addChild(button);
+        });
+        this.editActions.visible = false;
+        // Brush width: fine and wide white dots.
         [0, 1].forEach((kind) => {
             const root = new PIXI.Container();
-            const lit = baked(new PIXI.Graphics().lineStyle(4, 0xffd23c).beginFill(0xffd23c, 0.18).drawRoundedRect(-SHAPE.size / 2, -SHAPE.size / 2, SHAPE.size, SHAPE.size, 12).endFill());
-            const pad = baked(new PIXI.Graphics().beginFill(0x1c3a5a).drawRoundedRect(-SHAPE.size / 2 + 3, -SHAPE.size / 2 + 3, SHAPE.size - 6, SHAPE.size - 6, 10).endFill());
-            const dot = baked(new PIXI.Graphics().beginFill(0xffffff).drawCircle(0, 0, kind === 0 ? 5 : 16).endFill());
-            root.addChild(lit, pad, dot);
-            root.x = (kind - 0.5) * (SHAPE.size + SHAPE.gap);
+            const lit = slice('btn_yellow', 48, 48, 0.58);
+            const pad = slice('btn_idle', 48, 48, 0.58);
+            const dot = baked(new PIXI.Graphics().beginFill(0xffffff).drawCircle(0, 0, kind === 0 ? 5 : 13).endFill());
+            root.addChild(pad, lit, dot);
+            root.x = (kind - 0.5) * 52;
             root.eventMode = 'static';
             root.cursor = 'pointer';
             root.on('pointerdown', () => {
@@ -157,33 +193,6 @@ export class DetailPanel extends PIXI.Container {
             this.brushLit.push(lit);
         });
         this.addChild(this.brushRow);
-        // Keep it: a white heart on green.
-        const keepPad = baked(new PIXI.Graphics().lineStyle(4, 0x0a2a4a).beginFill(0x2fb350).drawRoundedRect(-SHAPE.size / 2, -SHAPE.size / 2, SHAPE.size, SHAPE.size, 14).endFill());
-        const heartDrawing = new PIXI.Graphics().beginFill(0xffffff);
-        heart(heartDrawing, 0, 2, 17);
-        const heartIcon = baked(heartDrawing.endFill());
-        const tickDrawing = new PIXI.Graphics().lineStyle(4, 0x0a2a4a).beginFill(0xffd23c).drawCircle(0, 0, 13).endFill();
-        tickDrawing.lineStyle(4, 0x0a2a4a, 1, 0.5).moveTo(-6, 0).lineTo(-1, 5).lineTo(7, -5);
-        this.keptTick = baked(tickDrawing);
-        this.keptTick.position.set(SHAPE.size / 2 - 4, -SHAPE.size / 2 + 4);
-        this.keptTick.visible = false;
-        this.keepButton.addChild(keepPad, heartIcon, this.keptTick);
-        this.keepButton.eventMode = 'static';
-        this.keepButton.cursor = 'pointer';
-        this.keepButton.on('pointerdown', () => {
-            gsap.killTweensOf(this.keepButton);
-            gsap.killTweensOf(this.keepButton.scale);
-            if (this.handlers.keep()) {
-                pop(this.keepButton);
-                this.keptTick.visible = true;
-                gsap.fromTo(this.keptTick.scale, { x: 0, y: 0 }, { x: 1, y: 1, duration: 0.35, ease: 'back.out(3)' });
-            } else {
-                // No room: a shake.
-                const x = this.keepButton.x;
-                gsap.fromTo(this.keepButton, { x: x - 8 }, { x, duration: 0.4, ease: 'elastic.out(1.2, 0.3)' });
-            }
-        });
-        this.addChild(this.keepButton);
         this.setBrush(1);
         this.setColor(this.color);
         this.pickShape(0);
@@ -196,16 +205,18 @@ export class DetailPanel extends PIXI.Container {
         this.shapesRow.visible = mode === 'detail' && !this.editing;
         this.editRow.visible = mode === 'detail' && this.editing;
         this.brushRow.visible = mode === 'paint';
-        const swatchesAcross = PAINTS.length * SWATCH.size + (PAINTS.length - 1) * SWATCH.gap;
-        const width = Math.max(swatchesAcross, this.shapesRow.width) + PANEL.pad * 2;
-        // (Two rows either way: the colours at the foot; over them the shapes (detail) or the brushes (paint).)
-        const rows = SWATCH.size + PANEL.rowGap + SHAPE.size;
-        const height = rows + PANEL.pad * 2;
-        for (const swatch of this.swatches) swatch.root.y = height / 2 - PANEL.pad - SWATCH.size / 2;
-        this.shapesRow.y = this.editRow.y = this.brushRow.y = -height / 2 + PANEL.pad + SHAPE.size / 2;
+        this.editActions.visible = mode === 'detail' && this.editing;
+        // Brushes and edit controls stay horizontal; the sticker palette is compact beside the colours.
+        const row = mode === 'paint' ? this.brushRow : this.editing ? this.editRow : this.shapesRow;
+        const bounds = row.getLocalBounds();
+        const width = mode === 'paint' ? 104 : !this.editing ? 88 : bounds.width + 18;
+        const height = mode === 'paint' ? 66 : bounds.height + PANEL.pad * 2 + 4;
+        this.shapesRow.y = this.editRow.y = this.brushRow.y = 0;
         this.back.removeChildren().forEach((child) => child.destroy());
-        this.back.addChild(slice('panel', width, height));
-        this.keepButton.position.set(width / 2 + 10 + SHAPE.size / 2, this.brushRow.y);
+        this.back.skew.set(0, 0);
+        const background = slice('panel', width, height);
+        background.skew.set(0, 0);
+        this.back.addChild(background);
     }
 
     /** The paint gun's brush in hand (lit). */
@@ -232,9 +243,10 @@ export class DetailPanel extends PIXI.Container {
         for (const swatch of this.swatches) swatch.star.visible = swatch.color === color;
     }
 
-    /** A new car in: not kept yet (no tick). */
-    public resetKept(): void {
-        this.keptTick.visible = false;
+    /** The sticker the customer asked for (marked, and in hand), if any. */
+    public setRequestedShape(kind: number | undefined): void {
+        this.shapes.forEach((shape, k) => (shape.star.visible = k === kind));
+        if (kind !== undefined) this.pickShape(kind);
     }
 
     /** Which stripes are on (lit). */
@@ -256,26 +268,17 @@ export class DetailPanel extends PIXI.Container {
 
     public override destroy(): void {
         for (const swatch of this.swatches) gsap.killTweensOf(swatch.root.scale);
+        this.colors.destroy({ children: true });
         for (const child of this.shapesRow.children) gsap.killTweensOf(child.scale);
         for (const child of this.editRow.children) gsap.killTweensOf(child.scale);
+        for (const child of this.editActions.children) gsap.killTweensOf(child.scale);
         gsap.killTweensOf(this.editRow.scale);
-        gsap.killTweensOf(this.keepButton);
-        gsap.killTweensOf(this.keepButton.scale);
-        gsap.killTweensOf(this.keptTick.scale);
         super.destroy({ children: true });
     }
 }
 
 function pop(target: PIXI.Container): void {
     gsap.fromTo(target.scale, { x: 0.85, y: 0.85 }, { x: 1, y: 1, duration: 0.25, ease: 'back.out(3)' });
-}
-
-/** A heart, `r` across its top lobes' width / 2, its point down (y up the screen's down). */
-function heart(g: PIXI.Graphics, x: number, y: number, r: number): void {
-    const lobe = r * 0.52;
-    g.drawCircle(x - lobe, y - r * 0.3, lobe);
-    g.drawCircle(x + lobe, y - r * 0.3, lobe);
-    g.drawPolygon([x - r * 1.02, y - r * 0.18, x + r * 1.02, y - r * 0.18, x, y + r * 0.95]);
 }
 
 /** A little gold star: what the customer asked for. */
@@ -296,7 +299,7 @@ function star(g: PIXI.Graphics, x: number, y: number, r: number, inner: number):
 }
 
 /** Each shape's picture (DECALS' order: star, ring, heart, diamond, checker). */
-function drawShape(g: PIXI.Graphics, kind: number): void {
+export function drawShape(g: PIXI.Graphics, kind: number): void {
     g.beginFill(0xffffff);
     switch (kind) {
         case 0:

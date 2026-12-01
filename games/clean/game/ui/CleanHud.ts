@@ -8,7 +8,8 @@
 import * as PIXI from 'pixi.js';
 import gsap from 'gsap';
 import { Game } from 'core/Game';
-import { SliceBar, cash, icon, slice } from './hudArt';
+import { cash, glyph, icon, slice } from './hudArt';
+import { HudBar } from './HudBar';
 import { StageStrip } from './StageStrip';
 import { fit, sprite, text, write } from './parts';
 
@@ -16,12 +17,16 @@ const BAR = { width: 400, height: 50, top: 66 };
 const BADGE = { size: 96, in: 2 };
 /** The cash: its pill's size, from the top right corner. */
 const CASH = { width: 140, height: 48, right: 14, top: 44, coin: 52 };
-/** The hint's line (up from the foot, over the toolbar), its size; a toast's line, how long it stays (s). */
-const HINT = { up: 250, size: 30, toastUp: 330, toastFor: 1.6 };
+/**
+ * The hint: its words' size, the ribbon's room round them (across, up and down), most lines (then smaller); a toast's line
+ * (up from the foot), how long it stays (s). The scene gives it its room (setHintRoom: between the TASKS and COVERAGE
+ * panels, on their tabs' line, under the progress).
+ */
+const HINT = { size: 24, padX: 44, padY: 18, lines: 2, toastUp: 330, toastFor: 1.6, bulb: 34 };
 
 export class CleanHud extends PIXI.Container {
     private readonly top = new PIXI.Container();
-    private readonly bar = new SliceBar(BAR.width, BAR.height);
+    private readonly bar = new HudBar(BAR.width, BAR.height, 0x40b9ff);
     /** This car's stages, under the bar. */
     public readonly stages = new StageStrip();
     private readonly share = text('0%', 30, 0xffffff, 0x12263e, 7);
@@ -31,7 +36,11 @@ export class CleanHud extends PIXI.Container {
     private readonly hint = text('', HINT.size, 0xffffff, 0x12263e, 6);
     /** The hint on its ribbon. */
     private readonly hintBox = new PIXI.Container();
+    /** The hint's room: its middle, how wide it may be. */
+    private hintRoom = { x: 0, y: 0, width: 300 };
     private hintBack: PIXI.NineSlicePlane | null = null;
+    /** A light bulb at the ribbon's left: it's a hint. */
+    private readonly hintBulb = glyph('PictoIcon_Bulb', HINT.bulb);
     private readonly toastText = text('', 32, 0xffe27a, 0x5a1a0a, 8);
     private shown = -1;
     private readonly cash = new PIXI.Container();
@@ -47,8 +56,8 @@ export class CleanHud extends PIXI.Container {
         const badge = sprite('Slider_Level02_Icon_Badge_Blue', BADGE.size);
         badge.x = -BAR.width / 2 + BADGE.in;
         this.carNumber.position.set(badge.x, -2);
-        this.bar.x = BADGE.size * 0.22;
-        this.share.position.set(this.bar.x, -1);
+        this.bar.x = -BAR.width / 2 + BADGE.size * 0.22;
+        this.share.position.set(BADGE.size * 0.22, -1);
         this.stages.y = BAR.height / 2 + 46;
         // (Under the bar's middle, not the shield's and the bar's.)
         this.stages.x = BADGE.size * 0.22;
@@ -76,7 +85,8 @@ export class CleanHud extends PIXI.Container {
     /** How clean it is (0 to 1). */
     public setClean(share: number): void {
         const percent = Math.floor(share * 100);
-        this.bar.setShare(share, share >= 1);
+        this.bar.setShare(share);
+        this.bar.setColor(share >= 1 ? 0xffd04b : 0x40b9ff);
         if (percent === this.shown) return;
         this.shown = percent;
         write(this.share, `${percent}%`);
@@ -152,12 +162,7 @@ export class CleanHud extends PIXI.Container {
             return;
         }
         this.hint.text = words;
-        const screen = Game.safeScreenData ?? Game.overlayScreenData;
-        if (screen) fit(this.hint, screen.width - 100);
-        // The ribbon as wide as the words.
-        this.hintBack?.destroy();
-        this.hintBack = slice('hint', this.hint.width + 70, 64, 0.8);
-        this.hintBox.addChildAt(this.hintBack, 0);
+        this.fitHint();
         gsap.to(this.hintBox, { alpha: 1, duration: 0.3 });
         gsap.fromTo(this.hintBox.scale, { x: 0.9, y: 0.9 }, { x: 1, y: 1, duration: 0.3, ease: 'back.out(2)' });
     }
@@ -174,6 +179,37 @@ export class CleanHud extends PIXI.Container {
         gsap.to(this.toastText, { alpha: 0, duration: 0.3, delay: HINT.toastFor });
     }
 
+    /** The hint's room (the scene's: between the panels, on their tabs' line): its middle, how wide it may be. */
+    public setHintRoom(x: number, y: number, width: number): void {
+        this.hintRoom = { x, y, width: Math.max(120, width) };
+        this.hintBox.position.set(x, y);
+        if (this.hint.text) this.fitHint();
+    }
+
+    /** The words wrapped to the room (two lines at most, smaller past that), the ribbon round them. */
+    private fitHint(): void {
+        // (The bulb takes room at the left: the words beside it.)
+        const bulbRoom = HINT.bulb + 8;
+        const inside = this.hintRoom.width - HINT.padX - bulbRoom;
+        this.hint.scale.set(1);
+        this.hint.style.wordWrap = true;
+        this.hint.style.align = 'center';
+        this.hint.style.wordWrapWidth = inside;
+        const lineHeight = HINT.size * 1.25;
+        if (this.hint.height > lineHeight * HINT.lines + 8) {
+            // (Too long for two lines: wrapped wider, then shrunk to fit.)
+            this.hint.style.wordWrapWidth = inside * 1.6;
+            fit(this.hint, inside);
+        }
+        this.hintBack?.destroy();
+        const width = this.hint.width + HINT.padX + bulbRoom;
+        this.hintBack = slice('hint', width, Math.max(this.hint.height, HINT.bulb) + HINT.padY, 0.6);
+        this.hintBox.addChildAt(this.hintBack, 0);
+        this.hint.x = bulbRoom / 2;
+        this.hintBulb.position.set(-width / 2 + HINT.padX / 2 + HINT.bulb / 2, 0);
+        if (!this.hintBulb.parent) this.hintBox.addChild(this.hintBulb);
+    }
+
     public reposition(): void {
         const screen = Game.safeScreenData ?? Game.overlayScreenData;
         if (!screen) return;
@@ -183,7 +219,7 @@ export class CleanHud extends PIXI.Container {
         // (Clear of the cash with room to spare: never touching it.)
         this.top.scale.set(Math.max(0.5, Math.min(1, (width - 2 * (CASH.width + CASH.right + 34)) / (BAR.width + 60))));
         this.cash.position.set(topLeft.x + width - CASH.right - CASH.width / 2, topLeft.y + CASH.top);
-        this.hintBox.position.set(center.x, topLeft.y + height - HINT.up);
+
         this.toastText.position.set(center.x, topLeft.y + height - HINT.toastUp);
         this.banner.position.set(center.x, topLeft.y + height * 0.3);
     }

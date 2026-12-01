@@ -122,7 +122,10 @@ const TRACK = { frame: 'Slider_Basic03_Bg_Single', width: 25, height: 48, side: 
  * Its middle on 0, 0.
  */
 export class SliceBar extends PIXI.Container {
-    private readonly fill: PIXI.NineSlicePlane;
+    private readonly fill: PIXI.Sprite;
+    /** The fill's dark end edge (where it's got to; none when it's full). */
+    private readonly end = new PIXI.Graphics();
+    private readonly fillParts = new PIXI.Container();
     private readonly mask_ = new PIXI.Graphics();
     private readonly inner: { x: number; y: number; width: number; height: number };
     private shown = -1;
@@ -142,14 +145,14 @@ export class SliceBar extends PIXI.Container {
             width: across - TRACK.inX * s * 2,
             height: tall - (TRACK.inTop + TRACK.inBottom) * s,
         };
-        // (The fill: its colour stretched, its dark end edge kept; as tall as the slot.)
-        this.fill = new PIXI.NineSlicePlane(PIXI.Texture.from('Slider_Basic03_Fill_Blue'), 0, 0, 4, 0);
-        const fs = this.inner.height / 35;
-        this.fill.scale.set(fs);
-        this.fill.height = 35;
+        // (The fill: its colour only (the frame's middle columns: stretched, its black end never smeared in), as tall as the
+        // slot; its own dark end edge drawn where it's got to.)
+        this.fill = new PIXI.Sprite(fillColour('Slider_Basic03_Fill_Blue'));
         this.fill.position.set(this.inner.x, this.inner.y);
-        this.fill.mask = this.mask_;
-        this.addChild(track, this.fill, this.mask_);
+        this.fill.height = this.inner.height;
+        this.fillParts.addChild(this.fill, this.end);
+        this.fillParts.mask = this.mask_;
+        this.addChild(track, this.fillParts, this.mask_);
         this.setShare(0);
     }
 
@@ -158,13 +161,17 @@ export class SliceBar extends PIXI.Container {
         const s = Math.max(0, Math.min(1, share));
         if (done !== this.done) {
             this.done = done;
-            this.fill.texture = PIXI.Texture.from(done ? 'Slider_Basic03_Fill_Yellow' : 'Slider_Basic03_Fill_Blue');
+            this.fill.texture = fillColour(done ? 'Slider_Basic03_Fill_Yellow' : 'Slider_Basic03_Fill_Blue');
+            this.fill.height = this.inner.height;
         }
         if (s === this.shown) return;
         this.shown = s;
-        this.fill.visible = s > 0;
+        this.fillParts.visible = s > 0;
         const width = Math.max(this.inner.height * 0.6, this.inner.width * s);
-        this.fill.width = width / this.fill.scale.x;
+        this.fill.width = width;
+        const edge = Math.max(2, this.inner.height * 0.11);
+        this.end.clear();
+        if (s < 1) this.end.beginFill(0x000000).drawRect(this.inner.x + width - edge, this.inner.y, edge, this.inner.height).endFill();
         const r = this.inner.height * 0.45;
         this.mask_.clear().beginFill(0xffffff).drawRoundedRect(this.inner.x, this.inner.y, width, this.inner.height, r).endFill();
     }
@@ -172,6 +179,19 @@ export class SliceBar extends PIXI.Container {
     public get size(): { width: number; height: number } {
         return { width: this.across, height: this.tall };
     }
+}
+
+/** A fill frame's colour only: its middle columns (the frame's right half is its black end edge). */
+const fillColours = new Map<string, PIXI.Texture>();
+function fillColour(frame: string): PIXI.Texture {
+    let made = fillColours.get(frame);
+    if (!made) {
+        const source = PIXI.Texture.from(frame);
+        const f = source.frame;
+        made = new PIXI.Texture(source.baseTexture, new PIXI.Rectangle(f.x + 1, f.y, 2, f.height));
+        fillColours.set(frame, made);
+    }
+    return made;
 }
 
 /**

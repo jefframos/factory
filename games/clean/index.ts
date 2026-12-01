@@ -18,7 +18,9 @@ import platformConfig from './platforms.config.json';
 import { CleanAudio } from './game/audio/CleanAudio';
 import { CleanProgress } from './game/data/CleanProgress';
 import { MyCars } from './game/data/MyCars';
+import { CarCollection } from './game/data/CarCollection';
 import CleanScene from './game/scenes/CleanScene';
+import { CleanAnalytics } from './game/analytics/CleanAnalytics';
 
 type PlatformConfigEntry = { gameId?: string; enableAds?: boolean; folderPath?: string };
 
@@ -48,9 +50,10 @@ export default class CleanGame extends Game {
             PlatformHandler.GAME_ID = config?.gameId || '';
             PlatformHandler.ENABLE_VIDEO_ADS = config?.enableAds ?? true;
             await PlatformHandler.instance.initialize(await getPlatformInstance(platformName));
-            await SaveStorage.load([...CleanProgress.saveKeys, ...CleanAudio.saveKeys, ...MyCars.saveKeys]);
+            await SaveStorage.load([...CleanProgress.saveKeys, ...CleanAudio.saveKeys, ...MyCars.saveKeys, ...CarCollection.saveKeys]);
             CleanProgress.begin();
             MyCars.begin();
+            CarCollection.begin();
             CleanAudio.initialize(this.folderPath);
             PlatformHandler.instance.platform.startLoad();
             this.stageContainer.addChild(this.gameContainer);
@@ -74,6 +77,7 @@ export default class CleanGame extends Game {
             await Promise.race([scene.ready, new Promise((resolve) => window.setTimeout(resolve, MAX_SCENE_WAIT_MS))]);
             PlatformHandler.instance.platform.loadFinished();
             this.loaderScene.hide();
+            CleanAnalytics.loaded(performance.now() / 1000);
             // (The sounds after the first screen: nothing in its way.)
             CleanAudio.loadInBackground();
         } catch (error) {

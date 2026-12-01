@@ -424,6 +424,30 @@ const CarsTruck07 = {
   nodes: {}
 } as const;
 
+const WorldLamp = {
+  id: 'lamp',
+  path: 'world/lamp',
+  fullPath: 'clean/models/world/lamp.glb',
+  format: 'glb',
+  nodes: {}
+} as const;
+
+const WorldRoad = {
+  id: 'road',
+  path: 'world/road',
+  fullPath: 'clean/models/world/road.glb',
+  format: 'glb',
+  nodes: {}
+} as const;
+
+const WorldTree = {
+  id: 'tree',
+  path: 'world/tree',
+  fullPath: 'clean/models/world/tree.glb',
+  format: 'glb',
+  nodes: {}
+} as const;
+
 // Grouped by top-level raw-assets/models folder (the '{...}' tag stripped) — e.g.
 // raw-assets/models/characters{m}/... becomes MODELS.Characters.<name>. Files with no
 // containing folder land in MODELS.Root.
@@ -481,6 +505,11 @@ export const MODELS = {
     Truck05: CarsTruck05,
     Truck06: CarsTruck06,
     Truck07: CarsTruck07
+  },
+  World: {
+    Lamp: WorldLamp,
+    Road: WorldRoad,
+    Tree: WorldTree
   }
 } as const;
 

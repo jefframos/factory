@@ -149,6 +149,7 @@ export function skirt(uv: Float32Array, positions: Float32Array, normals: Float3
         // The car's place and facing at the bigger corners: carried on from the face's own (by where they are in it).
         const corner = (k: number) => (f * 3 * pieces + k * pieces) * 3;
         const area = (q[1].x - q[0].x) * (q[2].y - q[0].y) - (q[1].y - q[0].y) * (q[2].x - q[0].x);
+        if (!(Math.abs(area) > 1e-6) || grown.some((g) => !Number.isFinite(g.x) || !Number.isFinite(g.y))) continue;
         for (let k = 0; k < 3; k++) {
             const g = grown[k];
             const w1 = ((g.x - q[0].x) * (q[2].y - q[0].y) - (g.y - q[0].y) * (q[2].x - q[0].x)) / area;

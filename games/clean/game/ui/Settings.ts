@@ -7,6 +7,7 @@ import * as PIXI from 'pixi.js';
 import gsap from 'gsap';
 import { Game } from 'core/Game';
 import { CleanAudio } from '../audio/CleanAudio';
+import { CleanAnalytics } from '../analytics/CleanAnalytics';
 import { frame, sprite, text, write } from './parts';
 
 /** `foot`: room between the inside and the frame's bottom edge. */
@@ -24,7 +25,7 @@ const COLORS = { panel: 0x2f5486, inside: 0x12263e, track: 0x2b2d4d, on: 0xf5d84
  * The close button: a red corner filling the panel's top right (its outline over the frame's, its top and right on the frame's
  * edges, its own round corner low on the left), the X in it. `right`, `top`: the panel's top-right corner.
  */
-function closeCorner(right: number, top: number): PIXI.Container {
+export function closeCorner(right: number, top: number): PIXI.Container {
     const made = new PIXI.Container();
     const x0 = right - CORNER.width;
     const x1 = right;
@@ -149,11 +150,13 @@ export class SettingsPanel extends PIXI.Container {
         // The music and the sound effects, each its own switch (its icon crossed out when off).
         const music = this.row(y, CleanAudio.musicOn ? 'PictoIcon_Music_1' : 'PictoIcon_Music_1_Off', 'MUSIC', new Switch(CleanAudio.musicOn, (on) => {
             CleanAudio.setMusic(on);
+            CleanAnalytics.setting('music', on);
             music.texture = PIXI.Texture.from(on ? 'PictoIcon_Music_1' : 'PictoIcon_Music_1_Off');
         }));
         y += ROW.height;
         const sounds = this.row(y, CleanAudio.sfxOn ? 'PictoIcon_Sound' : 'PictoIcon_Sound_Off', 'SOUNDS', new Switch(CleanAudio.sfxOn, (on) => {
             CleanAudio.setSfx(on);
+            CleanAnalytics.setting('sfx', on);
             sounds.texture = PIXI.Texture.from(on ? 'PictoIcon_Sound' : 'PictoIcon_Sound_Off');
             if (on) CleanAudio.play('pop');
         }));

@@ -38,7 +38,8 @@ const MAT = { paint: 0, glass: 1, chrome: 2, rubber: 3, plastic: 4, light: 5 };
 function stuffOf(cx, cy, emissive, wheel) {
     if (emissive) return MAT.light;
     if (wheel) return cx === 28 && cy >= 28 ? MAT.rubber : MAT.chrome;
-    if (cx === 10 && cy >= 17 && cy <= 24) return MAT.glass;
+    // (The light blues are glass: column 10, and column 11 on some (the trucks' windows, a few cars').)
+    if ((cx === 10 || cx === 11) && cy >= 17 && cy <= 26) return MAT.glass;
     // (Its lightest greys are white paint: a roof, a van's body.)
     if (cx === 28) return cy >= 26 ? MAT.plastic : cy >= 22 ? MAT.chrome : MAT.paint;
     if (cx === 27) return MAT.plastic;

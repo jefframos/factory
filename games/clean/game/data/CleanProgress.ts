@@ -14,9 +14,11 @@ interface SaveData {
     cars: number;
     /** Cash earned (each part of a car done pays, and each car). */
     cash: number;
+    /** One-time analytics events already sent for this player. */
+    events: string[];
 }
 
-const fresh = (): SaveData => ({ version: VERSION, cars: 0, cash: 0 });
+const fresh = (): SaveData => ({ version: VERSION, cars: 0, cash: 0, events: [] });
 let state = fresh();
 
 export const CleanProgress = {
@@ -26,7 +28,7 @@ export const CleanProgress = {
     begin(): void {
         try {
             const saved = JSON.parse(SaveStorage.getItem(KEY) ?? 'null') as Partial<SaveData> | null;
-            state = saved?.version === VERSION ? { ...fresh(), ...saved } : fresh();
+            state = saved?.version === VERSION ? { ...fresh(), ...saved, events: Array.isArray(saved.events) ? saved.events : [] } : fresh();
         } catch {
             state = fresh();
         }
@@ -46,9 +48,22 @@ export const CleanProgress = {
         SaveStorage.setItem(KEY, JSON.stringify(state));
     },
 
-    /** Debug (Progression): start over: no cars cleaned, no cash (the first car's lessons again). */
+    /** Whether this one-time event has already been sent for the player. */
+    sentBefore(key: string): boolean {
+        return state.events.includes(key);
+    },
+
+    /** Marks a one-time analytics event; false if it was already marked. */
+    once(key: string): boolean {
+        if (state.events.includes(key)) return false;
+        state.events.push(key);
+        SaveStorage.setItem(KEY, JSON.stringify(state));
+        return true;
+    },
+
+    /** Debug (Progression): start over: no cars cleaned, no cash (analytics remains once-per-player). */
     reset(): void {
-        state = fresh();
+        state = { ...fresh(), events: state.events };
         SaveStorage.setItem(KEY, JSON.stringify(state));
     },
 
