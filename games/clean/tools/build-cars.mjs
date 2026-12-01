@@ -1,4 +1,4 @@
-// The cars (library3d/files/City2, Car_01 to Car_45): body and wheels joined into one mesh, the colour map's colours baked
+// The cars and trucks (library3d/files/City2: Car_01 to Car_45, and its trucks as truck-01 ...): body and wheels joined into one mesh, the colour map's colours baked
 // into the vertices (no texture ships; its lights' too, from their own map), each face its own vertices so its colour stays
 // flat; quantized, small. Each vertex says which wheel it's of (_WHEEL: 0 the body), for the wheels to roll; and what
 // each face is made of (_MAT: paint, glass, chrome, rubber, plastic, light), for the game's materials.
@@ -19,6 +19,13 @@ const KIT = `${repo}/library3d/files/City2`;
 const out = `${here}/../raw-assets/models/cars{m}`;
 /** The cars that come in to be cleaned. */
 const CARS = Array.from({ length: 45 }, (_, i) => `Car_${String(i + 1).padStart(2, '0')}`);
+/** The trucks (City2's, the same style and colour map), as truck-01 ... in this order. */
+const TRUCKS = ['Truck_01', 'Truck_02', 'Truck_03', 'Container_Truck_01', 'Firetruck_01', 'Police_Truck_01', 'Tow_Truck_01'];
+/** Every vehicle: its kit name, its file (car-NN, truck-NN). */
+const VEHICLES = [
+    ...CARS.map((name) => ({ name, file: name.toLowerCase().replace('_', '-') })),
+    ...TRUCKS.map((name, i) => ({ name, file: `truck-${String(i + 1).padStart(2, '0')}` })),
+];
 const linear = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 /** What each face is made of (_MAT; the game's look for each): paint, glass, chrome, rubber, plastic, light. */
 const MAT = { paint: 0, glass: 1, chrome: 2, rubber: 3, plastic: 4, light: 5 };
@@ -41,7 +48,7 @@ const CELLS = 32;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 fs.mkdirSync(out, { recursive: true });
 
-for (const name of CARS) {
+for (const { name, file } of VEHICLES) {
     const doc = await io.read(`${KIT}/${name}.glb`);
     const root = doc.getRoot();
     root.listAnimations().forEach((animation) => animation.dispose());
@@ -87,7 +94,6 @@ for (const name of CARS) {
     for (const mesh of root.listMeshes()) for (const primitive of mesh.listPrimitives()) primitive.setMaterial(plain);
     root.listTextures().forEach((texture) => texture.dispose());
     await doc.transform(dedup(), flatten(), join({ keepNamed: false, keepMeshes: false }), prune(), quantize({ quantizePosition: 14, quantizeNormal: 10, quantizeColor: 8, pattern: /^(POSITION|NORMAL|COLOR_0)$/ }));
-    const file = name.toLowerCase().replace('_', '-');
     await io.write(`${out}/${file}.glb`, doc);
     let tris = 0;
     for (const mesh of root.listMeshes()) for (const primitive of mesh.listPrimitives()) tris += primitive.getAttribute('POSITION').getCount() / 3;

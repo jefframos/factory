@@ -17,6 +17,7 @@ import loaderConfig from './loader.config';
 import platformConfig from './platforms.config.json';
 import { CleanAudio } from './game/audio/CleanAudio';
 import { CleanProgress } from './game/data/CleanProgress';
+import { MyCars } from './game/data/MyCars';
 import CleanScene from './game/scenes/CleanScene';
 
 type PlatformConfigEntry = { gameId?: string; enableAds?: boolean; folderPath?: string };
@@ -47,8 +48,9 @@ export default class CleanGame extends Game {
             PlatformHandler.GAME_ID = config?.gameId || '';
             PlatformHandler.ENABLE_VIDEO_ADS = config?.enableAds ?? true;
             await PlatformHandler.instance.initialize(await getPlatformInstance(platformName));
-            await SaveStorage.load([...CleanProgress.saveKeys, ...CleanAudio.saveKeys]);
+            await SaveStorage.load([...CleanProgress.saveKeys, ...CleanAudio.saveKeys, ...MyCars.saveKeys]);
             CleanProgress.begin();
+            MyCars.begin();
             CleanAudio.initialize(this.folderPath);
             PlatformHandler.instance.platform.startLoad();
             this.stageContainer.addChild(this.gameContainer);

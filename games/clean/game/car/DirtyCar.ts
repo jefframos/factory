@@ -15,6 +15,25 @@
 
 import * as THREE from 'three';
 import type { Jobs, Layer, Tool } from '../data/CarJobs';
+import { PaintLayer, decodeStrokes, encodeStrokes, skirt, unwrap, type Dab, type Stroke } from './PaintLayer';
+
+/**
+ * The paint gun's dabs: how strong one is for how much was sprayed; how far apart they're put along a stroke (a share of
+ * the brush, and at most); how far a finger can jump and the stroke still be drawn across the gap (a share of the brush).
+ */
+export const DABS = { strength: 1.5, spacing: 0.3, most: 0.1, jump: 5 };
+
+/** A car's look as kept (My Cars): its paint (PaintLayer's strokes, as text), its details, its stripes. */
+export interface CarStyle {
+    paint: string;
+    decals: { kind: number; at: number[]; n: number[]; size: number; color: number; angle: number }[];
+    racing: number | null;
+    side: number | null;
+}
+
+/** No paint yet (until a car's first painted: its texture's made then). */
+const NO_PAINT = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+NO_PAINT.needsUpdate = true;
 
 /** How the player sees the car: the camera's field (degrees), how far and how high (degrees) it is, where it looks. */
 export interface CarView {
@@ -213,13 +232,18 @@ export class DirtyCar {
         racing: { value: 0 }, racingColor: { value: new THREE.Color() }, side: { value: 0 }, sideColor: { value: new THREE.Color() }, carTop: { value: 1 },
         /** When each part was done (its flash), what's left to show up (a layer's number; -1: none), how strongly. */
         flash: { value: PARTS.map(() => -100) }, reveal: { value: -1 }, revealOn: { value: 0 },
+        /** The paint gun's paint (PaintLayer's texture). */
+        paintMap: { value: NO_PAINT as THREE.Texture },
     };
-    /** What's been sprayed on each point (0 to 1) and in what colour; the colour the paint gun has now. */
-    private readonly sprayed: Float32Array;
-    private readonly sprayedAttribute: THREE.BufferAttribute;
-    private readonly coatColor: Float32Array;
-    private readonly coatAttribute: THREE.BufferAttribute;
-    private readonly sprayColor = new THREE.Color(0xd8242a);
+    /** The colour the paint gun has now. */
+    private sprayColor = 0xd8242a;
+    /** What draws the paint (made once it's first painted), what it draws (the paint faces' patches), with what. */
+    private paintLayer: PaintLayer | null = null;
+    private readonly paintSkirt: THREE.BufferGeometry;
+    private readonly renderer: THREE.WebGLRenderer | null;
+    /** Every dab sprayed on, kept (My Cars); the last one (a stroke goes on from it; null: the finger was lifted). */
+    private readonly strokes: Stroke[] = [];
+    private lastDab: Dab | null = null;
     /** The details put on it, in order (the oldest goes when there are too many). */
     private readonly decals: { kind: number; at: THREE.Vector3; u: THREE.Vector3; n: THREE.Vector3; size: number; color: THREE.Color; angle: number }[] = [];
     /** Each point's part, each part's share of what there is to clean and what's left of it, and which are done. */
@@ -261,12 +285,18 @@ export class DirtyCar {
      * `reach`: the sponge's radius (the grid's cells are as big); `seen`: drawn for what the player can see, before it drives
      * in, so the dirt it arrives with is the dirt there is (no renderer: all of it but underneath).
      */
-    public constructor(model: THREE.Object3D, reach: number, seen?: { renderer: THREE.WebGLRenderer; view: CarView }, jobs: Jobs = { caked: false, grime: false, wax: false }) {
+    public constructor(model: THREE.Object3D, reach: number, seen?: { renderer: THREE.WebGLRenderer; view: CarView }, jobs: Jobs = { caked: false, grime: false, wax: false }, length = CAR.length) {
         this.jobs = jobs;
         this.uniforms.waxOn.value = jobs.wax ? 1 : 0;
         this.uniforms.coatOn.value = jobs.paint !== undefined ? 1 : 0;
         if (jobs.paint !== undefined) this.uniforms.coat.value.set(jobs.paint);
-        const low = merged(model);
+        const low = merged(model, length);
+        this.renderer = seen?.renderer ?? null;
+        // The paint faces laid out in the paint's texture (not the wheels, the glass, the trim).
+        const lowMat = low.attributes.mat.array as ArrayLike<number>;
+        const lowWheel = low.attributes.wheel.array as ArrayLike<number>;
+        const uv = unwrap(low, (f) => [0, 1, 2].every((k) => Math.round(lowMat[f * 3 + k]) === 0 && Math.round(lowWheel[f * 3 + k]) === 0));
+        low.setAttribute('uvPaint', new THREE.BufferAttribute(uv, 2));
         this.collider = new THREE.Mesh(low, new THREE.MeshBasicMaterial({ visible: false }));
         this.hubs = hubsOf(low);
         this.pieces = 4 ** CAR.finer;
@@ -276,6 +306,7 @@ export class DirtyCar {
         this.normals = geometry.attributes.normal.array as Float32Array;
         this.wheel = geometry.attributes.wheel.array as Float32Array;
         this.mat = geometry.attributes.mat.array as Float32Array;
+        this.paintSkirt = skirt(uv, this.positions, this.normals, this.pieces);
         // Each point's hub (its wheel's), for the material to roll it round.
         const count = this.positions.length / 3;
         const hub = new Float32Array(count * 4);
@@ -301,14 +332,6 @@ export class DirtyCar {
         this.wetAttribute.setUsage(THREE.DynamicDrawUsage);
         geometry.setAttribute('wetAt', this.wetAttribute);
         this.cell = reach;
-        this.sprayed = new Float32Array(count);
-        this.sprayedAttribute = new THREE.BufferAttribute(this.sprayed, 1);
-        this.sprayedAttribute.setUsage(THREE.DynamicDrawUsage);
-        geometry.setAttribute('sprayed', this.sprayedAttribute);
-        this.coatColor = new Float32Array(count * 3);
-        this.coatAttribute = new THREE.BufferAttribute(this.coatColor, 3);
-        this.coatAttribute.setUsage(THREE.DynamicDrawUsage);
-        geometry.setAttribute('coatColor', this.coatAttribute);
         this.part = new Uint8Array(count);
         this.assignParts();
         // What never changes, packed into one attribute (a GPU has only 16): its wheel, what it's made of, its part, whether
@@ -509,7 +532,121 @@ export class DirtyCar {
 
     /** The colour the paint gun sprays now. */
     public setSprayColor(color: number): void {
-        this.sprayColor.set(color);
+        this.sprayColor = color;
+    }
+
+    /** The finger lifted: the next spray starts a stroke of its own (not drawn on from here). */
+    public endStroke(): void {
+        this.lastDab = null;
+    }
+
+    /** How many dabs it's been sprayed with (all kept). */
+    public get dabCount(): number {
+        return this.strokes.reduce((sum, stroke) => sum + stroke.dabs.length / 7, 0);
+    }
+
+    /** All the paint gun's paint off. */
+    public clearPaint(): void {
+        this.strokes.length = 0;
+        this.lastDab = null;
+        this.paintLayer?.clear();
+    }
+
+    /** Its look, to keep (My Cars). */
+    public exportStyle(): CarStyle {
+        const u = this.uniforms;
+        return {
+            paint: encodeStrokes(this.strokes),
+            decals: this.decals.map((d) => ({
+                kind: d.kind,
+                at: d.at.toArray().map((v) => Math.round(v * 1000) / 1000),
+                n: d.n.toArray().map((v) => Math.round(v * 1000) / 1000),
+                size: Math.round(d.size * 1000) / 1000,
+                color: d.color.getHex(),
+                angle: Math.round(d.angle * 1000) / 1000,
+            })),
+            racing: u.racing.value ? u.racingColor.value.getHex() : null,
+            side: u.side.value ? u.sideColor.value.getHex() : null,
+        };
+    }
+
+    /** A kept look put back on (its paint drawn again, dab by dab: quick). */
+    public importStyle(style: CarStyle): void {
+        this.clearPaint();
+        let dabs: Dab[] = [];
+        try {
+            dabs = style.paint ? decodeStrokes(style.paint) : [];
+        } catch {
+            dabs = [];
+        }
+        for (const dab of dabs) this.keep(dab, false);
+        this.layer()?.paint(dabs);
+        this.lastDab = null;
+        this.decals.length = 0;
+        for (const d of style.decals ?? []) {
+            const n = new THREE.Vector3().fromArray(d.n).normalize();
+            this.decals.push({ kind: d.kind, at: new THREE.Vector3().fromArray(d.at), u: levelAcross(n), n, size: d.size, color: new THREE.Color(d.color), angle: d.angle });
+        }
+        this.uniforms.decalPick.value = -1;
+        this.syncDecals();
+        this.setStripe('racing', style.racing ?? null);
+        this.setStripe('side', style.side ?? null);
+    }
+
+    /** The paint's texture (made the first time it's wanted; none without a renderer). */
+    private layer(): PaintLayer | null {
+        if (!this.paintLayer && this.renderer) {
+            this.paintLayer = new PaintLayer(this.renderer, this.paintSkirt);
+            this.uniforms.paintMap.value = this.paintLayer.texture;
+        }
+        return this.paintLayer;
+    }
+
+    /**
+     * The paint gun at a point (the car's own space), facing `normal`: dabs from where it last was to here (a stroke
+     * doesn't break up when the finger's quick), or one on the same spot (stronger) if it's not moved.
+     */
+    private spray(point: THREE.Vector3, normal: THREE.Vector3, radius: number, amount: number): void {
+        const layer = this.layer();
+        if (!layer) return;
+        const a = Math.min(1, amount * DABS.strength);
+        const color = this.sprayColor;
+        const step = Math.min(radius * DABS.spacing, DABS.most);
+        const last = this.lastDab;
+        const out: Dab[] = [];
+        const dab = (x: number, y: number, z: number, n: THREE.Vector3): Dab => ({ x, y, z, nx: n.x, ny: n.y, nz: n.z, r: radius, a, color });
+        const gone = last ? Math.hypot(point.x - last.x, point.y - last.y, point.z - last.z) : Infinity;
+        const same = !!last && last.color === color && last.r === radius;
+        if (last && same && gone < step) {
+            // Not moved: the same spot again (kept as one dab, stronger).
+            out.push({ ...last, a });
+            last.a = 1 - (1 - last.a) * (1 - a);
+            const stroke = this.strokes[this.strokes.length - 1];
+            stroke.dabs[stroke.dabs.length - 1] = last.a;
+        } else if (last && same && gone <= radius * DABS.jump) {
+            // Moved: dabs along the way.
+            const steps = Math.ceil(gone / step);
+            const from = new THREE.Vector3(last.nx, last.ny, last.nz);
+            const n = new THREE.Vector3();
+            for (let k = 1; k <= steps; k++) {
+                const t = k / steps;
+                n.copy(from).lerp(normal, t).normalize();
+                out.push(dab(last.x + (point.x - last.x) * t, last.y + (point.y - last.y) * t, last.z + (point.z - last.z) * t, n));
+            }
+        } else out.push(dab(point.x, point.y, point.z, normal.clone().normalize()));
+        if (!(same && gone < step)) for (const d of out) this.keep(d, true);
+        layer.paint(out);
+    }
+
+    /** A dab kept (in a stroke of its colour and size: a new one if it's not the last's); the last, to go on from. */
+    private keep(dab: Dab, last: boolean): void {
+        let stroke = this.strokes[this.strokes.length - 1];
+        if (!stroke || stroke.color !== dab.color || stroke.radius !== dab.r) {
+            stroke = { color: dab.color, radius: dab.r, dabs: [] };
+            this.strokes.push(stroke);
+        }
+        stroke.dabs.push(dab.x, dab.y, dab.z, dab.nx, dab.ny, dab.nz, dab.a);
+        if (last) this.lastDab = { ...dab };
     }
 
     /**
@@ -925,15 +1062,7 @@ export class DirtyCar {
                 // The paint gun on the paint (clean): sprayed on, in its colour, in its spot.
                 if (tool === 'spray' && Math.round(this.mat[i]) === 0 && dirt.value[i] <= BLOCK.dirtyForWax && caked.value[i] <= BLOCK.dirtyForWax) {
                     const spot = reach * (brush?.coat ?? 1);
-                    if (d <= spot) {
-                        const s = amount * (1 - Math.pow(d / spot, 4));
-                        this.sprayed[i] = Math.min(1, this.sprayed[i] + s);
-                        const k = Math.min(1, s * 1.5);
-                        this.coatColor[i * 3] += (this.sprayColor.r - this.coatColor[i * 3]) * k;
-                        this.coatColor[i * 3 + 1] += (this.sprayColor.g - this.coatColor[i * 3 + 1]) * k;
-                        this.coatColor[i * 3 + 2] += (this.sprayColor.b - this.coatColor[i * 3 + 2]) * k;
-                        sprayedSome = true;
-                    }
+                    if (d <= spot) sprayedSome = true;
                 }
                 for (const name of LAYERS) {
                     const rate = rates[name];
@@ -969,10 +1098,8 @@ export class DirtyCar {
         }
         for (const name of changed) this.layers[name].attribute.needsUpdate = true;
         if (wet) this.wetAttribute.needsUpdate = true;
-        if (sprayedSome) {
-            this.sprayedAttribute.needsUpdate = true;
-            this.coatAttribute.needsUpdate = true;
-        }
+        // The paint gun's paint (where it reached clean paint), into the paint's texture: as fine as the brush.
+        if (sprayedSome) this.spray(point, normal, radius * (BRUSH.spray?.coat ?? 1), amount);
         return { gained: this.clean - before, blocked };
     }
 
@@ -986,15 +1113,8 @@ export class DirtyCar {
                 this.uniforms.wash.value = from * (1 - t);
                 if (t < 1) requestAnimationFrame(step);
                 else {
-                    const want = this.jobs.paint !== undefined ? new THREE.Color(this.jobs.paint) : null;
-                    const had = this.had.coat;
-                    for (let i = 0; want && had && i < this.sprayed.length; i++) {
-                        if (!had[i] || this.sprayed[i] >= 0.5) continue;
-                        this.sprayed[i] = 1;
-                        this.coatColor.set([want.r, want.g, want.b], i * 3);
-                    }
-                    this.sprayedAttribute.needsUpdate = true;
-                    this.coatAttribute.needsUpdate = true;
+                    // A paint job: what's not been sprayed yet, in its colour.
+                    if (this.jobs.paint !== undefined && this.had.coat) this.layer()?.fillBare(this.jobs.paint);
                     for (const name of LAYERS) {
                         this.layers[name].left = 0;
                         this.layers[name].value.fill(0);
@@ -1016,6 +1136,8 @@ export class DirtyCar {
         this.collider.geometry.dispose();
         this.material.dispose();
         (this.collider.material as THREE.Material).dispose();
+        if (this.paintLayer) this.paintLayer.dispose();
+        else this.paintSkirt.dispose();
     }
 }
 
@@ -1068,7 +1190,7 @@ function valueNoise(x: number, y: number, z: number): number {
  * The model's meshes as one, in its own space, laid along x (its front +x), its middle over the origin, standing on y 0,
  * CAR.length long. Each face its own corners (flat); `wheel`: which wheel each corner's of (0: the body).
  */
-function merged(model: THREE.Object3D): THREE.BufferGeometry {
+function merged(model: THREE.Object3D, length = CAR.length): THREE.BufferGeometry {
     model.updateMatrixWorld(true);
     const positions: number[] = [];
     const colors: number[] = [];
@@ -1103,7 +1225,7 @@ function merged(model: THREE.Object3D): THREE.BufferGeometry {
     box = geometry.boundingBox!;
     const size = box.max.x - box.min.x;
     geometry.translate(-(box.min.x + box.max.x) / 2, -box.min.y, -(box.min.z + box.max.z) / 2);
-    geometry.scale(CAR.length / size, CAR.length / size, CAR.length / size);
+    geometry.scale(length / size, length / size, length / size);
     geometry.computeVertexNormals();
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
@@ -1136,7 +1258,20 @@ function finer(source: THREE.BufferGeometry, times: number): THREE.BufferGeometr
     let colors = Array.from(source.attributes.color.array as Float32Array);
     let wheels = Array.from(source.attributes.wheel.array as Float32Array);
     let stuffs = Array.from(source.attributes.mat.array as Float32Array);
+    let uvs = Array.from(source.attributes.uvPaint.array as Float32Array);
     for (let t = 0; t < times; t++) {
+        const uv: number[] = [];
+        for (let i = 0; i < uvs.length; i += 6) {
+            const A = uvs.slice(i, i + 2);
+            const B = uvs.slice(i + 2, i + 4);
+            const C = uvs.slice(i + 4, i + 6);
+            const mid = (u: number[], q: number[]) => [(u[0] + q[0]) / 2, (u[1] + q[1]) / 2];
+            const AB = mid(A, B);
+            const BC = mid(B, C);
+            const CA = mid(C, A);
+            uv.push(...A, ...AB, ...CA, ...AB, ...B, ...BC, ...CA, ...BC, ...C, ...AB, ...BC, ...CA);
+        }
+        uvs = uv;
         const p: number[] = [];
         const c: number[] = [];
         const w: number[] = [];
@@ -1169,6 +1304,7 @@ function finer(source: THREE.BufferGeometry, times: number): THREE.BufferGeometr
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     geometry.setAttribute('wheel', new THREE.Float32BufferAttribute(wheels, 1));
     geometry.setAttribute('mat', new THREE.Float32BufferAttribute(stuffs, 1));
+    geometry.setAttribute('uvPaint', new THREE.Float32BufferAttribute(uvs, 2));
     return geometry;
 }
 
@@ -1367,6 +1503,7 @@ function dirtyMaterial(uniforms: DirtyCar['uniforms']): THREE.MeshLambertMateria
         shader.uniforms.uFlash = uniforms.flash;
         shader.uniforms.uReveal = uniforms.reveal;
         shader.uniforms.uRevealOn = uniforms.revealOn;
+        shader.uniforms.uPaintMap = uniforms.paintMap;
         Object.assign(shader.uniforms, SHARED);
         shader.vertexShader = shader.vertexShader
             .replace('#include <common>', `#include <common>
@@ -1376,10 +1513,8 @@ attribute float grime;
 attribute float bare;
 attribute float coat;
 varying float vCoat;
-attribute float sprayed;
-attribute vec3 coatColor;
-varying float vSprayed;
-varying vec3 vCoatColor;
+attribute vec2 uvPaint;
+varying vec2 vUvPaint;
 varying vec3 vObjN;
 varying float vCaked;
 varying float vGrime;
@@ -1408,8 +1543,7 @@ vArch = kind.w;
 vGrime = grime;
 vBare = bare;
 vCoat = coat;
-vSprayed = sprayed;
-vCoatColor = coatColor;
+vUvPaint = uvPaint;
 vObjN = objectNormal;
 vMat = kind.y;
 vWet = smoothstep(0.0, 1.0, 1.0 - (uTime - wetAt) / uWetDry);
@@ -1432,8 +1566,8 @@ uniform samplerCube uEnv;
 uniform float uEnvBlur;
 uniform vec3 uPaint;
 varying float vCoat;
-varying float vSprayed;
-varying vec3 vCoatColor;
+varying vec2 vUvPaint;
+uniform sampler2D uPaintMap;
 varying vec3 vObjN;
 uniform vec4 uDecalAt[${DETAIL.most}];
 uniform vec3 uDecalU[${DETAIL.most}];
@@ -1534,10 +1668,12 @@ gPick = 0.0;
 if (int(vMat + 0.5) == 0) {
     // Paint sprayed on (the paint only): its colour, in the old one's shade, as far as it's been sprayed (a sprayed,
     // slightly mottled edge).
-    float sprayed = clamp(vSprayed, 0.0, 1.0);
-    float cover = smoothstep(0.15, 0.85, sprayed + (mudNoise(vObj * 22.0) - 0.5) * 0.35 * (1.0 - sprayed));
-    float tone = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-    diffuseColor.rgb = mix(diffuseColor.rgb, vCoatColor * clamp(0.35 + tone * 1.3, 0.3, 1.4), cover);
+    vec4 sprayed = texture2D(uPaintMap, vUvPaint);
+    if (sprayed.a > 0.003) {
+        float cover = smoothstep(0.08, 0.8, sprayed.a * (1.0 + (mudNoise(vObj * 60.0) - 0.5) * 0.5 * (1.0 - sprayed.a)));
+        float tone = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+        diffuseColor.rgb = mix(diffuseColor.rgb, sprayed.rgb / sprayed.a * clamp(0.35 + tone * 1.3, 0.3, 1.4), cover);
+    }
     // Stripes: racing, over its top (two bands either side of the middle); along its sides.
     vec3 on = normalize(vObjN);
     if (uRacing > 0.5 && on.y > 0.3) {

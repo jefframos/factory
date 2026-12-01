@@ -14,14 +14,16 @@ import { ThreeScene } from 'core/scene/ThreeScene';
 import SetupThree from 'core/scene/SetupThree';
 import ModelLoaderManager from 'core/three/ModelLoaderManager';
 import { DebugOverlay } from 'core/debug/DebugOverlay';
-import { BRUSH, CAR, CRUST, DirtyCar, REACH, LOOK, PARTS, SMOOTH, STUFF, WELL, partDoneAt } from '../car/DirtyCar';
+import { BRUSH, CAR, CRUST, DirtyCar, type CarStyle, REACH, LOOK, PARTS, SMOOTH, STUFF, WELL, partDoneAt } from '../car/DirtyCar';
 import { BURST, Burst } from '../car/Burst';
 import { CarMap, MAP } from '../ui/CarMap';
 import { FOAM, PADS, SPONGE, Sponge } from '../car/Sponge';
 import { WASHER, Washer } from '../car/Washer';
+import { SprayCan } from '../car/SprayCan';
 import { PUDDLE, WetFloor } from '../car/WetFloor';
 import { JOBS_DEBUG, PAINTS, SECTIONS, TOOLS, TOOL_INFO, jobsFor, newToolFor, toolsFor, type Jobs, type Layer, type Tool } from '../data/CarJobs';
 import { CleanAudio } from '../audio/CleanAudio';
+import { openCarLibrary } from '../ui/CarLibrary';
 import { CheckList } from '../ui/CheckList';
 import { SettingsPanel } from '../ui/Settings';
 import { Coach } from '../ui/Coach';
@@ -29,11 +31,36 @@ import { SKEW, baked, glyph, slice, toolPicture } from '../ui/hudArt';
 import { DetailPanel, type Stripe } from '../ui/DetailPanel';
 import { ToolBar, drawIcon } from '../ui/ToolBar';
 import { CleanProgress } from '../data/CleanProgress';
+import { MyCars } from '../data/MyCars';
+import { openMyCars } from '../ui/MyCarsList';
 import { CleanHud } from '../ui/CleanHud';
 import { sprite } from '../ui/parts';
 
 /** The cars, in turn (tools/build-cars.mjs: City2's Car_01 to Car_45). */
 const CARS = Array.from({ length: 45 }, (_, i) => `car-${String(i + 1).padStart(2, '0')}`);
+/** The trucks (tools/build-cars.mjs: City2's trucks): at their true size against the cars (TRUCK). */
+const TRUCKS = Array.from({ length: 7 }, (_, i) => `truck-${String(i + 1).padStart(2, '0')}`);
+/**
+ * The trucks at their true size against the cars (not shrunk to a car's length: bigger jobs; the camera stands back for
+ * them): each one's real length (City2's units), and the scale the cars come out at (a car's ~5 units: CAR.length 3.4).
+ */
+const TRUCK = { scale: 0.7, real: [7.29, 5.28, 7.51, 7.51, 8.91, 6.49, 7.39] };
+/** Every vehicle, in the order they come: the first five cars, then a truck after every five cars (the rest at the end). */
+const VEHICLES: string[] = (() => {
+    const list: string[] = [];
+    let truck = 0;
+    CARS.forEach((car, i) => {
+        list.push(car);
+        if (i >= 4 && (i - 4) % 5 === 0 && truck < TRUCKS.length) list.push(TRUCKS[truck++]);
+    });
+    while (truck < TRUCKS.length) list.push(TRUCKS[truck++]);
+    return list;
+})();
+/** A vehicle's length (a truck's is longer). */
+const lengthOf = (name: string): number => {
+    const truck = TRUCKS.indexOf(name);
+    return truck >= 0 ? (TRUCK.real[truck] ?? 7) * TRUCK.scale : CAR.length;
+};
 const CAR_MODELS = './clean/models/cars/';
 /**
  * In through the door at the back and out the same way: where it waits outside (z), how long each way (s); parked, the
@@ -41,7 +68,7 @@ const CAR_MODELS = './clean/models/cars/';
  */
 const DRIVE = { from: -15, inSeconds: 2.6, outSeconds: 2, parkTurn: 25, parkSeconds: 0.9 };
 /** The roll-up door in the back wall: where the wall is (z), the opening's size, how long it takes to roll (s). */
-const DOOR = { z: -5, width: 3.2, height: 2.5, seconds: 0.8 };
+const DOOR = { z: -5, width: 4.2, height: 3.4, seconds: 0.8 };
 /** The camera button's spots: times closer, looking down at a side / the roof (deg), how long the move takes (s). */
 const FOCUS = { near: 2.4, tilt: 16, roofTilt: 62, seconds: 0.55, step: 0.3, stepSeconds: 0.3, stepTilt: 12, stepYaw: 14, mostYaw: 70 };
 /** Changing a picked detail: a turn's step (radians), a size step (times), its least and most size (world units). */
@@ -91,7 +118,8 @@ const COLORS = {
 
 type Phase = 'waiting' | 'entering' | 'cleaning' | 'finishing' | 'styling' | 'leaving';
 /** Debug (Progression): a car brought for a test: its jobs, what's already done when it parks, the tool in hand, every tool. */
-type TestCar = { jobs: Jobs; done: Layer[]; tool: Tool };
+/** A car for a test: its jobs, what's done already, the tool in hand; this vehicle (not the next one's), with this look. */
+type TestCar = { jobs: Jobs; done: Layer[]; tool: Tool; vehicle?: string; style?: CarStyle };
 /** Debug (Progression): these tools do the whole car in one touch (one full pass; what's in the way still in the way). */
 const WHOLE: Record<Tool, boolean> = { sponge: false, washer: false, cloth: false, wax: false, spray: false, detail: false };
 /** A spot the camera button can get close to (the car's own frame: front +x): where, which way it faces. */
@@ -113,6 +141,15 @@ const SOUND = { rub: 18, bubbles: 6, bubbleEvery: 0.09, gained: 0.0004, chunkEve
 
 /** The first car's camera lesson: once it's been cleaned this long (s) and is this clean. */
 const LESSON = { cameraAfter: 20, cameraFrom: 0.35 };
+
+/** The paint gun's brushes: precise (draws fine lines) and wide (covers): their reach, strength, the spray's cone at the paint. */
+const BRUSHES = [
+    { radius: 0.09, rate: 8, cone: 0.07 },
+    { radius: 0.24, rate: 3, cone: 0.17 },
+];
+
+/** Debug: custom mode (paint and stickers on any vehicle, the styling's tools on the dock). */
+const CUSTOM = { on: false };
 
 /** Where the TASKS and COVERAGE title tabs sit (down from the top of the safe area, under the stages). */
 const PANELS_AT = 204;
@@ -140,7 +177,7 @@ export default class CleanScene extends ThreeScene {
     private readonly pads = { sponge: new Sponge(PADS.sponge), cloth: new Sponge(PADS.cloth), wax: new Sponge(PADS.wax) };
     private readonly washer = new Washer();
     /** The paint gun (held like the washer: it sprays the new colour as long as it's held). */
-    private readonly sprayer = new Washer({ body: 0xe5e7eb, jet: 0xd8242a, drop: 0xd8242a });
+    private readonly sprayer = new SprayCan();
     /** The paint and detail panel (over the toolbar with the paint gun or the detail tool in hand), its colour, the stripes on. */
     private readonly detailPanel = new DetailPanel({
         color: (color) => {
@@ -157,6 +194,8 @@ export default class CleanScene extends ThreeScene {
             this.pickDecal(-1);
         },
         done: () => this.pickDecal(-1),
+        brush: (kind) => this.setBrush(kind),
+        keep: () => this.keepCar(),
     });
     /** The detail picked on the car to change (-1: none). */
     private picked = -1;
@@ -182,6 +221,9 @@ export default class CleanScene extends ThreeScene {
     /** A tool this car brings for the first time: its hint shows till its job's under way. */
     private teaching: Tool | null = null;
     private toastAt = -10;
+    /** The vehicle in the garage: its model's name, its length (a car's, or a truck's: longer). */
+    private vehicleName = VEHICLES[0];
+    private vehicleLength = CAR.length;
     /** This car's new tool's hint shown yet. */
     private taught = false;
     /** This car's had its soft "no" (a tool held up). */
@@ -275,7 +317,7 @@ export default class CleanScene extends ThreeScene {
         this.lights = { sky, sun, back };
         this.buildGarage();
         this.mirrorGarage();
-        this.threeScene.add(this.turntable, this.washer.group, this.washer.sprayMesh, this.sprayer.group, this.sprayer.sprayMesh);
+        this.threeScene.add(this.turntable, this.washer.group, this.washer.sprayMesh, this.sprayer.group);
         for (const pad of Object.values(this.pads)) this.threeScene.add(pad.group, pad.foamMesh);
         // Input: everything under the HUD.
         this.zone.eventMode = 'static';
@@ -476,6 +518,15 @@ export default class CleanScene extends ThreeScene {
             },
         })));
         panel.button('START OVER (first car, its lessons)', () => this.startOver());
+        // Custom mode: paint and stickers on any vehicle, to test them (the styling's not open in the game yet).
+        panel.toggle(CUSTOM, 'on', { id: 'custom-mode', label: 'Custom mode (paint & stickers on this vehicle)', onChange: () => this.setCustom(CUSTOM.on) });
+        // Every car the game has, as thumbnails (tap one: it's brought in).
+        panel.button('CAR LIBRARY', () => openCarLibrary(VEHICLES, (name) => ModelLoaderManager.instance.loadModel(`${CAR_MODELS}${name}.glb`), (index) => {
+            CleanProgress.setCars(index);
+            this.rebuildCar();
+        }));
+        // The player's own cars, kept (load one: it comes in clean, its look on it, to style more).
+        panel.button('MY CARS', () => openMyCars((slot) => this.loadMyCar(slot)));
         panel.button('PAINT TEST (clean car, paint only)', () =>
             this.rebuildCar({ jobs: { caked: false, grime: false, wax: false, paint: PAINTS[Math.floor(Math.random() * PAINTS.length)] }, done: ['dirt'], tool: 'spray' }));
         panel.button('WAX TEST (clean car, wax only)', () => this.rebuildCar({ jobs: { caked: false, grime: false, wax: true }, done: ['dirt'], tool: 'wax' }));
@@ -485,6 +536,23 @@ export default class CleanScene extends ThreeScene {
             { label: 'Clean all but wax', action: () => this.car?.cleanOut(['dirt', 'caked', 'grime']) },
             { label: 'Finish car', action: () => void this.finishCar() },
         ]);
+    }
+
+    /** This car kept as the player's own (My Cars): whether there was room. */
+    private keepCar(): boolean {
+        const car = this.car;
+        if (!car || !this.working) return false;
+        const slot = MyCars.keep(this.vehicleName, car.exportStyle());
+        CleanAudio.play(slot >= 0 ? 'win' : 'error');
+        return slot >= 0;
+    }
+
+    /** A kept car in (clean, its look on it), the styling's tools in hand. */
+    private loadMyCar(slot: number): void {
+        const kept = MyCars.list[slot];
+        if (!kept) return;
+        CUSTOM.on = true;
+        this.rebuildCar({ jobs: { caked: false, grime: false, wax: false }, done: ['dirt', 'caked', 'grime', 'bare', 'coat'], tool: 'spray', vehicle: kept.vehicle, style: kept.style });
     }
 
     /** Debug: this car again (its shape as tuned now), dirty; or a car for a test. */
@@ -670,18 +738,24 @@ export default class CleanScene extends ThreeScene {
     // ---------------------------------------------------------------- the cars
 
     private loadCar(n: number): Promise<THREE.Object3D> {
-        return ModelLoaderManager.instance.loadModel(`${CAR_MODELS}${CARS[n % CARS.length]}.glb`);
+        return ModelLoaderManager.instance.loadModel(`${CAR_MODELS}${VEHICLES[n % VEHICLES.length]}.glb`);
     }
 
     /** The next dirty car: the door rolls up, it drives in towards the player onto the turntable, the door rolls down. */
     private async bringCar(test?: TestCar): Promise<void> {
         const n = CleanProgress.cars;
-        const model = await (this.next ?? this.loadCar(n));
+        // (A kept car: its own vehicle; otherwise the next one's.)
+        const name = test?.vehicle ?? VEHICLES[n % VEHICLES.length];
+        const model = await (test?.vehicle ? ModelLoaderManager.instance.loadModel(`${CAR_MODELS}${name}.glb`) : this.next ?? this.loadCar(n));
         // (The one after, got while this one's cleaned.)
         this.next = this.loadCar(n + 1);
         // (Dirty only where the player can see it, worked out before it comes in: drawn from the camera all round the table.)
         const jobs = test?.jobs ?? jobsFor(n);
-        const car = new DirtyCar(model.clone(true), SCRUB.radius, { renderer: SetupThree.renderer, view: this.carView }, jobs);
+        // (Its length (a truck's longer): the camera stands back for it, before what it can see is worked out.)
+        this.vehicleName = name;
+        this.vehicleLength = lengthOf(name);
+        this.resize();
+        const car = new DirtyCar(model.clone(true), SCRUB.radius, { renderer: SetupThree.renderer, view: this.carView }, jobs, this.vehicleLength);
         // (A test car comes in with what's done for it already done.)
         if (test) car.cleanOut(test.done);
         // Its tools: those the player has (a new one popping in), the sponge in hand.
@@ -703,6 +777,14 @@ export default class CleanScene extends ThreeScene {
         this.stripes.racing = this.stripes.side = null;
         this.pickDecal(-1);
         this.detailPanel.setStripes(false, false);
+        this.detailPanel.resetKept();
+        // A kept car: its look back on (its paint drawn again, its details, its stripes).
+        if (test?.style) {
+            car.importStyle(test.style);
+            this.stripes.racing = test.style.racing;
+            this.stripes.side = test.style.side;
+            this.detailPanel.setStripes(test.style.racing !== null, test.style.side !== null);
+        }
         this.map.reset();
         this.showSection(car);
         this.teaching = fresh && needs(car, fresh) && TOOL_INFO[fresh].layer ? fresh : null;
@@ -728,7 +810,7 @@ export default class CleanScene extends ThreeScene {
             onUpdate: () => {
                 // (Its wheels rolling as far as it's come; the door down once it's all inside.)
                 car.setRoll(car.group.position.z - DRIVE.from);
-                if (!closing && car.group.position.z - CAR.length / 2 > DOOR.z + 0.3) {
+                if (!closing && car.group.position.z - this.vehicleLength / 2 > DOOR.z + 0.3) {
                     closing = true;
                     void this.moveDoor(false);
                 }
@@ -743,7 +825,10 @@ export default class CleanScene extends ThreeScene {
                 this.phase = 'cleaning';
                 // A little turn for a nicer view (a finger turning it takes over).
                 gsap.to(this.turntable.rotation, { y: THREE.MathUtils.degToRad(DRIVE.parkTurn), duration: DRIVE.parkSeconds, ease: 'power2.inOut' });
-                if (test) {
+                if (CUSTOM.on) {
+                    this.setCustom(true);
+                    this.hud.setHint('');
+                } else if (test) {
                     // (A test: its tool in hand, no hints.)
                     this.pickTool(test.tool);
                     this.hud.setHint('');
@@ -915,6 +1000,15 @@ export default class CleanScene extends ThreeScene {
         this.car?.setSprayColor(color);
     }
 
+    /** The paint gun's brush: precise (a fine line, to draw with: its reach small, its paint going on at once) or wide. */
+    private setBrush(kind: 0 | 1): void {
+        const brush = BRUSHES[kind];
+        TOOL.spray.radius = brush.radius;
+        TOOL.spray.rate = brush.rate;
+        this.sprayer.setWidth(brush.cone);
+        this.detailPanel.setBrush(kind);
+    }
+
     /** A stripe on in the colour in hand, or off (on already in it). */
     private toggleStripe(kind: Stripe): void {
         const car = this.car;
@@ -1043,7 +1137,7 @@ export default class CleanScene extends ThreeScene {
     }
 
     /** The tool in hand if it's held on to work (the washer, the paint gun), not rubbed. */
-    private get held(): Washer | null {
+    private get held(): Washer | SprayCan | null {
         return this.tool === 'washer' ? this.washer : this.tool === 'spray' ? this.sprayer : null;
     }
 
@@ -1170,7 +1264,7 @@ export default class CleanScene extends ThreeScene {
         const before = SECTIONS.find((s) => s.id === this.section);
         if (before && !force) car.cleanOut(before.tools.map((tool) => TOOL_INFO[tool].layer).filter((layer): layer is Layer => !!layer));
         this.section = section.id;
-        const only = section.tools.filter((tool) => this.tools.includes(tool) && needs(car, tool));
+        const only = section.tools.filter((tool) => this.tools.includes(tool) && (section.id === 'style' || needs(car, tool)));
         this.toolbar.setTools(this.tools, (tool) => needs(car, tool), null, only);
         this.placeToolbar();
         this.placePanel();
@@ -1508,6 +1602,7 @@ export default class CleanScene extends ThreeScene {
         for (const pad of Object.values(this.pads)) pad.lift();
         this.washer.stop();
         this.sprayer.stop();
+        this.car?.endStroke();
     }
 
     // ---------------------------------------------------------------- each frame
@@ -1562,7 +1657,7 @@ export default class CleanScene extends ThreeScene {
             const layer = TOOL_INFO[tool].layer;
             this.toolbar.setDone(tool, !!layer && this.car.has(layer) && this.car.progress(layer) >= DONE.at);
         }
-        if (this.car && this.phase === 'cleaning') {
+        if (this.car && this.phase === 'cleaning' && !CUSTOM.on) {
             this.snapJobs(this.car);
             this.showSection(this.car);
             this.cleaningTime += delta;
@@ -1669,6 +1764,27 @@ export default class CleanScene extends ThreeScene {
         return undefined;
     }
 
+    /**
+     * Debug (Progression's custom mode): on, the vehicle's cleaned at once (paint only takes on clean paint) and the dock's
+     * the paint gun and the detail tool (their panel: colours, stickers, stripes); off, the dock's back to cleaning.
+     */
+    private setCustom(on: boolean): void {
+        const car = this.car;
+        if (!car || !this.working) return;
+        this.section = null;
+        if (!on) {
+            this.tools = toolsFor(CleanProgress.cars);
+            this.showSection(car);
+            return;
+        }
+        this.tools = [...new Set([...this.tools, ...(['spray', 'detail'] as Tool[])])];
+        car.cleanOut(['dirt', 'caked', 'grime']);
+        this.coach.hide();
+        this.teaching = null;
+        this.showSection(car, 'style');
+        this.pickTool('spray');
+    }
+
     /** Debug (Progression): start over (no cars cleaned, no cash), the first car's lessons again. */
     private startOver(): void {
         CleanProgress.reset();
@@ -1692,7 +1808,7 @@ export default class CleanScene extends ThreeScene {
         const horizontal = 2 * Math.atan(Math.tan(vertical / 2) * camera.aspect);
         // (Portrait: the car faces the player as it comes in, so not all its length need fit across; turned, its ends may
         // go past the edges a little.)
-        const length = CAR.length * VIEW.room;
+        const length = this.vehicleLength * VIEW.room;
         const distance = Math.max((length * VIEW.across) / 2 / Math.tan(horizontal / 2), (length * 0.55) / Math.tan(vertical / 2));
         this.baseDistance = distance;
         this.carView = { fov: camera.fov, distance, tilt: VIEW.tilt, targetY: VIEW.target.y };

@@ -368,6 +368,62 @@ const CarsCar45 = {
   nodes: {}
 } as const;
 
+const CarsTruck01 = {
+  id: 'truck-01',
+  path: 'cars/truck-01',
+  fullPath: 'clean/models/cars/truck-01.glb',
+  format: 'glb',
+  nodes: {}
+} as const;
+
+const CarsTruck02 = {
+  id: 'truck-02',
+  path: 'cars/truck-02',
+  fullPath: 'clean/models/cars/truck-02.glb',
+  format: 'glb',
+  nodes: {}
+} as const;
+
+const CarsTruck03 = {
+  id: 'truck-03',
+  path: 'cars/truck-03',
+  fullPath: 'clean/models/cars/truck-03.glb',
+  format: 'glb',
+  nodes: {}
+} as const;
+
+const CarsTruck04 = {
+  id: 'truck-04',
+  path: 'cars/truck-04',
+  fullPath: 'clean/models/cars/truck-04.glb',
+  format: 'glb',
+  nodes: {}
+} as const;
+
+const CarsTruck05 = {
+  id: 'truck-05',
+  path: 'cars/truck-05',
+  fullPath: 'clean/models/cars/truck-05.glb',
+  format: 'glb',
+  nodes: {}
+} as const;
+
+const CarsTruck06 = {
+  id: 'truck-06',
+  path: 'cars/truck-06',
+  fullPath: 'clean/models/cars/truck-06.glb',
+  format: 'glb',
+  nodes: {}
+} as const;
+
+const CarsTruck07 = {
+  id: 'truck-07',
+  path: 'cars/truck-07',
+  fullPath: 'clean/models/cars/truck-07.glb',
+  format: 'glb',
+  nodes: {}
+} as const;
+
 // Grouped by top-level raw-assets/models folder (the '{...}' tag stripped) — e.g.
 // raw-assets/models/characters{m}/... becomes MODELS.Characters.<name>. Files with no
 // containing folder land in MODELS.Root.
@@ -417,7 +473,14 @@ export const MODELS = {
     Car42: CarsCar42,
     Car43: CarsCar43,
     Car44: CarsCar44,
-    Car45: CarsCar45
+    Car45: CarsCar45,
+    Truck01: CarsTruck01,
+    Truck02: CarsTruck02,
+    Truck03: CarsTruck03,
+    Truck04: CarsTruck04,
+    Truck05: CarsTruck05,
+    Truck06: CarsTruck06,
+    Truck07: CarsTruck07
   }
 } as const;
 
