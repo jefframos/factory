@@ -17,8 +17,8 @@ import * as THREE from 'three';
  * the pieces are (0 calm .. 1 crazy) at the start and how much wilder each 1000 units, to its most.
  */
 export const TRACK = {
-    easeTurn: 0.05, easePitch: 0.035, maxTurn: 0.075, maxPitch: 0.32, wander: 1.25, low: -25, high: 45,
-    bank: 7, maxBank: 0.42, wild: 0.45, wilder: 0.08, wildest: 1,
+    easeTurn: 0.04, easePitch: 0.03, maxTurn: 0.055, maxPitch: 0.24, wander: 1.25, low: -25, high: 45,
+    bank: 7, maxBank: 0.42, wild: 0.3, wilder: 0.06, wildest: 1,
 };
 
 export interface Sample {

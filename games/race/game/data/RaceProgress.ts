@@ -1,9 +1,13 @@
 // RaceProgress.ts
 //
-// What's kept between plays: races run, races won, coins; in the platform's storage (SaveStorage: YouTube's and
+// What's kept between plays: races run, races won, coins, the player's car and its look (the garage's); in the platform's storage (SaveStorage: YouTube's and
 // CrazyGames' saves too).
 
 import { SaveStorage } from 'core/platforms/SaveStorage';
+import type { CarStyle } from '../car/DirtyCar';
+
+/** The car the player starts with. */
+export const START_CAR = 'car-17';
 
 const KEY = 'race.progress';
 const VERSION = 1;
@@ -13,9 +17,11 @@ interface SaveData {
     races: number;
     wins: number;
     coins: number;
+    vehicle: string;
+    style: CarStyle | null;
 }
 
-const fresh = (): SaveData => ({ version: VERSION, races: 0, wins: 0, coins: 0 });
+const fresh = (): SaveData => ({ version: VERSION, races: 0, wins: 0, coins: 0, vehicle: START_CAR, style: null });
 let state = fresh();
 const save = () => SaveStorage.setItem(KEY, JSON.stringify(state));
 
@@ -43,6 +49,21 @@ export const RaceProgress = {
 
     get coins(): number {
         return state.coins;
+    },
+
+    /** The player's car (a model's name: car-17) and its look (null: as it comes). */
+    get vehicle(): string {
+        return state.vehicle;
+    },
+
+    get style(): CarStyle | null {
+        return state.style;
+    },
+
+    setCar(vehicle: string, style: CarStyle | null): void {
+        state.vehicle = vehicle;
+        state.style = style;
+        save();
     },
 
     /** A race finished in this place (1: won), paying this. */

@@ -197,6 +197,17 @@ const RARE_GLEAM = { on: true, at: 0.25, every: 5 };
 
 /** Debug: custom mode (paint and stickers on any vehicle, the styling's tools on the dock). */
 const CUSTOM = { on: false };
+/**
+ * The race's garage: this scene with no dirt and no wash, the player's race car driven in to be painted and given details
+ * (the paint gun and the detail tool only), the flag sending it back to race with its look. `onRace` gets the vehicle and
+ * its look.
+ */
+export const GARAGE = {
+    on: false,
+    vehicle: 'car-17',
+    style: null as CarStyle | null,
+    onRace: null as ((vehicle: string, style: CarStyle) => void) | null,
+};
 
 /** Where the TASKS and COVERAGE title tabs sit (down from the top of the safe area, under the stages). */
 const PANELS_AT = 204;
@@ -414,7 +425,34 @@ export default class CleanScene extends ThreeScene {
         this.resize();
         this.buildDebug();
         this.buildProgression();
-        void this.bringCar();
+        if (GARAGE.on) this.openGarage();
+        else void this.bringCar();
+    }
+
+    /** The race's garage: the player's race car in (clean, its look on it), the paint gun in hand. */
+    public openGarage(): void {
+        CUSTOM.on = true;
+        const test: TestCar = {
+            jobs: { caked: false, grime: false, wax: false },
+            done: ['dirt', 'caked', 'grime', 'bare', 'coat'],
+            tool: 'spray',
+            vehicle: GARAGE.vehicle,
+            style: GARAGE.style ?? undefined,
+        };
+        if (this.car) this.rebuildCar(test, true);
+        else void this.bringCar(test);
+    }
+
+    /** The garage's flag: the look kept, back to the race. */
+    private raceFromGarage(): void {
+        const car = this.car;
+        if (!car) return;
+        this.release();
+        this.unfocus();
+        this.pickDecal(-1);
+        GARAGE.style = car.exportStyle();
+        CleanAudio.play('engine', 1, 1.1);
+        GARAGE.onRace?.(GARAGE.vehicle, GARAGE.style);
     }
 
     /**
@@ -1020,6 +1058,7 @@ export default class CleanScene extends ThreeScene {
                 if (CUSTOM.on) {
                     this.setCustom(true);
                     this.hud.setHint('');
+                    if (GARAGE.on) this.go = () => this.raceFromGarage();
                 } else if (test) {
                     // (A test: its tool in hand, no hints.)
                     this.pickTool(test.tool);
@@ -1700,7 +1739,8 @@ export default class CleanScene extends ThreeScene {
 
     /** Cash paid, its coin popping up where `world` is on screen. */
     private payAt(amount: number, world: THREE.Vector3): void {
-        if (amount <= 0) return;
+        // (The race's garage pays nothing: styling the car will cost, later, as part of the race's economy.)
+        if (amount <= 0 || GARAGE.on) return;
         CleanProgress.pay(amount);
         CleanAudio.play('coins');
         if (this.ftue) {
@@ -2012,14 +2052,15 @@ export default class CleanScene extends ThreeScene {
         this.toolbar.visible = (this.working || this.phase === 'entering') && !this.ftue;
         this.checklist.visible = (this.toolbar.visible || this.phase === 'finishing') && !this.ftue && !this.detailPanel.visible;
         // (Styling: the progress done with; the flag and the keep heart there instead.)
-        this.hud.showParts(this.progressShown && this.phase !== 'styling' && !CUSTOM.on, !this.ftue);
+        this.hud.showParts(this.progressShown && this.phase !== 'styling' && !CUSTOM.on, !this.ftue && !GARAGE.on);
         const choosing = this.phase === 'choosing';
         const styling = this.phase === 'styling';
-        this.goButton.visible = styling || choosing;
+        const garage = GARAGE.on && this.phase === 'cleaning' && !!this.go;
+        this.goButton.visible = styling || choosing || garage;
         // (Choosing: brush and flag at the foot, where the dock was. Styling: the flag and the keep heart at the top, where the
         // progress was: the dock and the paint panel at the foot.)
         this.goButton.position.set(choosing ? this.goAt + STYLE_CHOICE.apart : this.goAt + STYLE_CHOICE.apart * 0.55, choosing ? this.choiceY : this.styleTopY);
-        if (this.goButton.visible) this.goButton.scale.set((choosing ? 0.9 : 0.62) * (1 + Math.sin(this.time * 5) * 0.05));
+        if (this.goButton.visible) this.goButton.scale.set((choosing ? 0.9 : garage ? 0.8 : 0.62) * (1 + Math.sin(this.time * 5) * 0.05));
         this.styleButton.visible = choosing;
         if (choosing) this.styleButton.scale.set(0.9 * (1 + Math.sin(this.time * 5 + 1.5) * 0.05));
         if (choosing) this.detailPanel.visible = false;
@@ -2051,7 +2092,7 @@ export default class CleanScene extends ThreeScene {
                 car.gleam();
             }
         }
-        this.garageButton.visible = CarCollection.count > 0 && !this.ftue;
+        this.garageButton.visible = CarCollection.count > 0 && !this.ftue && !GARAGE.on;
         this.garageDot.visible = CarCollection.unseen;
         if (this.car && this.phase === 'cleaning' && !CUSTOM.on) {
             this.snapJobs(this.car);
@@ -2067,7 +2108,7 @@ export default class CleanScene extends ThreeScene {
             }
         }
         this.button.visible = this.working && this.cameraShown;
-        this.hintButton.visible = this.phase === 'cleaning' && this.cameraShown;
+        this.hintButton.visible = this.phase === 'cleaning' && this.cameraShown && !GARAGE.on;
         // (The arrow buttons: hidden. Close to a spot, dragging off the car moves the camera round it instead; ARROWS brings them back.)
         this.upButton.visible = this.downButton.visible = this.leftButton.visible = this.rightButton.visible = ARROWS.shown && this.button.visible && !!this.focused;
         this.zoomIn.visible = this.zoomOut.visible = this.button.visible;
@@ -2102,7 +2143,7 @@ export default class CleanScene extends ThreeScene {
             (arrow.material as THREE.MeshBasicMaterial).opacity = 0.45 + bright + Math.sin(this.time * 3) * 0.15;
         }
         if (this.marks.visible) this.placeSpots();
-        if (this.car && this.phase === 'cleaning') {
+        if (this.car && this.phase === 'cleaning' && !GARAGE.on) {
             const clean = this.car.clean;
             this.hud.setClean(clean);
             this.hint(clean);
@@ -2176,7 +2217,7 @@ export default class CleanScene extends ThreeScene {
             this.showSection(car);
             return;
         }
-        this.tools = [...new Set([...this.tools, ...(['spray', 'detail'] as Tool[])])];
+        this.tools = GARAGE.on ? (['spray', 'detail'] as Tool[]) : [...new Set([...this.tools, ...(['spray', 'detail'] as Tool[])])];
         car.cleanOut(['dirt', 'caked', 'grime']);
         this.coach.hide();
         this.teaching = null;

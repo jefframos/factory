@@ -6,7 +6,6 @@ import HtmlLoader from 'core/loader/HtmlLoader';
 import PlatformHandler from 'core/platforms/PlatformHandler';
 import { SaveStorage } from 'core/platforms/SaveStorage';
 import { getPlatformInstance } from 'core/platforms/PlatformFactory';
-import { SceneManager } from 'core/scene/SceneManager';
 import SetupThree from 'core/scene/SetupThree';
 import { AdaptiveResolution, PHONE_START } from 'core/scene/AdaptiveResolution';
 import { CheapLights } from 'core/scene/CheapLights';
@@ -20,6 +19,8 @@ import { CleanProgress } from './game/data/CleanProgress';
 import { MyCars } from './game/data/MyCars';
 import { CarCollection } from './game/data/CarCollection';
 import RaceScene from './game/scenes/RaceScene';
+import CleanScene, { GARAGE } from './game/scenes/CleanScene';
+import { SceneSwap } from './game/scenes/SceneSwap';
 import { RaceProgress } from './game/data/RaceProgress';
 import { CleanAnalytics } from './game/analytics/CleanAnalytics';
 
@@ -31,7 +32,7 @@ const MAX_SCENE_WAIT_MS = 8000;
 
 export default class CleanGame extends Game {
     private gameContainer = new PIXI.Container();
-    private sceneManager!: SceneManager;
+    private sceneManager!: SceneSwap;
     private loaderScene: HtmlLoader;
 
     public constructor() {
@@ -59,7 +60,7 @@ export default class CleanGame extends Game {
             CleanAudio.initialize(this.folderPath);
             PlatformHandler.instance.platform.startLoad();
             this.stageContainer.addChild(this.gameContainer);
-            this.sceneManager = new SceneManager(this.gameContainer);
+            this.sceneManager = new SceneSwap(this, this.gameContainer);
             await Promise.all([
                 ...FONTS.map(async (family) => {
                     const face = new FontFace(family, `url(./${this.folderPath}/fonts/${family}.woff2) format('woff2')`);
@@ -73,8 +74,27 @@ export default class CleanGame extends Game {
             SetupThree.OPAQUE = true;
             if (phone) CheapLights.install();
             SetupThree.adaptive ??= new AdaptiveResolution(phone ? PHONE_START : 0);
-            const scene = this.sceneManager.register<RaceScene>('race', RaceScene, this);
-            this.sceneManager.changeScene('race');
+            // The race, and its garage (the car wash's scene, no dirt: paint and details on the player's car).
+            const scene = new RaceScene(this);
+            const garage = new CleanScene(this);
+            this.sceneManager.add('race', scene);
+            this.sceneManager.add('garage', garage);
+            GARAGE.on = true;
+            let garageBuilt = false;
+            scene.onGarage = () => {
+                GARAGE.vehicle = RaceProgress.vehicle;
+                GARAGE.style = RaceProgress.style;
+                this.sceneManager.show('garage');
+                // (Built just now, it brought the car in itself; after that, the car's brought in again each visit.)
+                if (garageBuilt) garage.openGarage();
+                garageBuilt = true;
+            };
+            GARAGE.onRace = (vehicle, style) => {
+                RaceProgress.setCar(vehicle, style);
+                this.sceneManager.show('race');
+                scene.fromGarage();
+            };
+            this.sceneManager.show('race');
             this.sceneManager.resize();
             await Promise.race([scene.ready, new Promise((resolve) => window.setTimeout(resolve, MAX_SCENE_WAIT_MS))]);
             PlatformHandler.instance.platform.loadFinished();

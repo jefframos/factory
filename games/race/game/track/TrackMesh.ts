@@ -9,9 +9,9 @@ import type { Sample, TrackGenerator } from './TrackGenerator';
 
 /**
  * Its sizes (units): the road's width, how many lanes, the kerbs' width, the grass's each side and how far down its far
- * edge goes; how many samples a chunk; how long each texture repeat is along it.
+ * edge goes, then a bank beyond it falling to the ground below (how wide, how far down); how much of a bend's radius the inside may reach; how many samples a chunk; how long each texture repeat is along it.
  */
-export const TRACK_MESH = { width: 11, lanes: 3, kerb: 0.9, grass: 36, fall: 2.5, chunk: 40, roadRepeat: 10, kerbRepeat: 3, grassRepeat: 16 };
+export const TRACK_MESH = { width: 11, lanes: 3, kerb: 0.9, grass: 36, fall: 2.5, skirt: 90, skirtDrop: 80, inside: 0.8, chunk: 40, roadRepeat: 10, kerbRepeat: 3, grassRepeat: 16 };
 
 /** The colours. */
 const COLORS = { asphalt: '#4b5059', asphaltDark: '#40454d', line: '#f4f4f4', kerbRed: '#e2322f', kerbWhite: '#f4f4f4', grass: 0x5fbf4a, grassDark: 0x52ad40 };
@@ -70,6 +70,16 @@ function grassTexture(): THREE.CanvasTexture {
     }, 8, 64);
 }
 
+/**
+ * How far out from the middle `at` can go here: on the inside of a bend, no further than most of its radius (past its
+ * centre the strip would fold over itself); the road and kerbs always whole.
+ */
+export function insideLimit(sample: Sample, at: number): number {
+    if (sample.turn === 0 || Math.sign(at) !== Math.sign(sample.turn)) return at;
+    const most = Math.max(TRACK_MESH.width / 2 + TRACK_MESH.kerb + 0.5, TRACK_MESH.inside / Math.abs(sample.turn));
+    return Math.sign(at) * Math.min(Math.abs(at), most);
+}
+
 /** A strip along the samples: across it, these offsets (right of the middle) at these heights (up from the road); u 0..1 across. */
 function strip(samples: Sample[], from: number, across: { at: number; lift: number }[], repeat: number): THREE.BufferGeometry {
     const columns = across.length;
@@ -80,7 +90,7 @@ function strip(samples: Sample[], from: number, across: { at: number; lift: numb
     samples.forEach((sample, row) => {
         for (let c = 0; c < columns; c++) {
             const { at, lift } = across[c];
-            p.copy(sample.pos).addScaledVector(sample.right, at).addScaledVector(sample.up, lift);
+            p.copy(sample.pos).addScaledVector(sample.right, insideLimit(sample, at)).addScaledVector(sample.up, lift);
             positions.push(p.x, p.y, p.z);
             uvs.push(c / (columns - 1), (from + row) / repeat);
         }
@@ -88,7 +98,8 @@ function strip(samples: Sample[], from: number, across: { at: number; lift: numb
         for (let c = 0; c < columns - 1; c++) {
             const a = (row - 1) * columns + c;
             const b = row * columns + c;
-            index.push(a, b, a + 1, a + 1, b, b + 1);
+            // (Wound to face up: right of the middle is +right, ahead is +row.)
+            index.push(a, a + 1, b, a + 1, b + 1, b);
         }
     });
     const geometry = new THREE.BufferGeometry();
@@ -127,9 +138,10 @@ export class TrackMesh {
             this.dispose(chunk);
             this.chunks.delete(index);
         }
-        for (let index = first; index <= last; index++) if (!this.chunks.has(index)) this.chunks.set(index, this.build(index));
-        // (The samples behind the first chunk aren't needed any more.)
-        this.track.dropBefore(first * size - 2);
+        // (Not a chunk whose samples are already dropped: a hit can put the car back a little.)
+        for (let index = first; index <= last; index++) if (!this.chunks.has(index) && index * size >= this.track.base) this.chunks.set(index, this.build(index));
+        // (The samples a chunk behind the first aren't needed any more.)
+        this.track.dropBefore((first - 1) * size - 2);
     }
 
     private build(index: number): Chunk {
@@ -144,8 +156,8 @@ export class TrackMesh {
         const road = new THREE.Mesh(strip(samples, from, [{ at: -half, lift: 0 }, { at: half, lift: 0 }], TRACK_MESH.roadRepeat), this.road);
         const kerbLeft = new THREE.Mesh(strip(samples, from, [{ at: -half - k, lift: 0.06 }, { at: -half, lift: 0.02 }], TRACK_MESH.kerbRepeat), this.kerb);
         const kerbRight = new THREE.Mesh(strip(samples, from, [{ at: half, lift: 0.02 }, { at: half + k, lift: 0.06 }], TRACK_MESH.kerbRepeat), this.kerb);
-        const grassLeft = new THREE.Mesh(strip(samples, from, [{ at: -half - k - g, lift: -TRACK_MESH.fall }, { at: -half - k - g * 0.3, lift: -0.4 }, { at: -half - k, lift: 0.04 }], TRACK_MESH.grassRepeat), this.grass);
-        const grassRight = new THREE.Mesh(strip(samples, from, [{ at: half + k, lift: 0.04 }, { at: half + k + g * 0.3, lift: -0.4 }, { at: half + k + g, lift: -TRACK_MESH.fall }], TRACK_MESH.grassRepeat), this.grass);
+        const grassLeft = new THREE.Mesh(strip(samples, from, [{ at: -half - k - g - TRACK_MESH.skirt, lift: -TRACK_MESH.skirtDrop }, { at: -half - k - g, lift: -TRACK_MESH.fall }, { at: -half - k - g * 0.3, lift: -0.4 }, { at: -half - k, lift: 0.04 }], TRACK_MESH.grassRepeat), this.grass);
+        const grassRight = new THREE.Mesh(strip(samples, from, [{ at: half + k, lift: 0.04 }, { at: half + k + g * 0.3, lift: -0.4 }, { at: half + k + g, lift: -TRACK_MESH.fall }, { at: half + k + g + TRACK_MESH.skirt, lift: -TRACK_MESH.skirtDrop }], TRACK_MESH.grassRepeat), this.grass);
         group.add(road, kerbLeft, kerbRight, grassLeft, grassRight);
         this.group.add(group);
         const chunk = { index, group };
