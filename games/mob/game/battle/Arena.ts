@@ -183,6 +183,45 @@ const PUFF_SIZE = 0.55;
 const BITS = 700;
 const GRAVITY = 18;
 const FONT = 'Baloo2-ExtraBold';
+/**
+ * The enemy's forts (the red barracks and towers): vibrant reds, menacing, their shapes kept. Their palette texture's greys
+ * (the walls, stone, trims) and reds (the tops, roofs) each go through a ramp of reds by the pixel's own brightness: dark
+ * to `dark` (the outlines and trims stay dark), middling to `mid`, light to `light`; the walls' ramp vibrant, the tops'
+ * darker (so the roofs read apart from the walls). Other details as they are. The reds are linear (as the shader works:
+ * nearly no green or blue, or they come out pale). `at`: the brightnesses the ramps' three points sit at (linear);
+ * `grey`: under this much colour, a pixel's a grey.
+ */
+export const FORT_RED = {
+    wall: { dark: [0.03, 0.0, 0.004], mid: [0.6, 0.008, 0.014], light: [0.95, 0.09, 0.08] },
+    top: { dark: [0.02, 0.0, 0.003], mid: [0.16, 0.001, 0.006], light: [0.36, 0.006, 0.014] },
+    at: [0.02, 0.13, 0.55],
+    grey: 0.14,
+};
+
+/** A fort's material, its texture's greys and reds remapped (FORT_RED) in its shader. */
+function redden(material: THREE.MeshStandardMaterial): void {
+    const v = (c: number[]) => `vec3(${c.map((x) => x.toFixed(4)).join(', ')})`;
+    const [a, b, c] = FORT_RED.at.map((x) => x.toFixed(3));
+    const ramp = (r: { dark: number[]; mid: number[]; light: number[] }) =>
+        `mix(mix(${v(r.dark)}, ${v(r.mid)}, smoothstep(${a}, ${b}, hi)), ${v(r.light)}, smoothstep(${b}, ${c}, hi))`;
+    material.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+{
+    vec3 c = diffuseColor.rgb;
+    float hi = max(c.r, max(c.g, c.b));
+    float lo = min(c.r, min(c.g, c.b));
+    float sat = hi - lo;
+    float grey = 1.0 - smoothstep(${(FORT_RED.grey * 0.6).toFixed(3)}, ${FORT_RED.grey.toFixed(3)}, sat);
+    // (True reds only: hardly any green or blue next to their red. Browns, tans, oranges (the wood, the sand stone) keep theirs.)
+    float reddish = (1.0 - grey) * step(c.g, c.r * 0.14) * step(c.b, c.r * 0.25);
+    c = mix(c, ${ramp(FORT_RED.top)}, reddish);
+    c = mix(c, ${ramp(FORT_RED.wall)}, grey);
+    diffuseColor.rgb = c;
+}`);
+    };
+    material.customProgramCacheKey = () => 'mob-fort-red';
+}
+
 /** The castle blowing apart (and the win burst over the field): red tones only — many colours read as noise. */
 const CONFETTI = [0xff3d4f, 0xc42335, 0xff6b6b, 0x8e1525, 0xffa0a0, 0xe0283c];
 
@@ -1516,7 +1555,7 @@ export class Arena {
             });
             view.flashes = flashes;
             this.onLayout?.();
-        }, undefined, own ? 0 : PROPS.turn);
+        }, undefined, own ? 0 : PROPS.turn, !own);
         return view;
     }
 
@@ -1538,7 +1577,7 @@ export class Arena {
      * the model goes in scaled to `width` across (its own materials, so it can flash alone) and turned to face the
      * cannon; `placed(height, model)` then moves the labels to suit.
      */
-    private async dress(group: THREE.Group, name: string, width: number, depth: number, keep: THREE.Object3D[], placed: (height: number, model: THREE.Object3D) => void, tint?: number, turn: number = PROPS.turn): Promise<void> {
+    private async dress(group: THREE.Group, name: string, width: number, depth: number, keep: THREE.Object3D[], placed: (height: number, model: THREE.Object3D) => void, tint?: number, turn: number = PROPS.turn, menace = false): Promise<void> {
         let source: THREE.Object3D;
         try {
             source = await loadKitModel(`${this.modelRoot}props/${name}.glb`);
@@ -1556,6 +1595,7 @@ export class Arena {
                 material.metalness = 0.35;
                 material.roughness = 0.45;
             }
+            if (menace && material instanceof THREE.MeshStandardMaterial) redden(material);
             child.material = material;
         });
         source.updateWorldMatrix(true, true);

@@ -5,6 +5,7 @@
 // (the main screen's arrows go back through those already reached, to replay one; progress never goes back). A loss never takes any of it away (the brief:
 // permanent progression isn't erased).
 
+import { SaveStorage } from 'core/platforms/SaveStorage';
 import { AVATARS, usernameFrom } from './Profile';
 import { ArenaRecord, Ladder, Loadout, afterMatch, freshRecord } from './ArenaLadder';
 import { arenaFor } from './Arenas';
@@ -26,6 +27,8 @@ const rowOf = (kind: CardKind): [number, number] => (isStoryCard(kind) ? [0, STO
 /** The main screen opens once this many story levels are won (versus opens later: arenas/beach.json unlockAt). */
 const HOME_AFTER = 10;
 const KEY = 'mob.save';
+/** The world map's last area shown filled in (WorldMapView's). */
+export const SEEN_KEY = 'mob.mapSeen';
 /**
  * The save's version: a save from before it (a different one, or none) starts the player afresh — once, when the game
  * changed too much for an old save to carry over (the cards, decks, arena and chests). Raised only when that's wanted.
@@ -108,11 +111,11 @@ const freshLevels = (): Record<UpgradeKind, number> => Object.fromEntries(KINDS.
 
 function load(): SaveData {
     try {
-        const raw = window.localStorage.getItem(KEY);
+        const raw = SaveStorage.getItem(KEY);
         const stored = JSON.parse(raw ?? '{}') as Partial<SaveData> & { fireLevel?: number; version?: number };
         // An older version's save: a fresh start (the world map's progress too).
         if (raw && stored.version !== SAVE_VERSION) {
-            window.localStorage.removeItem('mob.mapSeen');
+            SaveStorage.removeItem(SEEN_KEY);
             throw new Error('old save');
         }
         const levels = freshLevels();
@@ -142,19 +145,26 @@ function load(): SaveData {
     }
 }
 
+/** The save as read before the platform's storage is (a fresh one, or the browser's): read again by begin(). */
 const data = load();
-// (Written at once: a fresh start after an old version's save sticks, versioned.)
-save();
 
 function save(): void {
-    try {
-        window.localStorage.setItem(KEY, JSON.stringify({ ...data, version: SAVE_VERSION }));
-    } catch {
-        // Private mode: it lasts this session.
-    }
+    SaveStorage.setItem(KEY, JSON.stringify({ ...data, version: SAVE_VERSION }));
 }
 
 export const MobSave = {
+    /** What it keeps (SaveStorage.load reads them at boot). */
+    saveKeys: [KEY, SEEN_KEY],
+
+    /**
+     * Once the platform's storage is loaded (SaveStorage.load: on YouTube Playables, its cloud save; localStorage there is
+     * thrown away), the save read again from it; written at once (a fresh start after an old version's save sticks).
+     */
+    begin(): void {
+        Object.assign(data, load());
+        save();
+    },
+
     get coins(): number { return data.coins; },
     /** The next battle to beat (0-based, counting up forever: battleConfig() loops the presets): the progress. */
     get battle(): number { return data.battle; },
@@ -548,11 +558,7 @@ export const MobSave = {
         data.cardLevels = {};
         data.best = 0;
         // The world map's tiles shown filled in (WorldMapView): none now.
-        try {
-            window.localStorage.removeItem('mob.mapSeen');
-        } catch {
-            // No storage.
-        }
+        SaveStorage.removeItem(SEEN_KEY);
         data.levels = freshLevels();
         data.retries = 0;
         data.arena = freshRecord();

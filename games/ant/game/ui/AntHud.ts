@@ -68,6 +68,14 @@ export class AntHud extends PIXI.Container {
     private readonly speed = new PIXI.Container();
     private readonly speedOff = new PIXI.Container();
     private readonly speedOn = new PIXI.Container();
+    /**
+     * x2 behind a rewarded video (past the free levels): a video badge on it; turning it on asks `onSpeedVideo` first (true:
+     * watched), after which it's this level's to toggle freely.
+     */
+    private readonly speedBadge = new PIXI.Container();
+    private speedPaid = false;
+    private speedEarned = false;
+    public onSpeedVideo: (() => Promise<boolean>) | null = null;
     /** The item belt; its first power-up is the extra slot (one more slot, once a level). */
     private readonly belt: BoosterBelt;
     private extraUsed = false;
@@ -144,9 +152,26 @@ export class AntHud extends PIXI.Container {
         this.speedOn.addChild(...buttonParts(SPEED.width, SPEED.height, 'x2', 'Button01_l_Yellow'));
         sign(this.speedOff);
         sign(this.speedOn);
-        this.speed.addChild(this.speedOff, this.speedOn);
+        // The video badge (x2 behind a rewarded video): on the button's top right corner.
+        const badge = iconSprite('ItemIcon_Video', 34);
+        this.speedBadge.addChild(badge);
+        this.speedBadge.position.set(SPEED.width / 2 - 6, -SPEED.height / 2 + 4);
+        this.speedBadge.visible = false;
+        this.speed.addChild(this.speedOff, this.speedOn, this.speedBadge);
         this.drawSpeed();
         tappable(this.speed, () => {
+            // Off: always free. On: free on the first levels; after, a rewarded video first (once a level).
+            if (Game.timeScale <= 1 && this.speedPaid && !this.speedEarned) {
+                const ask = this.onSpeedVideo;
+                if (!ask) return;
+                void ask().then((watched) => {
+                    if (!watched) return;
+                    this.speedEarned = true;
+                    Game.timeScale = 2;
+                    this.drawSpeed();
+                });
+                return;
+            }
             Game.timeScale = Game.timeScale > 1 ? 1 : 2;
             this.drawSpeed();
         }, 'toggle');
@@ -162,6 +187,13 @@ export class AntHud extends PIXI.Container {
         }
     }
 
+    /** Whether x2 needs a rewarded video this level (past the free levels): its badge shown, not earned yet. */
+    public setSpeedVideo(paid: boolean): void {
+        this.speedPaid = paid;
+        this.speedEarned = false;
+        this.drawSpeed();
+    }
+
     /** A new level: back to normal speed (x2 off). */
     public resetSpeed(): void {
         if (Game.timeScale > 1) Game.timeScale = 1;
@@ -172,6 +204,7 @@ export class AntHud extends PIXI.Container {
         const on = Game.timeScale > 1;
         this.speedOn.visible = on;
         this.speedOff.visible = !on;
+        this.speedBadge.visible = !on && this.speedPaid && !this.speedEarned;
     }
 
     /** The power-up ready (a new level) or spent. */

@@ -7,6 +7,7 @@
 // screen's, in 2D: `areas` says where each one goes. When the player has moved on to a new area since the main screen
 // was last seen (mob.mapSeen), the area just beaten and the new one pop into colour.
 
+import { SaveStorage } from 'core/platforms/SaveStorage';
 import * as THREE from 'three';
 import gsap from 'gsap';
 import { createGLTFLoader } from 'core/three/GLTFLoaders';
@@ -75,9 +76,9 @@ export class WorldMapView {
         // Moved on to a new area since last seen: the one just beaten and the new one pop into colour.
         let popping = new Set<string>();
         try {
-            const seen = window.localStorage.getItem(SEEN_KEY);
+            const seen = SaveStorage.getItem(SEEN_KEY);
             if (remember && current && seen !== null && seen !== current.zone.id) popping = new Set([seen, current.zone.id]);
-            if (remember && current) window.localStorage.setItem(SEEN_KEY, current.zone.id);
+            if (remember && current) SaveStorage.setItem(SEEN_KEY, current.zone.id);
         } catch {
             // No storage: nothing pops.
         }

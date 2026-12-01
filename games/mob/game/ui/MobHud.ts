@@ -101,7 +101,10 @@ const PANEL = {
     area: 754, buttons: 878, top: -150, bottom: 927, ribbonBottomAt: 0.35, margin: 14,
 };
 /** The buttons under it: HOME (red, a house on it) and CONTINUE, side by side. */
-const BUTTONS = { height: 92, home: 112, next: 300, gap: 18 };
+/** CONTINUE: yellow, bigger than HOME (the way on), breathing. */
+const BUTTONS = { height: 92, home: 112, next: 340, nextHeight: 108, gap: 18 };
+/** The area's progress (AreaBar) on the end card: a little smaller than it's drawn. */
+const AREA_SCALE = 0.82;
 
 /** An upgrade as the end card shows it. */
 export interface UpgradeView { kind: UpgradeKind; level: number; cost: number | null }
@@ -122,7 +125,12 @@ export interface EndCard {
     home?: boolean;
     /** A win's card copies (one card's: MobSave.storyCopies), shown beside the coins. */
     copies?: { kind: CardKind; count: number } | null;
+    /** Bonus coins for a rewarded video (its green button beside the coins: "+N ▶"); none: no button. */
+    bonus?: number | null;
 }
+
+/** The bonus button (a rewarded video): its size, the room between it and the coins (and copies). */
+const BONUS = { width: 200, height: 78, gap: 24, video: 40 };
 
 
 export class MobHud extends PIXI.Container {
@@ -172,6 +180,8 @@ export class MobHud extends PIXI.Container {
     private readonly rewardCard = new PIXI.Container();
     /** A win's card copies, beside the coins (its card, ×N). */
     private readonly copiesCard = new PIXI.Container();
+    /** Beside the coins: "+N ▶" (a rewarded video for bonus coins), once a level. */
+    private readonly bonus: GlossyButton;
     private readonly rewardText = label(30);
     private readonly upgradeInfo = label(24);
     private readonly upgrades = new PIXI.Container();
@@ -216,7 +226,7 @@ export class MobHud extends PIXI.Container {
     private duel = false;
 
     /** `onHome`: the end card's HOME (to the main screen); `onCard`: a charged unit card tapped. */
-    public constructor(onNext: () => void, onUpgrade: (kind: UpgradeKind) => void, onHome: () => void, onCard: (kind: CardKind) => void = () => undefined) {
+    public constructor(onNext: () => void, onUpgrade: (kind: UpgradeKind) => void, onHome: () => void, onCard: (kind: CardKind) => void = () => undefined, onBonus: () => void = () => undefined) {
         super();
         this.cardTray.onTap = onCard;
         // Top: the bar with its skull and badge, the title, the coins.
@@ -296,8 +306,16 @@ export class MobHud extends PIXI.Container {
             this.upgradeCards.set(kind, card);
             this.upgrades.addChild(card);
         });
-        this.next = glossyButton(BUTTONS.next, BUTTONS.height, 'CONTINUE', 'Button01_l_Sky');
+        this.next = glossyButton(BUTTONS.next, BUTTONS.nextHeight, 'CONTINUE', 'Button01_l_Yellow');
         tappable(this.next, onNext, null);
+        // The bonus: green, a video on it, its coins.
+        this.bonus = glossyButton(BONUS.width, BONUS.height, '', 'Button01_l_Green');
+        const video = iconSprite('ItemIcon_Video', BONUS.video);
+        video.position.set(-BONUS.width / 2 + 36, -3);
+        this.bonus.addChild(video);
+        this.bonus.words.x = 18;
+        this.bonus.visible = false;
+        tappable(this.bonus, onBonus);
         // (Blue: going home isn't a bad thing, red would say it is.)
         this.home = iconButton(BUTTONS.home, BUTTONS.height, 'Button01_l_Blue', 'PictoIcon_Home_1', 46);
         tappable(this.home, onHome);
@@ -317,6 +335,7 @@ export class MobHud extends PIXI.Container {
         this.upgradeInfo.y = PANEL.upgradeInfo;
         this.upgrades.y = PANEL.upgrades;
         this.area.y = PANEL.area;
+        this.area.scale.set(AREA_SCALE);
         this.next.y = PANEL.buttons;
         this.home.y = PANEL.buttons;
         // The call-out round HOME: a glow behind it, VERSUS! over it, a hand tapping at it.
@@ -346,7 +365,7 @@ export class MobHud extends PIXI.Container {
         this.callTag.position.set(this.home.x, this.home.y);
         this.callTag.visible = false;
         this.homeCall.addChild(callHand);
-        this.panel.addChild(this.rays, this.emblem, this.ribbon, this.dividerLeft, this.dividerRight, this.rewardsTitle, this.rewardCard, this.copiesCard, this.upgradeInfo, this.upgrades, this.area, this.homeCall, this.home, this.next, this.callTag);
+        this.panel.addChild(this.rays, this.emblem, this.ribbon, this.dividerLeft, this.dividerRight, this.rewardsTitle, this.rewardCard, this.copiesCard, this.bonus, this.upgradeInfo, this.upgrades, this.area, this.homeCall, this.home, this.next, this.callTag);
         // (The hand over HOME, not under it.)
         const hand = this.homeCall.getChildByName('hand');
         if (hand) this.panel.addChild(hand);
@@ -689,9 +708,26 @@ export class MobHud extends PIXI.Container {
         this.rewardCard.alpha = card.won || card.reward > 0 ? 1 : 0.55;
         // Copies won: their card beside the coins (the two side by side).
         this.copiesCard.removeChildren().forEach((child) => child.destroy({ children: true }));
-        this.rewardCard.x = card.copies ? -COPIES_CARD.x : 0;
-        this.copiesCard.x = COPIES_CARD.x;
         this.copiesCard.visible = !!card.copies;
+        // The coins, the copies (if any) and the bonus button (if there's one): a row, centred.
+        const bonus = card.bonus ?? 0;
+        gsap.killTweensOf(this.bonus.scale);
+        this.bonus.visible = bonus > 0;
+        this.bonus.words.text = `+${bonus}`;
+        const rewards: [PIXI.Container, number][] = [[this.rewardCard, 120]];
+        if (card.copies) rewards.push([this.copiesCard, COPIES_CARD.x * 1.4]);
+        if (bonus > 0) rewards.push([this.bonus, BONUS.width]);
+        let at = -(rewards.reduce((sum, [, width]) => sum + width, 0) + BONUS.gap * (rewards.length - 1)) / 2;
+        for (const [item, width] of rewards) {
+            item.x = at + width / 2;
+            at += width + BONUS.gap;
+        }
+        this.bonus.y = PANEL.reward;
+        if (bonus > 0) {
+            gsap.fromTo(this.bonus.scale, { x: 0, y: 0 }, { x: 1, y: 1, duration: 0.4, delay: 0.6, ease: 'back.out(3)' });
+            // (Breathing: it's worth a look.)
+            gsap.to(this.bonus.scale, { x: 1.06, y: 1.06, duration: 0.6, delay: 1.1, yoyo: true, repeat: -1, ease: 'sine.inOut' });
+        }
         if (card.copies) {
             const tile = cardTile(card.copies.kind, COPIES_CARD.scale);
             const count = label(30);
@@ -706,6 +742,10 @@ export class MobHud extends PIXI.Container {
         this.home.visible = home;
         const row = BUTTONS.home + BUTTONS.gap + BUTTONS.next;
         this.next.x = home ? row / 2 - BUTTONS.next / 2 : 0;
+        // CONTINUE breathing (after the card's in): the way on.
+        gsap.killTweensOf(this.next.scale);
+        this.next.scale.set(1);
+        gsap.to(this.next.scale, { x: 1.05, y: 1.05, duration: 0.7, delay: 1, yoyo: true, repeat: -1, ease: 'sine.inOut' });
         this.callHome(home && !!card.homeCall);
         this.refreshUpgrade(card);
         this.area.set(card.area, card.won ? card.finished : null);
@@ -721,6 +761,12 @@ export class MobHud extends PIXI.Container {
         // A card won for the first time: a big deal, revealed over it once it's in.
         this.revealCall?.kill();
         this.revealCall = card.newCards?.length ? gsap.delayedCall(1.1, () => this.reveal.play(card.newCards!)) : null;
+    }
+
+    /** The bonus taken (or gone): its button away. */
+    public hideBonus(): void {
+        gsap.killTweensOf(this.bonus.scale);
+        this.bonus.visible = false;
     }
 
     /** HOME called out (or not): its glow and VERSUS!, a hand tapping at it, the button bouncing. */

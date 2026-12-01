@@ -18,6 +18,7 @@
 // ?arena=<id> plays one (the editor's Arena tab: with ?ai=<skill> to pick the opponent's hands, ?rating=<n> to meet that
 // rating's opponent, ?watch=<skill> to have a robot play the player's side; those test matches aren't counted).
 
+import { MobAds } from '../data/MobAds';
 import * as THREE from 'three';
 import gsap from 'gsap';
 import * as PIXI from 'pixi.js';
@@ -203,7 +204,7 @@ export default class MobScene extends ThreeScene {
         this.threeScene.add(sun);
         this.threeScene.add(this.crowd.group, this.characters.group);
 
-        this.hud = new MobHud(() => this.nextBattle(), (kind) => this.buyUpgrade(kind), () => this.onHome(), (kind) => this.playCard(kind));
+        this.hud = new MobHud(() => this.nextBattle(), (kind) => this.buyUpgrade(kind), () => this.onHome(), (kind) => this.playCard(kind), () => void this.watchBonus());
         this.hud.setGiveUp(false, () => this.surrender());
         this.addChild(this.hud);
         this.duelHud = new DuelHud(() => this.nextBattle(), () => this.onHome());
@@ -641,10 +642,12 @@ export default class MobScene extends ThreeScene {
             this.kick(SHAKE.lost);
             MobAudio.play('lose');
         }
+        // After every level: bonus coins for a rewarded video (a win's reward again; a loss, half a level's).
+        this.bonusCoins = this.pinned.config ? 0 : won ? reward : Math.max(reward, Math.round(config.reward * 0.5));
         const card = () => {
             if (this.torndown) return;
             this.hud.showEnd({
-                won, reward, upgrades: this.upgradeViews(), coins: MobSave.coins, newCards, copies,
+                won, reward, upgrades: this.upgradeViews(), coins: MobSave.coins, newCards, copies, bonus: this.bonusCoins,
                 home: MobSave.homeOpen,
                 area: areaProgress(MobSave.selected),
                 finished: finished ? { zone: finished.zone, number: finished.number, total: finished.total } : null,
@@ -655,12 +658,34 @@ export default class MobScene extends ThreeScene {
         gsap.delayedCall(won ? WON_CARD_DELAY : LOST_CARD_DELAY, card);
     }
 
+    /** The end card's bonus: its rewarded video, then its coins (flying to the pill); once a level. */
+    private async watchBonus(): Promise<void> {
+        if (this.bonusBusy || this.bonusCoins <= 0 || this.travelling) return;
+        this.bonusBusy = true;
+        const watched = await MobAds.rewarded('mob-level-bonus');
+        this.bonusBusy = false;
+        if (!watched || this.torndown || this.bonusCoins <= 0) return;
+        const before = MobSave.coins;
+        MobSave.addCoins(this.bonusCoins);
+        this.bonusCoins = 0;
+        this.hud.hideBonus();
+        this.hud.flyCoins(before, MobSave.coins, () => MobAudio.play('coins', 0.9 + Math.random() * 0.3));
+        this.hud.refreshUpgrade({ upgrades: this.upgradeViews(), coins: MobSave.coins });
+    }
+
+    /** The end card's bonus coins (0: taken, or none), and its video playing. */
+    private bonusCoins = 0;
+    private bonusBusy = false;
+
     private nextBattle(): void {
-        if (this.travelling) return;
+        if (this.travelling || this.bonusBusy) return;
         if (!this.lastWon && !this.pinned.config && !this.duel) MobEvents.levelRetry(MobSave.selected + 1);
         // The wipe (no words: it's the same screen, just not a dry cut), the next battle built under it.
         this.travelling = true;
-        void RadialTransition.go(this.game, '', '', () => {
+        void RadialTransition.go(this.game, '', '', async () => {
+            if (this.torndown) return undefined;
+            // After every level: a commercial break (the platform says whether one plays).
+            await MobAds.between();
             if (this.torndown) return undefined;
             this.startBattle();
             return this.charactersReady;

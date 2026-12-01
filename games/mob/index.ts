@@ -4,6 +4,8 @@
 // the scene afresh. A new player, a level pinned by the URL (?level=, ?play=1) or the editor's preview goes straight
 // to the battle.
 
+import { MobAds } from './game/data/MobAds';
+import { SaveStorage } from 'core/platforms/SaveStorage';
 import SoundManager from 'core/audio/SoundManager';
 import { Game } from 'core/Game';
 import HtmlLoader from 'core/loader/HtmlLoader';
@@ -60,6 +62,9 @@ export default class MobGame extends Game {
             PlatformHandler.GAME_ID = config?.gameId || '';
             PlatformHandler.ENABLE_VIDEO_ADS = config?.enableAds ?? true;
             await PlatformHandler.instance.initialize(await getPlatformInstance(platformName));
+            // The save, from the platform's storage (YouTube Playables keeps only what goes through its SDK).
+            await SaveStorage.load(MobSave.saveKeys);
+            MobSave.begin();
             PlatformHandler.instance.platform.startLoad();
             MobAudio.initialize(this.folderPath);
             this.stageContainer.addChild(this.gameContainer);
@@ -130,7 +135,11 @@ export default class MobGame extends Game {
     private showBattle(arena?: string, match?: MatchStart): MobScene {
         this.atHome = false;
         const key = `mob-${this.scenes++}`;
-        const scene = this.sceneManager.register<MobScene>(key, MobScene, this, () => this.travel('HOME', '', () => this.showHome()), arena, match);
+        // (Back home from a level: a commercial break under the wipe, as after every level.)
+        const scene = this.sceneManager.register<MobScene>(key, MobScene, this, () => this.travel('HOME', '', async () => {
+            await MobAds.between();
+            this.showHome();
+        }), arena, match);
         this.sceneManager.changeScene(key);
         this.sceneManager.resize();
         return scene;

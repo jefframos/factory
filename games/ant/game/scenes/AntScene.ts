@@ -64,6 +64,9 @@ const DEFAULT_COLUMNS = 4;
 const SPLIT = { scale: 0.8, x: 6.6, slots: 3, columns: 2 };
 /** Which levels are split: levels/index.json's `split` (by level number: the pacing stays where it is when pictures move). */
 const isSplit = (number: number): boolean => SPLIT_LEVELS.has(number);
+/** x2 (the speed button) is free on this many first levels; after, a rewarded video turns it on (once a level). */
+const SPEED_FREE_LEVELS = 5;
+
 /** The end, when every tile's taken and every ant sent (just ants walking home): they speed up to this, over this long. */
 const END_RUSH = { speed: 3, seconds: 0.6 };
 /** Obstacles: from which level, and which dealt tiles (k: their place in the deal). Hidden: from the second row on,
@@ -309,9 +312,11 @@ export default class AntScene extends ThreeScene {
 
     /** Sets up a level (also a restart): the picture, its dealt tiles, empty slots, no ants. */
     private loadLevel(index: number): void {
-        // Every level starts at normal speed (x2 is per level).
+        // Every level starts at normal speed (x2 is per level); past the free levels, x2 is a rewarded video's.
         this.hud.resetSpeed();
         this.levelIndex = (index + LEVELS.length) % LEVELS.length;
+        this.hud.setSpeedVideo(this.levelIndex >= SPEED_FREE_LEVELS);
+        this.hud.onSpeedVideo = () => this.watchSpeedVideo();
         AntSave.selected = this.levelIndex;
         this.debug.level = this.levelIndex;
         DebugOverlay.instance.getPanel('ant.debug')?.refresh();
@@ -672,6 +677,19 @@ export default class AntScene extends ThreeScene {
         AntEvents.booster(id, 'video');
         this.hud.refreshBelt();
         AntAudio.play('slot');
+    }
+
+    /** x2 past the free levels: its rewarded video (the game waits while it plays); true: watched, x2 on. */
+    private async watchSpeedVideo(): Promise<boolean> {
+        if (this.ended || this.paused || this.watching) return false;
+        this.watching = true;
+        this.paused = true;
+        Game.timeScale = 0;
+        const rewarded = await AntAds.rewarded('speed-x2');
+        this.paused = false;
+        Game.timeScale = 1;
+        this.watching = false;
+        return rewarded;
     }
 
     /** One of a power-up used. */
