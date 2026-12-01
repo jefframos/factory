@@ -1,0 +1,193 @@
+{
+  "bundles": [
+    {
+      "name": "default",
+      "assets": [
+        {
+          "alias": [
+            "bubble-1.ogg"
+          ],
+          "src": [
+            "bubble-1.mp3"
+          ]
+        },
+        {
+          "alias": [
+            "bubble-2.ogg"
+          ],
+          "src": [
+            "bubble-2.mp3"
+          ]
+        },
+        {
+          "alias": [
+            "bubble-3.ogg"
+          ],
+          "src": [
+            "bubble-3.mp3"
+          ]
+        },
+        {
+          "alias": [
+            "cash.ogg"
+          ],
+          "src": [
+            "cash.mp3"
+          ]
+        },
+        {
+          "alias": [
+            "coins-1.ogg"
+          ],
+          "src": [
+            "coins-1.mp3"
+          ]
+        },
+        {
+          "alias": [
+            "coins-2.ogg"
+          ],
+          "src": [
+            "coins-2.mp3"
+          ]
+        },
+        {
+          "alias": [
+            "complete.ogg"
+          ],
+          "src": [
+            "complete.mp3"
+          ]
+        },
+        {
+          "alias": [
+            "door-roll.ogg"
+          ],
+          "src": [
+            "door-roll.mp3"
+          ]
+        },
+        {
+          "alias": [
+            "door-shut.ogg"
+          ],
+          "src": [
+            "door-shut.mp3"
+          ]
+        },
+        {
+          "alias": [
+            "drops.ogg"
+          ],
+          "src": [
+            "drops.mp3"
+          ]
+        },
+        {
+          "alias": [
+            "engine.ogg"
+          ],
+          "src": [
+            "engine.mp3"
+          ]
+        },
+        {
+          "alias": [
+            "error.ogg"
+          ],
+          "src": [
+            "error.mp3"
+          ]
+        },
+        {
+          "alias": [
+            "glass-1.ogg"
+          ],
+          "src": [
+            "glass-1.mp3"
+          ]
+        },
+        {
+          "alias": [
+            "music.ogg"
+          ],
+          "src": [
+            "music.mp3"
+          ]
+        },
+        {
+          "alias": [
+            "pop-1.ogg"
+          ],
+          "src": [
+            "pop-1.mp3"
+          ]
+        },
+        {
+          "alias": [
+            "pop-2.ogg"
+          ],
+          "src": [
+            "pop-2.mp3"
+          ]
+        },
+        {
+          "alias": [
+            "scrub-loop.ogg"
+          ],
+          "src": [
+            "scrub-loop.mp3"
+          ]
+        },
+        {
+          "alias": [
+            "sparkle-1.ogg"
+          ],
+          "src": [
+            "sparkle-1.mp3"
+          ]
+        },
+        {
+          "alias": [
+            "splat-1.ogg"
+          ],
+          "src": [
+            "splat-1.mp3"
+          ]
+        },
+        {
+          "alias": [
+            "spray-loop.ogg"
+          ],
+          "src": [
+            "spray-loop.mp3"
+          ]
+        },
+        {
+          "alias": [
+            "tap.ogg"
+          ],
+          "src": [
+            "tap.mp3"
+          ]
+        },
+        {
+          "alias": [
+            "whoosh.ogg"
+          ],
+          "src": [
+            "whoosh.mp3"
+          ]
+        },
+        {
+          "alias": [
+            "win.ogg"
+          ],
+          "src": [
+            "win.mp3"
+          ]
+        }
+      ]
+    }
+  ]
+}

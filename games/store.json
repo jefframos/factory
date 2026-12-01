@@ -1,5 +1,5 @@
 {
-    "_doc": "The games on the store page (the published root, cachedBuilds/index.html), in this order. Every cached build is still listed on /all/. A game shows here once it has a cached build; its tile uses games/<id>/icon/icon.png (square) — without one, its first letter. `names` is each game's shown name on both pages (default: the id, capitalised). Regenerate the pages with `npm run pages` (builds do it too).",
+    "_doc": "The games on the store page (the published root, cachedBuilds/index.html), in this order. Every cached build is still listed on /all/. A game shows here once it has a cached build; its tile uses games/<id>/icon/icon.png (square) \u2014 without one, its first letter. `names` is each game's shown name on both pages (default: the id, capitalised). Regenerate the pages with `npm run pages` (builds do it too).",
     "games": [
         "down",
         "dig",
@@ -13,7 +13,8 @@
         "restaurant",
         "wall",
         "ufo",
-        "clean"
+        "clean",
+        "race"
     ],
     "names": {
         "down": "Pop Cat",
@@ -28,6 +29,7 @@
         "tower": "Block Tower",
         "restaurant": "Yucky Restaurant!",
         "wall": "Break a Wall!",
-        "clean": "My Garage ASMR"
+        "clean": "My Garage ASMR",
+        "race": "Race"
     }
 }

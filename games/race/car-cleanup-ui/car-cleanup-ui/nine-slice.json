@@ -1,0 +1,110 @@
+{
+  "panel_navy": {
+    "file": "shapes/panel_navy.png",
+    "width": 128,
+    "height": 128,
+    "leftWidth": 25,
+    "rightWidth": 25,
+    "topHeight": 25,
+    "bottomHeight": 25
+  },
+  "panel_accent": {
+    "file": "shapes/panel_accent.png",
+    "width": 128,
+    "height": 128,
+    "leftWidth": 25,
+    "rightWidth": 25,
+    "topHeight": 25,
+    "bottomHeight": 25
+  },
+  "button_blue": {
+    "file": "shapes/button_blue.png",
+    "width": 128,
+    "height": 96,
+    "leftWidth": 21,
+    "rightWidth": 21,
+    "topHeight": 21,
+    "bottomHeight": 21
+  },
+  "button_yellow": {
+    "file": "shapes/button_yellow.png",
+    "width": 128,
+    "height": 96,
+    "leftWidth": 21,
+    "rightWidth": 21,
+    "topHeight": 21,
+    "bottomHeight": 21
+  },
+  "button_green": {
+    "file": "shapes/button_green.png",
+    "width": 128,
+    "height": 96,
+    "leftWidth": 21,
+    "rightWidth": 21,
+    "topHeight": 21,
+    "bottomHeight": 21
+  },
+  "button_idle": {
+    "file": "shapes/button_idle.png",
+    "width": 128,
+    "height": 96,
+    "leftWidth": 21,
+    "rightWidth": 21,
+    "topHeight": 21,
+    "bottomHeight": 21
+  },
+  "button_locked": {
+    "file": "shapes/button_locked.png",
+    "width": 128,
+    "height": 96,
+    "leftWidth": 21,
+    "rightWidth": 21,
+    "topHeight": 21,
+    "bottomHeight": 21
+  },
+  "button_selected": {
+    "file": "shapes/button_selected.png",
+    "width": 128,
+    "height": 96,
+    "leftWidth": 21,
+    "rightWidth": 21,
+    "topHeight": 21,
+    "bottomHeight": 21
+  },
+  "hint": {
+    "file": "shapes/hint.png",
+    "width": 128,
+    "height": 72,
+    "leftWidth": 21,
+    "rightWidth": 21,
+    "topHeight": 21,
+    "bottomHeight": 21
+  },
+  "progress_track": {
+    "file": "shapes/progress_track.png",
+    "width": 128,
+    "height": 40,
+    "leftWidth": 13,
+    "rightWidth": 13,
+    "topHeight": 13,
+    "bottomHeight": 13
+  },
+  "progress_fill_blue": {
+    "file": "shapes/progress_fill_blue.png",
+    "width": 128,
+    "height": 32,
+    "leftWidth": 11,
+    "rightWidth": 11,
+    "topHeight": 11,
+    "bottomHeight": 11
+  },
+  "progress_fill_yellow": {
+    "file": "shapes/progress_fill_yellow.png",
+    "width": 128,
+    "height": 32,
+    "leftWidth": 11,
+    "rightWidth": 11,
+    "topHeight": 11,
+    "bottomHeight": 11
+  }
+}
