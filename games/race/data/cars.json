@@ -1,0 +1,703 @@
+{
+  "cars": [
+    "car-03",
+    "car-05",
+    "car-06",
+    "car-07",
+    "car-08",
+    "car-09",
+    "car-10",
+    "car-11",
+    "car-12",
+    "car-16",
+    "car-17",
+    "car-18",
+    "car-19",
+    "car-20",
+    "car-21",
+    "car-22",
+    "car-23",
+    "car-24",
+    "car-25",
+    "car-26",
+    "car-27",
+    "car-28",
+    "car-29",
+    "car-30",
+    "car-31",
+    "car-32",
+    "car-33",
+    "car-35",
+    "car-36",
+    "car-37",
+    "car-38",
+    "car-39",
+    "car-40",
+    "car-43",
+    "car-45"
+  ],
+  "variations": {
+    "car-01": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-03": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-05": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-06": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-07": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-08": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-09": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-10": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-11": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-12": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-15": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-16": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-17": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-18": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-19": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-20": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-21": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-22": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-23": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-24": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-25": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-26": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-27": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-28": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-29": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-30": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-31": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-32": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-33": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-35": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-36": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-37": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-38": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-39": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-40": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-43": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "car-45": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "truck-01": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "truck-02": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "truck-03": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "truck-04": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "truck-05": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "truck-06": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ],
+    "truck-07": [
+      {
+        "id": "magenta-test",
+        "name": "MAGENTA TEST",
+        "test": true,
+        "style": {
+          "paint": "",
+          "decals": [],
+          "racing": null,
+          "side": null,
+          "body": 16711935
+        }
+      }
+    ]
+  },
+  "noOwn": [
+    "car-02",
+    "car-04",
+    "car-13",
+    "car-14",
+    "car-41",
+    "car-42",
+    "car-44"
+  ],
+  "starter": "car-37",
+  "grades": {
+    "car-05": 1,
+    "car-06": 1,
+    "car-03": 1,
+    "car-07": 1,
+    "car-08": 1,
+    "car-12": 1,
+    "car-11": 1,
+    "car-10": 1,
+    "car-09": 1,
+    "car-17": 5,
+    "car-18": 3,
+    "car-19": 3,
+    "car-20": 2,
+    "car-23": 3,
+    "car-22": 2,
+    "car-21": 4,
+    "car-24": 4,
+    "car-28": 3,
+    "car-27": 4,
+    "car-26": 3,
+    "car-25": 4,
+    "car-29": 4,
+    "car-30": 5,
+    "car-31": 4,
+    "car-32": 5,
+    "car-36": 5,
+    "car-40": 5,
+    "car-35": 5,
+    "car-33": 4,
+    "car-37": 3,
+    "car-38": 3,
+    "car-39": 3,
+    "car-43": 5,
+    "car-45": 3
+  }
+}

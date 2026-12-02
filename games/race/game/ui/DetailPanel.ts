@@ -260,6 +260,11 @@ export class DetailPanel extends PIXI.Container {
         return this.shape;
     }
 
+    /** The shape in hand, chosen elsewhere (the garage's own panel). */
+    public chooseShape(kind: number): void {
+        this.pickShape(kind);
+    }
+
     private pickShape(kind: number): void {
         this.shape = kind;
         this.shapes.forEach((shape, k) => (shape.lit.visible = k === kind));
@@ -323,7 +328,7 @@ export function drawShape(g: PIXI.Graphics, kind: number): void {
 }
 
 /** A stripe's picture: a little car from above with two stripes down it, or from the side with one along it. */
-function drawStripe(g: PIXI.Graphics, kind: Stripe): void {
+export function drawStripe(g: PIXI.Graphics, kind: Stripe): void {
     if (kind === 'racing') {
         g.lineStyle(3, 0xffffff).drawRoundedRect(-11, -19, 22, 38, 8).lineStyle(0);
         g.beginFill(0xffd23c).drawRect(-6, -18, 4, 36).drawRect(2, -18, 4, 36).endFill();
@@ -335,25 +340,25 @@ function drawStripe(g: PIXI.Graphics, kind: Stripe): void {
 }
 
 /** Smaller or bigger: a square inside a frame, small or filling it. */
-function drawSize(g: PIXI.Graphics, dir: -1 | 1): void {
+export function drawSize(g: PIXI.Graphics, dir: -1 | 1): void {
     g.lineStyle(3, 0xffffff, 0.6).drawRect(-17, -17, 34, 34).lineStyle(0).beginFill(0xffffff);
     const half = dir < 0 ? 6 : 13;
     g.drawRect(-half, -half, half * 2, half * 2).endFill();
 }
 
 /** Take it off: a bin. */
-function drawBin(g: PIXI.Graphics): void {
+export function drawBin(g: PIXI.Graphics): void {
     g.beginFill(0xffffff).drawRoundedRect(-11, -8, 22, 24, 3).drawRect(-15, -14, 30, 4).drawRect(-5, -18, 10, 4).endFill();
     g.beginFill(0x8a1f1f).drawRect(-6, -3, 3, 15).drawRect(3, -3, 3, 15).endFill();
 }
 
 /** Done: a tick. */
-function drawTick(g: PIXI.Graphics): void {
+export function drawTick(g: PIXI.Graphics): void {
     g.lineStyle(7, 0xffffff).moveTo(-13, 1).lineTo(-4, 10).lineTo(14, -10);
 }
 
 /** Undo: an arrow curling back. */
-function drawUndo(g: PIXI.Graphics): void {
+export function drawUndo(g: PIXI.Graphics): void {
     g.lineStyle(5, 0xffffff).arc(2, 2, 12, Math.PI * 1.1, Math.PI * 2.4).lineStyle(0);
     g.beginFill(0xffffff).drawPolygon([-16, -6, -4, -2, -14, 6]).endFill();
 }

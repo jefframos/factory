@@ -1,11 +1,11 @@
 // A 2D icon (a PNG with a transparent background) made a thick 3D piece, as a GLB any game can load: the picture on its
-// front and (mirrored, so it reads right) its back, cut out along its outline, and a side wall all round it, coloured by
+// front and back (the back the front seen through, as a solid's is), cut out along its outline, and a side wall all round it, coloured by
 // the picture just inside its outline (past the black line: the body's colour), a little darker. One mesh, one material
-// (the picture, alpha-masked), unlit by default so it looks just as the icon does. The 3D take on the wall game's thick
+// (the picture, its faces cut to the outline as geometry), unlit by default so it looks just as the icon does. The 3D take on the wall game's thick
 // pictures (layers of a cut-out), but a real solid with its sides closed.
 //
 //   node tools/models/icon-to-mesh.mjs <icon.png> <out.glb> [--size 1] [--thick 0.18] [--res 96] [--inset 0.05]
-//                                      [--shade 0.75] [--texture 256] [--lit]
+//                                      [--shade 0.75] [--texture 256] [--lit] [--single]
 //
 //   size     how wide (or tall, the longer) it is, in metres
 //   thick    how thick, in metres
@@ -14,6 +14,7 @@
 //   shade    how much darker the sides are than that colour (1: not at all)
 //   texture  the picture's size in the GLB (the longer side, pixels)
 //   lit      lit by the scene (a standard material) instead of unlit
+//   single   faces drawn from their front only (cheaper; the default draws both sides, so no angle shows a hole)
 //
 // Or from another script: import { iconToGlb } from 'tools/models/icon-to-mesh.mjs' and await iconToGlb(png, glb, options).
 // The piece faces +z (its front), y up, its middle at the origin.
@@ -23,8 +24,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
+import { ShapeUtils, Vector2 } from 'three';
 
-export const ICON_MESH = { size: 1, thick: 0.18, res: 96, inset: 0.05, shade: 0.75, texture: 256, lit: false, cut: 0.5 };
+export const ICON_MESH = { size: 1, thick: 0.18, res: 96, inset: 0.05, shade: 0.75, texture: 256, lit: false, cut: 0.5, single: false };
 
 /** The icon at `png` written to `glb` as a thick piece (see the top of this file for the options). */
 export async function iconToGlb(png, glb, options = {}) {
@@ -132,13 +134,61 @@ export async function iconToGlb(png, glb, options = {}) {
         colors.push(shade, shade, shade);
         return positions.length / 3 - 1;
     };
-    // The front, and the back (mirrored across, to read right from behind).
-    const corners = [[0, 0], [1, 0], [1, 1], [0, 1]];
-    const front = corners.map((c) => vertex(place(c, half), [0, 0, 1], c, 1));
-    index.push(front[0], front[3], front[1], front[1], front[3], front[2]);
-    const back = corners.map((c) => vertex(place(c, -half), [0, 0, -1], [1 - c[0], c[1]], 1));
-    index.push(back[0], back[1], back[3], back[1], back[2], back[3]);
-    // The sides: each piece of the outline a strip front to back, coloured from just inside it.
+    // The front and the back: the outline itself, filled (the pieces chained into loops, the loops triangulated; one
+    // inside another is a hole), so the picture's edge is the sides' edge from any angle, no alpha cut to wear away. The
+    // back is the front seen through (mirrored, as a solid's back is).
+    const chain = new Map();
+    segments.forEach(([p, q], s) => {
+        for (const end of [p, q]) chain.set(key(end), [...(chain.get(key(end)) ?? []), s]);
+    });
+    const used = new Set();
+    const loops = [];
+    segments.forEach((_, first) => {
+        if (used.has(first)) return;
+        const loop = [];
+        let s = first;
+        let end = segments[first][0];
+        while (s !== undefined && !used.has(s)) {
+            used.add(s);
+            const [p, q] = segments[s];
+            const next = key(p) === key(end) ? q : p;
+            loop.push(end);
+            end = next;
+            s = (chain.get(key(end)) ?? []).find((t) => !used.has(t));
+        }
+        if (loop.length >= 3) loops.push(loop);
+    });
+    const area = (loop) => loop.reduce((sum, [u, v], k) => {
+        const [u2, v2] = loop[(k + 1) % loop.length];
+        return sum + (u * v2 - u2 * v);
+    }, 0) / 2;
+    const contains = (loop, [u, v]) => {
+        let inside = false;
+        for (let k = 0, m = loop.length - 1; k < loop.length; m = k++) {
+            const [ui, vi] = loop[k];
+            const [um, vm] = loop[m];
+            if (vi > v !== vm > v && u < ((um - ui) * (v - vi)) / (vm - vi) + ui) inside = !inside;
+        }
+        return inside;
+    };
+    // (A loop inside an odd number of others is a hole, in the smallest of them.)
+    const depth = loops.map((loop) => loops.filter((other) => other !== loop && contains(other, loop[0])).length);
+    const outers = loops.filter((_, k) => depth[k] % 2 === 0);
+    for (const outer of outers) {
+        const holes = loops.filter((loop, k) => depth[k] % 2 === 1 && contains(outer, loop[0]) && !outers.some((other) => other !== outer && Math.abs(area(other)) < Math.abs(area(outer)) && contains(other, loop[0])));
+        const points = [outer, ...holes].flat();
+        const triangles = ShapeUtils.triangulateShape(outer.map(([u, v]) => new Vector2(u, v)), holes.map((hole) => hole.map(([u, v]) => new Vector2(u, v))));
+        for (const [z, n] of [[half, 1], [-half, -1]]) {
+            const first = positions.length / 3;
+            for (const point of points) vertex(place(point, z), [0, 0, n], point, 1);
+            for (const [a, b, c] of triangles) {
+                const [A, B, C] = [a, b, c].map((k) => place(points[k], z));
+                const facing = (B[0] - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (B[1] - A[1]);
+                if (facing * n >= 0) index.push(first + a, first + b, first + c);
+                else index.push(first + a, first + c, first + b);
+            }
+        }
+    }
     const deep = o.inset / o.size;
     const inward = (end) => {
         const [nx, ny] = normalAt(end);
@@ -184,10 +234,10 @@ export async function iconToGlb(png, glb, options = {}) {
     const texture = doc.createTexture('icon').setImage(new Uint8Array(picture)).setMimeType('image/png');
     const material = doc.createMaterial(path.basename(glb, '.glb'))
         .setBaseColorTexture(texture)
-        .setAlphaMode('MASK')
-        .setAlphaCutoff(o.cut)
         .setMetallicFactor(0)
-        .setRoughnessFactor(0.7);
+        .setRoughnessFactor(0.7)
+        // (Both sides of every face drawn: a thin or sharp part of the outline never shows a hole, from any angle.)
+        .setDoubleSided(!o.single);
     if (!o.lit) material.setExtension('KHR_materials_unlit', doc.createExtension(KHRMaterialsUnlit).createUnlit());
     const primitive = doc.createPrimitive()
         .setAttribute('POSITION', attribute(new Float32Array(positions), 'VEC3'))
@@ -213,11 +263,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     for (let i = 0; i < args.length; i++) {
         const arg = args[i];
         if (arg === '--lit') options.lit = true;
+        else if (arg === '--single') options.single = true;
         else if (arg.startsWith('--')) options[arg.slice(2)] = Number(args[++i]);
         else files.push(arg);
     }
     if (files.length !== 2) {
-        console.log('node tools/models/icon-to-mesh.mjs <icon.png> <out.glb> [--size 1] [--thick 0.18] [--res 96] [--inset 0.05] [--shade 0.75] [--texture 256] [--lit]');
+        console.log('node tools/models/icon-to-mesh.mjs <icon.png> <out.glb> [--size 1] [--thick 0.18] [--res 96] [--inset 0.05] [--shade 0.75] [--texture 256] [--lit] [--single]');
         process.exit(1);
     }
     const made = await iconToGlb(files[0], files[1], options);

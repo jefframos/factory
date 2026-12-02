@@ -1,14 +1,17 @@
 // Settings.ts (from Wall's)
 //
 // The settings popup (the gear, top left, opens it): the music and the sound effects, each an ON / OFF switch (its icon
-// crossed out when off), kept. A red corner closes it, as does a tap on the dimmed garage round it. In the garage's navy.
+// crossed out when off), kept. A round glass button closes it, as does a tap on the dimmed garage round it. The synthwave
+// HUD's look (synthKit: the glass panel, its switches a glass pill and a lit knob).
 
 import * as PIXI from 'pixi.js';
 import gsap from 'gsap';
 import { Game } from 'core/Game';
 import { CleanAudio } from '../audio/CleanAudio';
-import { CleanAnalytics } from '../analytics/CleanAnalytics';
-import { frame, sprite, text, write } from './parts';
+import { RaceAnalytics } from '../analytics/RaceAnalytics';
+import { sprite, text, write } from './parts';
+import { glass, tabBack, wideButton } from './synthKit';
+import { baked, glyph } from './hudArt';
 
 /** `foot`: room between the inside and the frame's bottom edge. */
 const PANEL = { width: 600, header: 96, foot: 16 };
@@ -18,8 +21,8 @@ const PANEL = { width: 600, header: 96, foot: 16 };
  */
 const CORNER = { width: 96, height: 88, outline: 4, radius: 29, inner: 30, shade: 7, red: 0xe8343c, dark: 0xa8182a };
 const ROW = { height: 92, side: 50 };
-const SWITCH = { width: 160, height: 66, handle: 92 };
-const COLORS = { panel: 0x2f5486, inside: 0x12263e, track: 0x2b2d4d, on: 0xf5d84a };
+const SWITCH = { width: 170, height: 62 };
+const COLORS = { inside: 0x0b0420 };
 
 /**
  * The close button: a red corner filling the panel's top right (its outline over the frame's, its top and right on the frame's
@@ -55,19 +58,27 @@ export function closeCorner(right: number, top: number): PIXI.Container {
 // ---------------------------------------------------------------- an ON / OFF switch
 
 class Switch extends PIXI.Container {
-    private readonly fill = frame('Switch_Single_Fill', [16, 16, 16, 16], SWITCH.width / 2 + 10, SWITCH.height - 16);
-    private readonly handle = new PIXI.Container();
-    private readonly words = text('', 26, 0x1b2456, 0xffffff, 3);
+    /** Its track (a glass pill), its knob (a glass disc: lit on), ON / OFF. */
+    private readonly track = new PIXI.NineSlicePlane(PIXI.Texture.from('rhud_money'), 44, 0, 44, 0);
+    private readonly knob = PIXI.Sprite.from('rhud_nitro');
+    private readonly glow = PIXI.Sprite.from('rhud_nitro');
+    private readonly words = text('', 24, 0xffffff, 0x0b0420, 5);
 
     public constructor(private isOn: boolean, private readonly flip: (on: boolean) => void) {
         super();
-        const track = frame('Switch_Single_Bg', [24, 24, 24, 24], SWITCH.width, SWITCH.height);
-        track.tint = COLORS.track;
-        this.fill.tint = COLORS.on;
-        this.fill.x = -SWITCH.width / 2 + 8;
-        const knob = frame('Switch_Single_Handle', [24, 23, 24, 26], SWITCH.handle, SWITCH.height - 6);
-        this.handle.addChild(knob, this.words);
-        this.addChild(track, this.fill, this.handle);
+        this.track.height = SWITCH.height * 2;
+        this.track.width = SWITCH.width * 2;
+        this.track.scale.set(0.5);
+        this.track.position.set(-SWITCH.width / 2, -SWITCH.height / 2);
+        for (const disc of [this.knob, this.glow]) {
+            disc.anchor.set(0.5);
+            disc.scale.set((SWITCH.height * 1.05) / Math.max(1, disc.texture.width));
+        }
+        this.glow.tint = 0x00e5ff;
+        this.glow.alpha = 0.55;
+        this.glow.blendMode = PIXI.BLEND_MODES.ADD;
+        this.words.skew.x = -0.2;
+        this.addChild(this.track, this.words, this.glow, this.knob);
         this.eventMode = 'static';
         this.cursor = 'pointer';
         this.on('pointerdown', (event: PIXI.FederatedPointerEvent) => event.stopPropagation());
@@ -79,21 +90,48 @@ class Switch extends PIXI.Container {
         this.show(false);
     }
 
-    /** ON: the yellow fill, the handle right; OFF: the handle left. */
+    /** ON: the knob right, lit, ON (cyan) on the left; OFF: the knob left, OFF (grey) on the right. */
     private show(moving: boolean): void {
-        this.fill.visible = this.isOn;
         write(this.words, this.isOn ? 'ON' : 'OFF');
-        const x = (this.isOn ? 1 : -1) * (SWITCH.width / 2 - SWITCH.handle / 2 - 3);
-        gsap.killTweensOf(this.handle);
-        if (moving) gsap.to(this.handle, { x, duration: 0.18, ease: 'power2.out' });
-        else this.handle.x = x;
+        this.words.tint = this.isOn ? 0x8df3ff : 0x8a86b0;
+        const x = (this.isOn ? 1 : -1) * (SWITCH.width / 2 - SWITCH.height / 2 - 2);
+        this.words.x = -x * 0.62;
+        this.glow.visible = this.isOn;
+        this.knob.tint = this.isOn ? 0xffffff : 0x9a96c0;
+        gsap.killTweensOf([this.knob, this.glow]);
+        if (moving) gsap.to([this.knob, this.glow], { x, duration: 0.18, ease: 'power2.out' });
+        else this.knob.x = this.glow.x = x;
     }
 }
 
 // ---------------------------------------------------------------- the popup
 
+/** The race paused (the settings opened as its pause menu): what its buttons do. */
+export interface PauseActions {
+    resume: () => void;
+    garage: () => void;
+}
+
+/** The pause menu's buttons (side by side under the switches): their size. */
+const PAUSE = { width: 240, height: 76, gap: 20, room: 110 };
+
+/** A pause sign (two bars, white), `size` tall. */
+export function pauseSign(size: number): PIXI.Sprite {
+    const g = new PIXI.Graphics().beginFill(0xffffff);
+    g.drawRoundedRect(-size * 0.32, -size / 2, size * 0.24, size, size * 0.07);
+    g.drawRoundedRect(size * 0.08, -size / 2, size * 0.24, size, size * 0.07);
+    return baked(g.endFill());
+}
+
+/** A play sign (a triangle, white), `size` tall. */
+function playSign(size: number): PIXI.Sprite {
+    return baked(new PIXI.Graphics().beginFill(0xffffff).drawPolygon([-size * 0.36, -size / 2, size * 0.5, 0, -size * 0.36, size / 2]).endFill());
+}
+
 export class SettingsPanel extends PIXI.Container {
     public isOpen = false;
+    /** Opened as the race's pause menu (its buttons; closing it resumes): or null, the settings alone. */
+    private pause: PauseActions | null = null;
     private readonly dim = new PIXI.Graphics();
     private readonly panel = new PIXI.Container();
     private body = new PIXI.Container();
@@ -104,13 +142,23 @@ export class SettingsPanel extends PIXI.Container {
         this.visible = false;
         this.dim.eventMode = 'static';
         this.dim.on('pointerdown', (event: PIXI.FederatedPointerEvent) => event.stopPropagation());
-        this.dim.on('pointertap', () => this.setOpen(false));
+        this.dim.on('pointertap', () => this.close());
         this.addChild(this.dim, this.panel);
     }
 
-    public setOpen(open: boolean): void {
+    /** Closed (the dim, the close button): as the pause menu, the race resumes. */
+    public close(): void {
+        if (!this.isOpen) return;
+        const pause = this.pause;
+        this.setOpen(false);
+        pause?.resume();
+    }
+
+    /** Open or shut; `pause`: opened as the race's pause menu (PAUSED, resume and garage under the switches). */
+    public setOpen(open: boolean, pause: PauseActions | null = null): void {
         if (open === this.isOpen) return;
         this.isOpen = open;
+        this.pause = open ? pause : null;
         this.visible = open;
         CleanAudio.play('tap', 1, open ? 0.9 : 1);
         if (!open) return;
@@ -124,49 +172,85 @@ export class SettingsPanel extends PIXI.Container {
     private build(): void {
         this.panel.removeChildren().forEach((child) => child.destroy({ children: true }));
         const rows = 2;
-        this.height_ = PANEL.header + 30 + rows * ROW.height + 30 + PANEL.foot;
+        this.height_ = PANEL.header + 30 + rows * ROW.height + 30 + PANEL.foot + (this.pause ? PAUSE.room : 0);
         const top = -this.height_ / 2;
-        const back = frame('CardFrame03_n_Bg', [30, 29, 30, 33], PANEL.width, this.height_);
-        back.tint = COLORS.panel;
+        const back = glass(PANEL.width, this.height_);
         back.eventMode = 'static';
         back.on('pointerdown', (event: PIXI.FederatedPointerEvent) => event.stopPropagation());
-        const inside = frame('CardFrame03_n_InnerBg', [18, 18, 18, 18], PANEL.width - 26, this.height_ - PANEL.header - 14 - PANEL.foot);
+        // (Under the title, a darker well for the rows.)
+        const inside = new PIXI.Sprite(PIXI.Texture.WHITE);
         inside.tint = COLORS.inside;
-        inside.y += PANEL.header / 2 - 2 - PANEL.foot / 2;
+        inside.alpha = 0.55;
+        inside.width = PANEL.width - 44;
+        inside.height = this.height_ - PANEL.header - PANEL.foot - 22;
+        inside.position.set(-inside.width / 2, top + PANEL.header);
         // The header: the gear and SETTINGS.
-        const gear = sprite('Icon_Setting', 58);
-        const title = text('SETTINGS', 44, 0xffffff, 0x0a2a6a, 8);
+        const gear = this.pause ? pauseSign(46) : sprite('Icon_Setting', 58);
+        const title = text(this.pause ? 'PAUSED' : 'SETTINGS', 44, 0xffffff, 0x6a0a5c, 8);
+        title.skew.x = -0.2;
         title.anchor.set(0, 0.5);
         const head = new PIXI.Container();
         head.addChild(gear, title);
         title.x = 40;
         head.position.set(-(title.width + 40) / 2 + 10, top + PANEL.header / 2 + 4);
-        const close = closeCorner(PANEL.width / 2, top);
+        // (Closed by a round glass button at its top right.)
+        const close = new PIXI.Container();
+        close.addChild(tabBack(false, 62), sprite('Icon_Close02', 34));
+        close.position.set(PANEL.width / 2 - 52, top + PANEL.header / 2);
+        close.eventMode = 'static';
+        close.cursor = 'pointer';
         close.on('pointerdown', (event: PIXI.FederatedPointerEvent) => event.stopPropagation());
-        close.on('pointertap', () => this.setOpen(false));
+        close.on('pointertap', () => this.close());
         this.body = new PIXI.Container();
         this.panel.addChild(back, inside, head, this.body, close);
         let y = top + PANEL.header + 30 + ROW.height / 2;
         // The music and the sound effects, each its own switch (its icon crossed out when off).
         const music = this.row(y, CleanAudio.musicOn ? 'PictoIcon_Music_1' : 'PictoIcon_Music_1_Off', 'MUSIC', new Switch(CleanAudio.musicOn, (on) => {
             CleanAudio.setMusic(on);
-            CleanAnalytics.setting('music', on);
+            RaceAnalytics.setting('music', on);
             music.texture = PIXI.Texture.from(on ? 'PictoIcon_Music_1' : 'PictoIcon_Music_1_Off');
         }));
         y += ROW.height;
         const sounds = this.row(y, CleanAudio.sfxOn ? 'PictoIcon_Sound' : 'PictoIcon_Sound_Off', 'SOUNDS', new Switch(CleanAudio.sfxOn, (on) => {
             CleanAudio.setSfx(on);
-            CleanAnalytics.setting('sfx', on);
+            RaceAnalytics.setting('sfx', on);
             sounds.texture = PIXI.Texture.from(on ? 'PictoIcon_Sound' : 'PictoIcon_Sound_Off');
             if (on) CleanAudio.play('pop');
         }));
+        // The pause menu's buttons: resume (green, play), the garage.
+        const pause = this.pause;
+        if (pause) {
+            const y = this.height_ / 2 - PANEL.foot - 30 - PAUSE.height / 2;
+            const button = (go: boolean, picture: PIXI.Container, words: string, x: number, act: () => void) => {
+                const root = new PIXI.Container();
+                picture.x = -PAUSE.width * 0.27;
+                const label = text(words, 30, 0xffffff, go ? 0x065a40 : 0x0b0420, 7);
+                label.skew.x = -0.2;
+                label.anchor.set(0, 0.5);
+                label.x = -PAUSE.width * 0.27 + 34;
+                root.addChild(wideButton(go ? 'go' : 'off', PAUSE.width, PAUSE.height), picture, label);
+                root.position.set(x, y);
+                root.eventMode = 'static';
+                root.cursor = 'pointer';
+                root.on('pointerdown', (event: PIXI.FederatedPointerEvent) => event.stopPropagation());
+                root.on('pointertap', act);
+                this.body.addChild(root);
+            };
+            const apart = PAUSE.width / 2 + PAUSE.gap / 2;
+            button(false, glyph('PictoIcon_Home', 46), 'GARAGE', -apart, () => {
+                this.setOpen(false);
+                pause.garage();
+            });
+            button(true, playSign(34), 'RESUME', apart, () => this.close());
+        }
     }
 
     /** A row: its icon and words on the left, its control on the right. Its icon, to change. */
     private row(y: number, icon: string, words: string, control: PIXI.Container): PIXI.Sprite {
         const picture = sprite(icon, 46);
         picture.position.set(-PANEL.width / 2 + ROW.side + 10, y);
-        const label = text(words, 32, 0xffffff, 0x0a2a6a, 7);
+        const label = text(words, 32, 0xffffff, 0x0b0420, 7);
+        label.skew.x = -0.2;
         label.anchor.set(0, 0.5);
         label.position.set(-PANEL.width / 2 + ROW.side + 48, y);
         control.position.set(PANEL.width / 2 - ROW.side - 80, y);
@@ -179,7 +263,7 @@ export class SettingsPanel extends PIXI.Container {
         const screen = Game.safeScreenData ?? full;
         if (!screen || !full || !this.isOpen) return;
         const { width, height, center } = screen;
-        this.dim.clear().beginFill(0x070b1c, 0.78).drawRect(full.topLeft.x - 400, full.topLeft.y - 400, full.width + 800, full.height + 800).endFill();
+        this.dim.clear().beginFill(0x0b0420, 0.78).drawRect(full.topLeft.x - 400, full.topLeft.y - 400, full.width + 800, full.height + 800).endFill();
         this.panel.position.set(center.x, center.y);
         this.panel.scale.set(Math.min(1, (height - 60) / (this.height_ + 30), (width - 30) / PANEL.width));
     }

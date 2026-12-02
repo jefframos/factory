@@ -6,7 +6,7 @@
 // wax; after that, each car's a mix (the same car number always the same mix).
 
 /** The tools, in the toolbar's order. */
-export const TOOLS = ['sponge', 'washer', 'cloth', 'wax', 'spray', 'detail'] as const;
+export const TOOLS = ['sponge', 'washer', 'cloth', 'wax', 'spray', 'detail', 'bucket'] as const;
 export type Tool = (typeof TOOLS)[number];
 
 /**
@@ -29,7 +29,7 @@ export const STYLE_FROM = { spray: 5, detail: 7 };
 export const SECTIONS: { id: 'wash' | 'finish' | 'style'; tools: Tool[]; always: boolean; icon: string }[] = [
     { id: 'wash', tools: ['sponge', 'washer'], always: true, icon: 'water' },
     { id: 'finish', tools: ['cloth', 'wax'], always: true, icon: 'sparkle' },
-    { id: 'style', tools: ['spray', 'detail'], always: false, icon: 'brush' },
+    { id: 'style', tools: ['bucket', 'spray', 'detail'], always: false, icon: 'brush' },
 ];
 
 /** What's on a car to clean (as DirtyCar holds it): loose dirt, crusted mud, grime on the glass, paint not yet waxed. */
@@ -62,6 +62,7 @@ export const TOOL_INFO: Record<Tool, { name: string; layer: Layer | null; from: 
     cloth: { name: 'GLASS CLOTH', layer: 'grime', from: 2, hint: 'WIPE THE WINDOWS WITH THE GLASS CLOTH' },
     wax: { name: 'WAX', layer: 'bare', from: 3, hint: 'RUB WAX ON THE CLEAN PAINT TO MAKE IT SHINE' },
     spray: { name: 'PAINT', layer: 'coat', from: STYLING_OPEN ? STYLE_FROM.spray : Infinity, hint: 'SPRAY THE NEW COLOUR ON' },
+    bucket: { name: 'PAINT BUCKET', layer: null, from: Infinity, hint: 'TAP THE CAR TO PAINT IT ALL' },
     detail: { name: 'STICKERS', layer: null, from: STYLING_OPEN ? STYLE_FROM.detail : Infinity, hint: 'TAP THE CAR TO PUT THE STICKER ON' },
 };
 

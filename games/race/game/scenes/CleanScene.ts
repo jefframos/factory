@@ -14,7 +14,7 @@ import { ThreeScene } from 'core/scene/ThreeScene';
 import SetupThree from 'core/scene/SetupThree';
 import ModelLoaderManager from 'core/three/ModelLoaderManager';
 import { DebugOverlay } from 'core/debug/DebugOverlay';
-import { BRUSH, CAR, CRUST, DirtyCar, type CarStyle, REACH, LOOK, PARTS, SMOOTH, STUFF, WELL, partDoneAt } from '../car/DirtyCar';
+import { BRUSH, CAR, CRUST, DirtyCar, type CarStyle, REACH, LOOK, PARTS, SMOOTH, STUFF, WELL, partDoneAt, setShine } from '../car/DirtyCar';
 import { BURST, Burst } from '../car/Burst';
 import { CarMap, MAP } from '../ui/CarMap';
 import { FOAM, PADS, SPONGE, Sponge } from '../car/Sponge';
@@ -40,7 +40,11 @@ import { openMyCars } from '../ui/MyCarsList';
 import { CleanHud } from '../ui/CleanHud';
 import { sprite } from '../ui/parts';
 import { CleanAnalytics } from '../analytics/CleanAnalytics';
-import { Gameplay } from '../data/Gameplay';
+import { GARAGE_LAYOUT, GaragePanel, type GarageTab } from '../ui/GaragePanel';
+import type { CustomizeContent } from '../ui/CustomizePanel';
+import { tabBack } from '../ui/synthKit';
+import { RaceProgress, modelOf } from '../data/RaceProgress';
+import { SHOP_COLORS } from '../data/Shop';
 
 /** The cars, in turn (tools/build-cars.mjs: City2's Car_01 to Car_45). */
 const CARS = Array.from({ length: 45 }, (_, i) => `car-${String(i + 1).padStart(2, '0')}`);
@@ -82,6 +86,21 @@ const TILE = WORLD.tile * WORLD.scale;
  * In through the door at the back and out the same way: where it waits outside (z), how long each way (s); parked, the
  * turntable turns it this far (degrees: a three-quarter view) over this long (s).
  */
+/**
+ * The garage's car arriving: it's there at once, dropped from a little above the turntable (on: off, it's just there),
+ * how high (units), after how long (s, the door going up), how long the fall (s); then its springs: how far it sinks,
+ * its nose dipping and its sides rolling (radians), how long they take to settle (s). An upgrade bounces it again, this
+ * much as hard.
+ */
+/**
+ * The garage's camera: the car's whole length across the screen and this much room besides (times), and its height in
+ * the space left between the ratings (top) and the panels at the foot (a share of the car's length that must fit up and
+ * down); the car's middle in the middle of that space; a tab's change eased over this long (s).
+ */
+export const GARAGE_VIEW = { across: 1.12, tall: 0.42, ease: 0.35 };
+/** The editor's pictures of a car (snapshot): its shine (1: as it is in the garage). */
+export const PHOTO = { shine: 0.25 };
+export const GARAGE_DROP = { on: true, height: 1.4, delay: 0.3, fall: 0.36, squash: 0.07, pitch: 0.05, roll: 0.03, settle: 1.2, upgrade: 0.55 };
 const DRIVE = { from: -15, inSeconds: 3.6, outSeconds: 3.4, parkTurn: 25, parkSeconds: 0.9, far: 34, turn: 2.6, nextAt: 0.6 };
 /** The roll-up door in the back wall: where the wall is (z), the opening's size, how long it takes to roll (s). */
 const DOOR = { z: -5, width: 4.2, height: 3.4, seconds: 0.8 };
@@ -103,6 +122,8 @@ const TOOL = {
     washer: { radius: 0.2, rate: 60 }, cloth: { radius: 0.24, rate: 2.6 }, wax: { radius: 0.24, rate: 1.7 }, spray: { radius: 0.24, rate: 3 },
     /** A detail's size (half across, world units). */
     detail: { radius: 0.22, rate: 0 },
+    /** The paint bucket: the whole car at a tap (no reach of its own). */
+    bucket: { radius: 0.3, rate: 0 },
 };
 /**
  * Something in the way of the tool in hand: the tool that's needed is called for (its icon where the finger is, its button
@@ -130,6 +151,15 @@ const MIRROR = { size: 128, height: 1.1 };
  * the sky and ground's colours and strength, the key light's colour and strength, the back light's.
  */
 const LIGHTS = { sky: '#c4d8ff', ground: '#141c29', ambient: 1.05, key: '#fff2dc', keyStrength: 2.3, back: '#6fa8ff', backStrength: 0.9 };
+/**
+ * The race's garage, the synthwave racer's (themeGarage): on; the background; the light (sky, ground, how much; the key
+ * light and how strong; the back light and how strong); the room's colour every surface is drawn towards and how far;
+ * the turntable's ring, the ceiling's neon bars, the sky outside.
+ */
+export const GARAGE_THEME = {
+    on: true, background: 0x0b0420, sky: '#9a7cff', ground: '#1a0a2a', ambient: 0.95, key: '#ffd6f4', keyStrength: 1.9,
+    back: '#00e5ff', backStrength: 1.7, room: 0x1a0b36, darken: 0.62, rim: 0xff2ec7, neonA: 0x00e5ff, neonB: 0xff2ec7, outsideSky: 0x3a0d6b,
+};
 const COLORS = {
     background: 0x18212f, floor: '#3a4557', grout: '#283140', wall: 0x8796ae, trim: 0x35c7ff, table: 0x262f3c, rim: 0xffc21f,
     door: '#c9d2db', slat: '#98a3b0', frame: 0xffc21f, outside: 0x9aa1aa, sky: 0x8fd0ff, drive: 0x3a3e45, grass: 0x6fb85a,
@@ -140,7 +170,7 @@ type Phase = 'waiting' | 'entering' | 'cleaning' | 'finishing' | 'choosing' | 's
 /** A car for a test: its jobs, what's done already, the tool in hand; this vehicle (not the next one's), with this look. */
 type TestCar = { jobs: Jobs; done: Layer[]; tool: Tool; vehicle?: string; style?: CarStyle };
 /** Debug (Progression): these tools do the whole car in one touch (one full pass; what's in the way still in the way). */
-const WHOLE: Record<Tool, boolean> = { sponge: false, washer: false, cloth: false, wax: false, spray: false, detail: false };
+const WHOLE: Record<Tool, boolean> = { sponge: false, washer: false, cloth: false, wax: false, spray: false, detail: false, bucket: false };
 /** A spot the camera button can get close to (the car's own frame: front +x): where, which way it faces. */
 type Spot = { local: THREE.Vector3; normal: THREE.Vector3; roof: boolean };
 /** Where the camera looks, from how far, looking down how much and from how far round to the right (deg). */
@@ -204,7 +234,11 @@ const CUSTOM = { on: false };
  */
 export const GARAGE = {
     on: false,
+    /** The tab it opens on (and was left on). */
+    tab: 'paint' as GarageTab,
     vehicle: 'car-17',
+    /** The car on show (its id: its model, or its model ~ a variation: the car shop sells those as cars of their own). */
+    car: '',
     style: null as CarStyle | null,
     onRace: null as ((vehicle: string, style: CarStyle) => void) | null,
 };
@@ -229,6 +263,13 @@ export default class CleanScene extends ThreeScene {
     public readonly ready: Promise<void>;
     private markReady!: () => void;
     private readonly hud = new CleanHud();
+    /** The race's garage: the ratings, the tabs (upgrades, customize), the race button. */
+    private garagePanel: GaragePanel | null = null;
+    /** The race garage's customizing (the dock's Paint and Stickers sections); the paint tool last taken up (the bucket or the gun). */
+    private get customize(): CustomizeContent | null {
+        return this.garagePanel?.customize ?? null;
+    }
+    private paintTool: Tool = 'bucket';
     private readonly zone = new PIXI.Container();
     private readonly turntable = new THREE.Group();
     /** The pads rubbed on the car (the tool in hand's), and the power washer. */
@@ -339,6 +380,9 @@ export default class CleanScene extends ThreeScene {
     private readonly wetFloor = new WetFloor();
     private readonly floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     private baseDistance = 10;
+    /** The garage: the space the car's seen in (a share of the screen's height) and how far its middle's moved down from the screen's (units). */
+    private band = { share: 1, shift: 0, shiftX: 0, across: 1 };
+    private shown = { shift: 0, shiftX: 0 };
     /** The spot the camera's close to (null: the whole car). */
     private focused: Spot | null = null;
     /** The camera button, and the spots it shows on the car (one marker each). */
@@ -397,6 +441,7 @@ export default class CleanScene extends ThreeScene {
         this.threeScene.add(sky, sun, back);
         this.lights = { sky, sun, back };
         this.buildGarage();
+        if (GARAGE.on) this.themeGarage();
         this.mirrorGarage();
         this.threeScene.add(this.turntable, this.washer.group, this.washer.sprayMesh, this.sprayer.group);
         for (const pad of Object.values(this.pads)) this.threeScene.add(pad.group, pad.foamMesh);
@@ -425,12 +470,86 @@ export default class CleanScene extends ThreeScene {
         this.resize();
         this.buildDebug();
         this.buildProgression();
-        if (GARAGE.on) this.openGarage();
-        else void this.bringCar();
+        if (GARAGE.on) {
+            // (The race's garage: opened by the game, behind its door, each visit.)
+            const panel = new GaragePanel(
+                {
+                    tool: (tool) => this.pickTool(tool, true),
+                    color: (color) => {
+                        this.setPaintColor(color);
+                        if (this.picked >= 0) this.car?.colorDecal(this.picked, color);
+                    },
+                    shape: (kind) => this.detailPanel.chooseShape(kind),
+                    stripe: (kind) => this.toggleStripe(kind),
+                    undo: () => this.car?.undoDecal(),
+                    turn: (dir) => this.car?.turnDecal(this.picked, dir * DECAL_EDIT.turn),
+                    size: (dir) => this.car?.sizeDecal(this.picked, dir > 0 ? DECAL_EDIT.grow : 1 / DECAL_EDIT.grow, DECAL_EDIT.least, DECAL_EDIT.most),
+                    brush: (kind) => this.setBrush(kind),
+                    bought: () => this.garagePanel?.refresh(),
+                },
+                {
+                    show: (vehicle) => this.showVehicle(vehicle),
+                    drive: (vehicle) => {
+                        RaceProgress.drive(vehicle);
+                        this.showVehicle(vehicle);
+                        this.garagePanel?.refresh();
+                    },
+                    bought: () => this.garagePanel?.refresh(),
+                },
+            );
+            panel.onTab = (tab) => this.setGarageTab(tab);
+            panel.onRace = () => this.raceFromGarage();
+            panel.onUpgrade = () => this.jiggle(GARAGE_DROP.upgrade);
+            this.garagePanel = panel;
+            // The car wash's dock and paint panel still there for what they hold (the tool, the colour, the shape), never seen
+            // or touched: the dock's sections do it.
+            for (const hidden of [this.toolbar, this.detailPanel, this.detailPanel.colors]) {
+                hidden.renderable = false;
+                hidden.eventMode = 'none';
+                hidden.interactiveChildren = false;
+            }
+            this.setPaintColor(SHOP_COLORS[0].color);
+            // (Under the settings, over the rest.)
+            this.game.uiLayer.addChildAt(panel, this.game.uiLayer.getChildIndex(this.settings));
+            this.resize();
+        } else void this.bringCar();
     }
 
-    /** The race's garage: the player's race car in (clean, its look on it), the paint gun in hand. */
-    public openGarage(): void {
+    /**
+     * The race's garage: the player's race car on the turntable (clean, its look on it), at once, falling onto it on its
+     * springs; the tab it was left on. Resolved once it's there (the door can go up).
+     */
+    /** The car in the garage now (the variation maker paints its body and saves its look). */
+    public get garageCar(): DirtyCar | undefined {
+        return this.car;
+    }
+
+    /**
+     * A picture of the garage now (the car as it's seen; no UI), `width` by `height`, as a PNG data URL: the car's shine
+     * turned down (PHOTO.shine: a shine washes a small picture out white), no sparkles over it.
+     */
+    public snapshot(width: number, height: number): string {
+        const renderer = SetupThree.renderer;
+        const sparkles = this.burst.mesh.visible;
+        this.burst.mesh.visible = false;
+        this.car?.allDone();
+        setShine(PHOTO.shine);
+        renderer.render(this.threeScene, this.threeCamera);
+        setShine(1);
+        this.burst.mesh.visible = sparkles;
+        const source = renderer.domElement;
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        // (The middle of the picture, cut to this shape.)
+        const scale = Math.min(source.width / width, source.height / height) * 0.8;
+        const w = width * scale;
+        const h = height * scale;
+        canvas.getContext('2d')!.drawImage(source, (source.width - w) / 2, (source.height - h) / 2, w, h, 0, 0, width, height);
+        return canvas.toDataURL('image/png');
+    }
+
+    public async openGarage(): Promise<void> {
         CUSTOM.on = true;
         const test: TestCar = {
             jobs: { caked: false, grime: false, wax: false },
@@ -439,8 +558,101 @@ export default class CleanScene extends ThreeScene {
             vehicle: GARAGE.vehicle,
             style: GARAGE.style ?? undefined,
         };
-        if (this.car) this.rebuildCar(test, true);
-        else void this.bringCar(test);
+        const old = this.car;
+        if (old) {
+            this.go = this.styleChosen = null;
+            this.release();
+            this.unfocus();
+            gsap.killTweensOf([old.group.position, old.group.rotation]);
+            old.group.removeFromParent();
+            old.dispose();
+            this.car = undefined;
+            this.next = undefined;
+        }
+        if (this.garagePanel) {
+            this.garagePanel.vehicle = GARAGE.vehicle;
+            this.garagePanel.showTab(GARAGE.tab, true);
+        }
+        await this.bringCar(test);
+    }
+
+    /** The garage's car parked on the turntable (no drive in): a little above it, then falling onto its springs. */
+    private parkInGarage(car: DirtyCar): void {
+        this.turntable.rotation.y = THREE.MathUtils.degToRad(DRIVE.parkTurn);
+        this.turntable.add(car.group);
+        car.group.position.set(0, GARAGE_DROP.on ? GARAGE_DROP.height : 0, 0);
+        car.group.rotation.set(0, 0, 0);
+        car.settle({ renderer: SetupThree.renderer, view: this.carView });
+        // (It comes in clean: no part flashing white and sparkling as if just done.)
+        car.allDone();
+        this.phase = 'cleaning';
+        this.markReady();
+        this.setCustom(true);
+        this.hud.setHint('');
+        this.setGarageTab(GARAGE.tab, false);
+        if (!GARAGE_DROP.on) return;
+        gsap.to(car.group.position, {
+            y: 0, duration: GARAGE_DROP.fall, delay: GARAGE_DROP.delay, ease: 'power2.in',
+            onComplete: () => {
+                CleanAudio.play('pop', 0.8, 0.6);
+                this.jiggle(1);
+            },
+        });
+    }
+
+    /** The car bounced on its springs: it sinks and comes back up, its nose and sides rocking, settling (`strength`: how hard). */
+    private jiggle(strength: number): void {
+        const car = this.car;
+        if (!car || !GARAGE_DROP.on) return;
+        const group = car.group;
+        gsap.killTweensOf(group.rotation);
+        gsap.killTweensOf(group.position, 'y');
+        const side = Math.random() < 0.5 ? -1 : 1;
+        // (Its front is +x: a nose dip turns it round z, a roll round x.)
+        gsap.fromTo(group.position, { y: -GARAGE_DROP.squash * strength }, { y: 0, duration: GARAGE_DROP.settle, ease: 'elastic.out(1.2, 0.3)' });
+        gsap.fromTo(group.rotation, { z: -GARAGE_DROP.pitch * strength, x: GARAGE_DROP.roll * strength * side }, { z: 0, x: 0, duration: GARAGE_DROP.settle * 1.15, ease: 'elastic.out(1, 0.22)' });
+    }
+
+    /**
+     * The car on the turntable: this one (the car shop's: one of the player's in its own look, one to buy as it comes),
+     * brought in; nothing if it's there already.
+     */
+    private showVehicle(id: string): void {
+        if (id === (GARAGE.car || GARAGE.vehicle) && this.car) return;
+        GARAGE.car = id;
+        GARAGE.vehicle = modelOf(id);
+        // (The player's: its look as left; a variation in the shop: its own look; a model: as it comes.)
+        GARAGE.style = RaceProgress.lookOf(id);
+        void this.openGarage();
+    }
+
+    /**
+     * The garage's dock's section: the customizing (the bucket or the gun in hand: Paint; the stickers: Stickers), or not
+     * (Cars, Upgrades: nothing in hand, the car only turns). Away from the cars with one not the player's shown: theirs back.
+     */
+    private setGarageTab(tab: GarageTab, ease = true): void {
+        GARAGE.tab = tab;
+        if (!this.car || !this.working) return;
+        if (tab !== 'cars' && !RaceProgress.hasCar(GARAGE.car || GARAGE.vehicle)) {
+            this.showVehicle(RaceProgress.car);
+            return;
+        }
+        if (tab === 'paint') this.pickTool(this.paintTool);
+        else if (tab === 'stickers') this.pickTool('detail');
+        else {
+            this.release();
+            this.unfocus();
+            this.pickDecal(-1);
+            this.detailPanel.visible = false;
+        }
+        this.placeToolbar();
+        this.placePanel();
+        this.fitGarage(ease);
+    }
+
+    /** The garage's dock isn't on Paint or Stickers: the car's only turned, nothing's painted. */
+    private get upgrading(): boolean {
+        return GARAGE.on && GARAGE.tab !== 'paint' && GARAGE.tab !== 'stickers';
     }
 
     /** The garage's flag: the look kept, back to the race. */
@@ -450,7 +662,16 @@ export default class CleanScene extends ThreeScene {
         this.release();
         this.unfocus();
         this.pickDecal(-1);
+        // (A car not the player's on show (the shop's): they race their own.)
+        if (!RaceProgress.hasCar(GARAGE.car || GARAGE.vehicle)) {
+            CleanAudio.play('engine', 1, 1.1);
+            GARAGE.onRace?.(RaceProgress.vehicle, RaceProgress.style ?? car.exportStyle());
+            return;
+        }
+        // (One of the player's on show, not the one driven: driven now, as it is.)
+        if (GARAGE.car && GARAGE.car !== RaceProgress.car) RaceProgress.drive(GARAGE.car);
         GARAGE.style = car.exportStyle();
+        this.jiggle(0.6);
         CleanAudio.play('engine', 1, 1.1);
         GARAGE.onRace?.(GARAGE.vehicle, GARAGE.style);
     }
@@ -472,6 +693,19 @@ export default class CleanScene extends ThreeScene {
             { label: 'Rebuild car', action: () => this.rebuildCar() },
         ]);
         panel.monitor('Clean', () => `${((this.car?.clean ?? 0) * 100).toFixed(1)}%`);
+        const drop = panel.folder('Garage: the car dropping in');
+        drop.toggle(GARAGE_DROP, 'on', { id: 'drop-on', label: 'Drops in and bounces (off: just there)' });
+        drop.number(GARAGE_DROP, 'height', { id: 'drop-height', label: 'From this high', min: 0, max: 5, step: 0.05 });
+        drop.number(GARAGE_DROP, 'delay', { id: 'drop-delay', label: 'After (s)', min: 0, max: 2, step: 0.05 });
+        drop.number(GARAGE_DROP, 'fall', { id: 'drop-fall', label: 'Fall (s)', min: 0.1, max: 2, step: 0.02 });
+        drop.number(GARAGE_DROP, 'squash', { id: 'drop-squash', label: 'Sinks on its springs', min: 0, max: 0.4, step: 0.01 });
+        drop.number(GARAGE_DROP, 'pitch', { id: 'drop-pitch', label: 'Nose dips (rad)', min: 0, max: 0.3, step: 0.005 });
+        drop.number(GARAGE_DROP, 'roll', { id: 'drop-roll', label: 'Rolls (rad)', min: 0, max: 0.3, step: 0.005 });
+        drop.number(GARAGE_DROP, 'settle', { id: 'drop-settle', label: 'Settles in (s)', min: 0.2, max: 4, step: 0.05 });
+        drop.number(GARAGE_DROP, 'upgrade', { id: 'drop-upgrade', label: 'An upgrade bounces it (times)', min: 0, max: 2, step: 0.05 });
+        drop.button('BOUNCE', () => this.jiggle(1));
+        drop.number(GARAGE_VIEW, 'across', { id: 'garage-across', label: 'Camera: room round the car (times its length)', min: 0.6, max: 2, step: 0.02, onChange: () => this.fitGarage(false) });
+        drop.number(GARAGE_VIEW, 'tall', { id: 'garage-tall', label: 'Camera: room up and down (share of its length)', min: 0.1, max: 1, step: 0.02, onChange: () => this.fitGarage(false) });
         const sponge = panel.folder('Sponge');
         sponge.number(SCRUB, 'radius', { id: 'scrub-radius', label: 'Size (reach)', min: 0.15, max: 0.9, step: 0.01 });
         sponge.number(SCRUB, 'rate', { id: 'scrub-rate', label: 'Strength (dirt off a unit rubbed)', min: 0.3, max: 8, step: 0.1 });
@@ -720,6 +954,7 @@ export default class CleanScene extends ThreeScene {
         this.buildFloorArrows();
         for (const x of [-6, -2, 2, 6]) {
             const light = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 0.1), new THREE.MeshBasicMaterial({ color: 0xfaffff }));
+            light.name = 'garage-light';
             light.position.set(x, 5.2, DOOR.z + 0.05);
             this.threeScene.add(light);
         }
@@ -732,10 +967,59 @@ export default class CleanScene extends ThreeScene {
         table.rotation.x = -Math.PI / 2;
         table.position.y = 0.003;
         const rim = new THREE.Mesh(new THREE.RingGeometry(2.3, 2.4, 72), new THREE.MeshLambertMaterial({ color: COLORS.rim }));
+        rim.name = 'garage-rim';
         rim.rotation.x = -Math.PI / 2;
         rim.position.y = 0.004;
         this.threeScene.add(drain, table, rim);
         this.turntable.position.y = 0;
+    }
+
+    /**
+     * The race's garage in the synthwave racer's look (GARAGE_THEME): the room dark indigo (every surface's colour drawn
+     * towards it, its detail kept), violet light from above, a pink-white key light, a strong cyan light from behind; the
+     * turntable's ring glowing magenta, the ceiling's lights neon bars (cyan, magenta); outside, the sky violet. Once a
+     * surface (anything made later, the outside's models, too: called again then); never the cars.
+     */
+    private themeGarage(): void {
+        const theme = GARAGE_THEME;
+        if (!theme.on) return;
+        this.threeScene.background = new THREE.Color(theme.background);
+        if (this.lights) {
+            this.lights.sky.color.set(theme.sky);
+            this.lights.sky.groundColor.set(theme.ground);
+            this.lights.sky.intensity = theme.ambient;
+            this.lights.sun.color.set(theme.key);
+            this.lights.sun.intensity = theme.keyStrength;
+            this.lights.back.color.set(theme.back);
+            this.lights.back.intensity = theme.backStrength;
+        }
+        const tint = new THREE.Color(theme.room);
+        let neon = 0;
+        this.threeScene.traverse((object) => {
+            const mesh = object as THREE.Mesh;
+            if (!mesh.isMesh || this.turntable === mesh.parent || mesh.parent?.parent === this.turntable) return;
+            // (Not a car's, nor what's on the turntable.)
+            let inCar = false;
+            mesh.traverseAncestors((up) => (inCar ||= up === this.turntable));
+            if (inCar) return;
+            if (mesh.name === 'garage-rim') {
+                mesh.material = new THREE.MeshBasicMaterial({ color: theme.rim });
+                return;
+            }
+            if (mesh.name === 'garage-light') {
+                mesh.material = new THREE.MeshBasicMaterial({ color: neon++ % 2 ? theme.neonB : theme.neonA });
+                return;
+            }
+            if (mesh.name === 'garage-sky') {
+                (mesh.material as THREE.MeshBasicMaterial).color.set(theme.outsideSky);
+                return;
+            }
+            for (const material of ([] as THREE.Material[]).concat(mesh.material)) {
+                if (material.userData.themed || !('color' in material)) continue;
+                material.userData.themed = true;
+                (material as THREE.MeshLambertMaterial).color.lerp(tint, theme.darken);
+            }
+        });
     }
 
     /**
@@ -759,6 +1043,7 @@ export default class CleanScene extends ThreeScene {
         flat(DOOR.width, DOOR.z - kerb, COLORS.drive, 0, 0.004, (DOOR.z + kerb) / 2);
         flat(length, 50, COLORS.grass, 0, -0.06, farEdge - 25);
         const sky = new THREE.Mesh(new THREE.PlaneGeometry(260, 110), new THREE.MeshBasicMaterial({ color: COLORS.sky }));
+        sky.name = 'garage-sky';
         sky.position.set(0, 30, DOOR.z - 70);
         this.threeScene.add(sky);
         const load = (name: string) => ModelLoaderManager.instance.loadModel(`${WORLD_MODELS}${name}.glb`);
@@ -787,6 +1072,7 @@ export default class CleanScene extends ThreeScene {
                 made.position.set(x, 0, pavement + 0.4);
                 this.threeScene.add(made);
             }
+            if (GARAGE.on) this.themeGarage();
         });
     }
 
@@ -967,7 +1253,7 @@ export default class CleanScene extends ThreeScene {
         const name = test?.vehicle ?? VEHICLES[n % VEHICLES.length];
         const model = await (test?.vehicle ? ModelLoaderManager.instance.loadModel(`${CAR_MODELS}${name}.glb`) : this.next ?? this.loadCar(n));
         // (The one after, got while this one's cleaned.)
-        this.next = this.loadCar(n + 1);
+        if (!GARAGE.on) this.next = this.loadCar(n + 1);
         // (Dirty only where the player can see it, worked out before it comes in: drawn from the camera all round the table.)
         const jobs = test?.jobs ?? jobsFor(n);
         // (Its length (a truck's longer): the camera stands back for it, before what it can see is worked out.)
@@ -1011,19 +1297,30 @@ export default class CleanScene extends ThreeScene {
         this.stripes.racing = this.stripes.side = null;
         this.pickDecal(-1);
         this.detailPanel.setStripes(false, false);
+        this.customize?.setStripes(false, false);
         // A kept car: its look back on (its paint drawn again, its details, its stripes).
         if (test?.style) {
             car.importStyle(test.style);
             this.stripes.racing = test.style.racing;
             this.stripes.side = test.style.side;
             this.detailPanel.setStripes(test.style.racing !== null, test.style.side !== null);
+            this.customize?.setStripes(test.style.racing !== null, test.style.side !== null);
         }
         this.map.reset();
         this.showSection(car);
         this.car = car;
         this.repaint();
+        // (A kept look's body paint over the finish's colour the repaint put on.)
+        if (test?.style?.body !== undefined) car.paint(test.style.body);
         this.turntable.rotation.y = 0;
         this.spin = 0;
+        if (GARAGE.on) {
+            gsap.killTweensOf(this.view);
+            Object.assign(this.view, this.wholeView());
+            this.placeCamera();
+            this.parkInGarage(car);
+            return;
+        }
         // (Down the road from the left, a right turn, up the drive: its front, +x, towards the player once it's in.)
         const comeIn = this.roadPath([new THREE.Vector3(-DRIVE.far, 0, LANE_Z), new THREE.Vector3(0, 0, LANE_Z), new THREE.Vector3(0, 0, 0)]);
         car.group.position.copy(comeIn.getPointAt(0));
@@ -1058,7 +1355,6 @@ export default class CleanScene extends ThreeScene {
                 if (CUSTOM.on) {
                     this.setCustom(true);
                     this.hud.setHint('');
-                    if (GARAGE.on) this.go = () => this.raceFromGarage();
                 } else if (test) {
                     // (A test: its tool in hand, no hints.)
                     this.pickTool(test.tool);
@@ -1188,8 +1484,7 @@ export default class CleanScene extends ThreeScene {
     }
 
     private readonly onFirstTouch = (): void => {
-        CleanAnalytics.touched();
-        if (!this.settings.isOpen && !this.garage.isOpen) Gameplay.start();
+        // (The race's: the session begins on the first touch anywhere (index.ts); the garage is never gameplay.)
     };
 
     private onDown(event: PIXI.FederatedPointerEvent): void {
@@ -1198,13 +1493,14 @@ export default class CleanScene extends ThreeScene {
         // (The spots, if shown, go: the finger's for the car.)
         this.showSpots(false);
         // (Choosing: only a turn, nothing on the car.)
-        const on = this.working ? this.hitCar(event.global.x, event.global.y) : null;
+        const on = this.working && !this.upgrading ? this.hitCar(event.global.x, event.global.y) : null;
         // (Close to a spot, the table stays put.)
         // (Close to a spot, a drag off the car moves the camera round the spot instead of turning the table.)
         const mode = on ? 'scrub' : this.focused ? 'orbit' : 'turn';
         this.touch = { id: event.pointerId, mode, x: event.global.x, y: event.global.y, sx: event.global.x, sy: event.global.y };
         // (The washer sprays as long as it's held: each frame.)
-        if (on && this.tool === 'detail') this.detailAt(on, this.touch);
+        if (on && this.tool === 'bucket') this.bucketAt(on);
+        else if (on && this.tool === 'detail') this.detailAt(on, this.touch);
         else if (on && !this.held) this.scrubAt(on, 0);
     }
 
@@ -1222,7 +1518,7 @@ export default class CleanScene extends ThreeScene {
             }
             return;
         }
-        if (touch.mode === 'scrub' && (this.held || this.tool === 'detail')) return;
+        if (touch.mode === 'scrub' && (this.held || this.tool === 'detail' || this.tool === 'bucket')) return;
         if (touch.mode === 'orbit') {
             // Round the spot: across turns it, up and down tilts it (the world dragged with the finger).
             const dx = event.global.x - touch.x;
@@ -1278,9 +1574,24 @@ export default class CleanScene extends ThreeScene {
     private setPaintColor(color: number): void {
         this.paintColor = color;
         this.detailPanel.setColor(color);
+        this.customize?.setColor(color);
         this.sprayer.setColor(color);
         this.toolbar.setPaint(color);
         this.car?.setSprayColor(color);
+    }
+
+    /**
+     * The paint bucket: a tap on the car paints its whole paint layer in the colour in hand (its shades kept: a two-tone car
+     * stays two-tone; the paint gun's strokes, the stickers and stripes stay on over it), a burst of sparkles where it's
+     * tapped.
+     */
+    private bucketAt(hit: { point: THREE.Vector3 }): void {
+        const car = this.car;
+        if (!car) return;
+        car.paint(this.paintColor);
+        this.burst.at(Array.from({ length: 10 }, () => hit.point.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, Math.random() * 0.4, (Math.random() - 0.5) * 0.6))));
+        CleanAudio.play('pop', 0.9, 0.85);
+        CleanAudio.play('sparkle', 0.7, 1.1);
     }
 
     /** The paint gun's brush: precise (a fine line, to draw with: its reach small, its paint going on at once) or wide. */
@@ -1299,6 +1610,7 @@ export default class CleanScene extends ThreeScene {
         this.stripes[kind] = this.stripes[kind] === this.paintColor ? null : this.paintColor;
         car.setStripe(kind, this.stripes[kind]);
         this.detailPanel.setStripes(this.stripes.racing !== null, this.stripes.side !== null);
+        this.customize?.setStripes(this.stripes.racing !== null, this.stripes.side !== null);
     }
 
     /** A point on the car (world) in the car's own space. */
@@ -1328,6 +1640,8 @@ export default class CleanScene extends ThreeScene {
         this.picked = index;
         this.car?.pickDecal(index);
         this.detailPanel.setEditing(index >= 0);
+        this.customize?.setEditing(index >= 0);
+        this.garagePanel?.relayout();
         this.placePanel();
     }
 
@@ -1364,7 +1678,8 @@ export default class CleanScene extends ThreeScene {
 
     /** Top left: the settings button (a gear on a navy button): it opens the settings (the music, the sounds). */
     private buildSettingsButton(): void {
-        const back = slice('btn_idle', 62, 56, 0.6);
+        // (The synthwave HUD's glass tab.)
+        const back = GARAGE.on ? tabBack(false, 60) : slice('btn_idle', 62, 56, 0.6);
         const gear = sprite('Icon_Setting', 40);
         this.settingsButton.addChild(back, gear);
         this.settingsButton.eventMode = 'static';
@@ -1372,8 +1687,6 @@ export default class CleanScene extends ThreeScene {
         this.settingsButton.on('pointerdown', () => {
             gsap.fromTo(this.settingsButton.scale, { x: 0.88, y: 0.88 }, { x: 1, y: 1, duration: 0.25, ease: 'back.out(3)' });
             this.release();
-            Gameplay.stop();
-            CleanAnalytics.panel('settings');
             this.settings.setOpen(true);
             gsap.fromTo(gear, { rotation: 0 }, { rotation: Math.PI / 3, duration: 0.35, ease: 'power2.out' });
         });
@@ -1391,8 +1704,6 @@ export default class CleanScene extends ThreeScene {
         this.garageButton.on('pointerdown', () => {
             gsap.fromTo(this.garageButton.scale, { x: 0.88, y: 0.88 }, { x: 1, y: 1, duration: 0.25, ease: 'back.out(3)' });
             this.release();
-            Gameplay.stop();
-            CleanAnalytics.panel('garage');
             this.garage.setOpen(true);
         });
     }
@@ -1466,7 +1777,7 @@ export default class CleanScene extends ThreeScene {
         if (!safe) return;
         const colors = this.detailPanel.colors;
         const bar = colors.getLocalBounds();
-        const top = safe.topLeft.y + COLOR_BAR.top;
+        const top = GARAGE.on ? GARAGE_LAYOUT.top : safe.topLeft.y + COLOR_BAR.top;
         const bottom = this.toolbar.y - 70 * this.toolbar.scale.y - 10;
         const colorFit = Math.min(1, (bottom - top) / Math.max(1, bar.height));
         colors.scale.set(colorFit);
@@ -1622,8 +1933,11 @@ export default class CleanScene extends ThreeScene {
         this.pickedAt = this.time;
         CleanAudio.play('tap');
         // The paint gun and the detail tool: the panel (just the colours for the gun).
-        this.detailPanel.visible = tool === 'spray' || tool === 'detail';
+        this.detailPanel.visible = tool === 'spray' || tool === 'detail' || tool === 'bucket';
         this.detailPanel.setMode(tool === 'detail' ? 'detail' : 'paint');
+        this.customize?.setTool(tool);
+        if (tool === 'bucket' || tool === 'spray') this.paintTool = tool;
+        this.garagePanel?.relayout();
         this.placePanel();
     }
 
@@ -2014,8 +2328,6 @@ export default class CleanScene extends ThreeScene {
     public update(delta: number): void {
         this.time += delta;
         CleanAudio.update(delta);
-        if (this.settings.isOpen || this.garage.isOpen) Gameplay.stop();
-        if (Gameplay.active) CleanAnalytics.playTime(delta);
         // The turntable's spin dying away (when no finger's turning it).
         if (this.touch?.mode !== 'turn' && this.turning && !this.focused) {
             this.turntable.rotation.y += this.spin * delta;
@@ -2049,21 +2361,21 @@ export default class CleanScene extends ThreeScene {
         this.washer.update(delta);
         this.sprayer.update(delta);
         this.car?.update();
-        this.toolbar.visible = (this.working || this.phase === 'entering') && !this.ftue;
-        this.checklist.visible = (this.toolbar.visible || this.phase === 'finishing') && !this.ftue && !this.detailPanel.visible;
+        this.toolbar.visible = (this.working || this.phase === 'entering') && !this.ftue && !this.upgrading;
+        this.checklist.visible = (this.toolbar.visible || this.phase === 'finishing') && !this.ftue && !this.detailPanel.visible && !GARAGE.on;
+        this.garagePanel?.tick(delta);
         // (Styling: the progress done with; the flag and the keep heart there instead.)
         this.hud.showParts(this.progressShown && this.phase !== 'styling' && !CUSTOM.on, !this.ftue && !GARAGE.on);
         const choosing = this.phase === 'choosing';
         const styling = this.phase === 'styling';
-        const garage = GARAGE.on && this.phase === 'cleaning' && !!this.go;
-        this.goButton.visible = styling || choosing || garage;
+        this.goButton.visible = styling || choosing;
         // (Choosing: brush and flag at the foot, where the dock was. Styling: the flag and the keep heart at the top, where the
         // progress was: the dock and the paint panel at the foot.)
         this.goButton.position.set(choosing ? this.goAt + STYLE_CHOICE.apart : this.goAt + STYLE_CHOICE.apart * 0.55, choosing ? this.choiceY : this.styleTopY);
-        if (this.goButton.visible) this.goButton.scale.set((choosing ? 0.9 : garage ? 0.8 : 0.62) * (1 + Math.sin(this.time * 5) * 0.05));
+        if (this.goButton.visible) this.goButton.scale.set((choosing ? 0.9 : 0.62) * (1 + Math.sin(this.time * 5) * 0.05));
         this.styleButton.visible = choosing;
         if (choosing) this.styleButton.scale.set(0.9 * (1 + Math.sin(this.time * 5 + 1.5) * 0.05));
-        if (choosing) this.detailPanel.visible = false;
+        if (choosing || this.upgrading) this.detailPanel.visible = false;
         this.detailPanel.colors.visible = this.detailPanel.visible;
         this.detailPanel.editActions.visible = this.detailPanel.visible && this.picked >= 0;
         this.editLine.visible = this.detailPanel.editActions.visible;
@@ -2107,7 +2419,8 @@ export default class CleanScene extends ThreeScene {
                 this.hud.setHint('');
             }
         }
-        this.button.visible = this.working && this.cameraShown;
+        // (The camera's modes: not in the race's garage, it's all the car's look and its upgrades.)
+        this.button.visible = this.working && this.cameraShown && !GARAGE.on;
         this.hintButton.visible = this.phase === 'cleaning' && this.cameraShown && !GARAGE.on;
         // (The arrow buttons: hidden. Close to a spot, dragging off the car moves the camera round it instead; ARROWS brings them back.)
         this.upButton.visible = this.downButton.visible = this.leftButton.visible = this.rightButton.visible = ARROWS.shown && this.button.visible && !!this.focused;
@@ -2217,12 +2530,12 @@ export default class CleanScene extends ThreeScene {
             this.showSection(car);
             return;
         }
-        this.tools = GARAGE.on ? (['spray', 'detail'] as Tool[]) : [...new Set([...this.tools, ...(['spray', 'detail'] as Tool[])])];
+        this.tools = GARAGE.on ? (['bucket', 'spray', 'detail'] as Tool[]) : [...new Set([...this.tools, ...(['spray', 'detail'] as Tool[])])];
         car.cleanOut(['dirt', 'caked', 'grime']);
         this.coach.hide();
         this.teaching = null;
         this.showSection(car, 'style');
-        this.pickTool('spray');
+        this.pickTool(GARAGE.on ? 'bucket' : 'spray');
     }
 
     /** Debug (Progression): start over (no cars cleaned, no cash), the first car's lessons again. */
@@ -2250,7 +2563,10 @@ export default class CleanScene extends ThreeScene {
         // (Portrait: the car faces the player as it comes in, so not all its length need fit across; turned, its ends may
         // go past the edges a little.)
         const length = this.vehicleLength * VIEW.room;
-        const distance = Math.max((length * VIEW.across) / 2 / Math.tan(horizontal / 2), (length * 0.55) / Math.tan(vertical / 2));
+        // (The race's garage: all of it across, whichever way it's turned, and up and down in the space the panels leave.)
+        const distance = GARAGE.on
+            ? Math.max((length * GARAGE_VIEW.across) / 2 / Math.tan(horizontal / 2) / this.band.across, (length * GARAGE_VIEW.tall) / Math.tan(vertical / 2) / Math.max(0.2, this.band.share))
+            : Math.max((length * VIEW.across) / 2 / Math.tan(horizontal / 2), (length * 0.55) / Math.tan(vertical / 2));
         this.baseDistance = distance;
         this.carView = { fov: camera.fov, distance, tilt: VIEW.tilt, targetY: VIEW.target.y };
         camera.updateProjectionMatrix();
@@ -2303,6 +2619,49 @@ export default class CleanScene extends ThreeScene {
         this.hud.reposition();
         this.settings.reposition();
         this.garage.reposition();
+        this.garagePanel?.reposition();
+        this.fitGarage(false);
+    }
+
+    /**
+     * The race's garage: the space between the ratings and the panels at the foot (the upgrades page, or the dock and the
+     * paint panel over it) measured; the camera stood back for the car to fit it, its picture moved down into it (the
+     * view's offset). Eased (a tab changed) or at once.
+     */
+    private fitGarage(ease: boolean): void {
+        const camera = this.threeCamera;
+        const screen = Game.overlayScreenData;
+        const safe = Game.safeScreenData ?? screen;
+        if (!GARAGE.on || !screen || !safe) {
+            camera.clearViewOffset();
+            return;
+        }
+        // (The room: under the ratings' card, over the tab bar (the upgrades) or the customizing's sheet; right of its belt.
+        // The card and the sheet laid out first: where they end now.)
+        this.garagePanel?.reposition();
+        const { top, bottom, left, right } = GARAGE_LAYOUT;
+        const height = Math.max(60, bottom - top);
+        const band = {
+            share: height / screen.height,
+            shift: (top + bottom) / 2 - (screen.topLeft.y + screen.height / 2),
+            shiftX: (left + right) / 2 - (screen.topLeft.x + screen.width / 2),
+            across: Math.max(0.2, (right - left) / screen.width),
+        };
+        this.band = band;
+        this.sizeView();
+        const apply = () => camera.setViewOffset(screen.width, screen.height, -this.shown.shiftX, -this.shown.shift, screen.width, screen.height);
+        gsap.killTweensOf(this.shown);
+        gsap.killTweensOf(this.view);
+        if (ease) {
+            gsap.to(this.shown, { shift: band.shift, shiftX: band.shiftX, duration: GARAGE_VIEW.ease, ease: 'power2.inOut', onUpdate: apply });
+            this.moveView(this.wholeView(), GARAGE_VIEW.ease);
+        } else {
+            this.shown.shift = band.shift;
+            this.shown.shiftX = band.shiftX;
+            apply();
+            Object.assign(this.view, this.wholeView());
+            this.placeCamera();
+        }
     }
 
     /** The camera where the view says: looking at its point, from its distance (zoomed), down at its tilt, round by its yaw. */
@@ -2320,7 +2679,6 @@ export default class CleanScene extends ThreeScene {
         window.removeEventListener('pointerdown', this.onFirstTouch, true);
         window.removeEventListener('pointerup', this.onUp, true);
         window.removeEventListener('pointercancel', this.onUp, true);
-        Gameplay.stop();
         this.zone.destroy();
         this.hud.destroy();
         this.marks.destroy({ children: true });

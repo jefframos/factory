@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="26" viewBox="0 0 96 26"><defs><linearGradient id="body" x2="0" y2="1"><stop stop-color="#38345f"/><stop offset=".22" stop-color="#181438"/><stop offset=".65" stop-color="#0b0420"/><stop offset="1" stop-color="#25104c"/></linearGradient>
+<linearGradient id="rim" x2="0" y2="1"><stop stop-color="#ff9df4"/><stop offset=".28" stop-color="#8ae7ff"/><stop offset=".65" stop-color="#00e5ff"/><stop offset="1" stop-color="#48f8ff"/></linearGradient>
+<linearGradient id="blue" x2="0" y2="1"><stop stop-color="#4fb4ff"/><stop offset=".45" stop-color="#1f7cf0"/><stop offset="1" stop-color="#0b46c4"/></linearGradient>
+<linearGradient id="blueRim" x2="0" y2="1"><stop stop-color="#bfe6ff"/><stop offset="1" stop-color="#3aa0ff"/></linearGradient>
+<linearGradient id="fin" x2="0" y2="1"><stop stop-color="#5fd0ff"/><stop offset="1" stop-color="#1a5fd8"/></linearGradient>
+<linearGradient id="pink" x2="0" y2="1"><stop stop-color="#ff5fd6"/><stop offset="1" stop-color="#b0128f"/></linearGradient>
+<linearGradient id="go" x2="0" y2="1"><stop stop-color="#45f27e"/><stop offset=".45" stop-color="#12c255"/><stop offset="1" stop-color="#067a34"/></linearGradient>
+<linearGradient id="off" x2="0" y2="1"><stop stop-color="#4a4670"/><stop offset=".5" stop-color="#2a2648"/><stop offset="1" stop-color="#1a1636"/></linearGradient>
+<linearGradient id="on" x2="0" y2="1"><stop stop-color="#7a2bb8"/><stop offset=".5" stop-color="#3d1480"/><stop offset="1" stop-color="#22095a"/></linearGradient>
+<radialGradient id="disc" cx=".5" cy=".38" r=".62"><stop stop-color="#3a3a74"/><stop offset=".6" stop-color="#14123a"/><stop offset="1" stop-color="#0b0420"/></radialGradient><clipPath id="clip"><path d="M 13,4 H 83 Q 92,4 92,13 V 13 Q 92,22 83,22 H 13 Q 4,22 4,13 V 13 Q 4,4 13,4 Z"/></clipPath></defs>
+<path d="M 13,4 H 83 Q 92,4 92,13 V 13 Q 92,22 83,22 H 13 Q 4,22 4,13 V 13 Q 4,4 13,4 Z" fill="none" stroke="#00caff" stroke-opacity=".14" stroke-width="9" stroke-linejoin="round"/>
+<path d="M 13,4 H 83 Q 92,4 92,13 V 13 Q 92,22 83,22 H 13 Q 4,22 4,13 V 13 Q 4,4 13,4 Z" fill="none" stroke="#00e5ff" stroke-opacity=".26" stroke-width="5" stroke-linejoin="round"/><path d="M 13,4 H 83 Q 92,4 92,13 V 13 Q 92,22 83,22 H 13 Q 4,22 4,13 V 13 Q 4,4 13,4 Z" fill="url(#body)" stroke="url(#rim)" stroke-width="2" stroke-linejoin="round"/></svg>

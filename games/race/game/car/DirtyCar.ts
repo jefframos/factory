@@ -26,10 +26,54 @@ export const DABS = { strength: 1.5, spacing: 0.3, most: 0.1, jump: 5 };
 
 /** A car's look as kept (My Cars): its paint (PaintLayer's strokes, as text), its details, its stripes. */
 export interface CarStyle {
+    /** The whole body repainted this colour (its shades kept: a two-tone car stays two-tone); none: its own paint. */
+    body?: number | null;
     paint: string;
     decals: { kind: number; at: number[]; n: number[]; size: number; color: number; angle: number }[];
     racing: number | null;
     side: number | null;
+}
+
+/**
+ * Every car (the player's, the rivals', painted or as they come, the garage's): lighter (times) and more vivid (its
+ * colours pulled away from their grey: 1 as they are). The race's look (its synthwave night dims them).
+ */
+export const CAR_LOOK = { light: 1.2, vivid: 1.3 };
+/** The look in a car's fragment shader: `outgoingLight` lighter and more vivid. */
+const CAR_LOOK_GLSL = 'max(vec3(0.0), mix(vec3(dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722))), outgoingLight, uCarVivid)) * uCarLight';
+
+/** CAR_LOOK on every car now (its debug changed). */
+export function applyCarLook(): void {
+    SHARED.uCarLight.value = CAR_LOOK.light;
+    SHARED.uCarVivid.value = CAR_LOOK.vivid;
+}
+
+/**
+ * The same look on a car model as it comes (a rival in its own colours: not the car wash's car): its materials changed
+ * once (shared by every copy), the same uniforms.
+ */
+export function carLookOn(model: THREE.Object3D): void {
+    model.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        for (const material of ([] as THREE.Material[]).concat(mesh.material)) {
+            if (material.userData.carLook) continue;
+            material.userData.carLook = true;
+            material.onBeforeCompile = (shader) => {
+                shader.uniforms.uCarLight = SHARED.uCarLight;
+                shader.uniforms.uCarVivid = SHARED.uCarVivid;
+                shader.fragmentShader = shader.fragmentShader
+                    .replace('void main() {', 'uniform float uCarLight;\nuniform float uCarVivid;\nvoid main() {')
+                    .replace('#include <opaque_fragment>', `outgoingLight = ${CAR_LOOK_GLSL};\n#include <opaque_fragment>`);
+            };
+            material.needsUpdate = true;
+        }
+    });
+}
+
+/** Every car's shine (the garage mirrored in it, its highlight): 1 as it is; less for a picture. */
+export function setShine(value: number): void {
+    SHARED.uShine.value = value;
 }
 
 /** No paint yet (until a car's first painted: its texture's made then). */
@@ -82,6 +126,7 @@ export const WORK: Record<Tool, Partial<Record<Layer, number>>> = {
     wax: { bare: 1 },
     spray: { coat: 1 },
     detail: {},
+    bucket: {},
 };
 /** Where crust is (a noise over the car, more low down and on the wheels): over this much of it, roughly. */
 export const CRUST = { scale: 1.7, low: 0.55, wheels: 0.3, over: 0.78 };
@@ -137,6 +182,11 @@ const SHARED = {
     uGrime: { value: new THREE.Color(LOOK.grime) },
     uGrimeAmount: { value: LOOK.grimeAmount },
     uGrimeScale: { value: LOOK.grimeScale },
+    /** How much it shines (the garage mirrored in it, its highlight): 1 as it is; less for a picture (the editor's: a shine washes a small picture out). */
+    uShine: { value: 1 },
+    /** Every car lighter (times) and its colours stronger (1: as it is; more: more vivid) (CAR_LOOK). */
+    uCarLight: { value: 1 },
+    uCarVivid: { value: 1 },
     uWaxRefl: { value: LOOK.waxRefl },
     uWaxSpec: { value: LOOK.waxSpec },
     uWaxDull: { value: LOOK.waxDull },
@@ -432,6 +482,12 @@ export class DirtyCar {
         return points;
     }
 
+    /** Every part done already, quietly (a car that comes in clean: the garage's): none of them flashes or counts as just done. */
+    public allDone(): void {
+        this.takeDone(true);
+        this.uniforms.flash.value.fill(-100);
+    }
+
     /** The parts done since it was last asked (each flashes now); `all`: every part, done or not (it's finished). */
     public takeDone(all = false): number[] {
         const now = performance.now() / 1000;
@@ -621,6 +677,7 @@ export class DirtyCar {
             })),
             racing: u.racing.value ? u.racingColor.value.getHex() : null,
             side: u.side.value ? u.sideColor.value.getHex() : null,
+            body: u.painted.value ? u.paint.value.getHex() : null,
         };
     }
 
@@ -645,6 +702,8 @@ export class DirtyCar {
         this.syncDecals();
         this.setStripe('racing', style.racing ?? null);
         this.setStripe('side', style.side ?? null);
+        // (Only a look that says: older kept looks leave a finish's colour as it is.)
+        if (style.body !== undefined) this.paint(style.body);
     }
 
     /** The paint's texture (made the first time it's wanted; none without a renderer). */
@@ -1706,6 +1765,9 @@ uniform vec3 uGrime;
 uniform float uGrimeAmount;
 uniform float uGrimeScale;
 uniform float uWaxOn;
+uniform float uShine;
+uniform float uCarLight;
+uniform float uCarVivid;
 uniform float uWaxRefl;
 uniform float uWaxSpec;
 uniform float uWaxDull;
@@ -1843,13 +1905,13 @@ if (int(vMat + 0.5) == 0) {
     float base = uRefl[stuff] + gWax * uWaxRefl;
     if (rare) base = max(base, uFinish.y);
     float mirror = base + (1.0 - base) * pow(1.0 - facing, 5.0) * (1.0 - rough);
-    mirror *= max(1.0 - gMud, vWet * 0.6) * (1.0 - gGrime) * dull;
+    mirror *= max(1.0 - gMud, vWet * 0.6) * (1.0 - gGrime) * dull * uShine;
     vec3 bounce = inverseTransformDirection(reflect(-eye, normal), viewMatrix);
     vec3 env = textureLod(uEnv, bounce, rough * uEnvBlur).rgb;
     env = mix(env, env * diffuseColor.rgb, rare ? uFinish.x : uMetal[stuff]);
     outgoingLight = mix(outgoingLight * uBase[stuff], env, clamp(mirror, 0.0, 1.0));
     vec3 lit = normalize(normalize(vec3(0.35, 0.8, 0.45)) + eye);
-    outgoingLight += vec3(1.0) * pow(max(dot(normal, lit), 0.0), mix(220.0, 6.0, rough)) * uSpec[stuff] * (1.0 + gWax * uWaxSpec) * dull * (1.0 - gMud) * (1.0 - gGrime);
+    outgoingLight += vec3(1.0) * pow(max(dot(normal, lit), 0.0), mix(220.0, 6.0, rough)) * uSpec[stuff] * (1.0 + gWax * uWaxSpec) * dull * (1.0 - gMud) * (1.0 - gGrime) * uShine;
     outgoingLight += diffuseColor.rgb * uGlow[stuff] * (1.0 - gMud);
     if (rare) {
         float clear = (1.0 - gMud) * (1.0 - gGrime);
@@ -1895,6 +1957,8 @@ if (int(vMat + 0.5) == 0) {
         outgoingLight += vec3(1.0, 0.42, 0.08) * smoothstep(0.05, 0.3, left) * pulse * uRevealOn * uWash * (1.0 - vArch);
     }
 }
+// Every car: lighter, its colours stronger (CAR_LOOK).
+outgoingLight = ${CAR_LOOK_GLSL};
 #include <opaque_fragment>`);
     };
     return material;

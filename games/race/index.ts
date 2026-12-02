@@ -1,6 +1,7 @@
-// CLEAN: run a car-cleaning place. A dirty car drives in; scrub it clean with the sponge; it drives off shining, the next
-// comes in (see README.md).
+// RACE: an arcade racer down an endless road. Race five rivals to the flag, collect coins, nitro and boosts; between
+// races, the garage (behind a roller door): upgrade the car's speed, acceleration, handling and weight, and paint it.
 
+import { SynthAudio } from './game/audio/SynthAudio';
 import { Game } from 'core/Game';
 import HtmlLoader from 'core/loader/HtmlLoader';
 import PlatformHandler from 'core/platforms/PlatformHandler';
@@ -22,7 +23,11 @@ import RaceScene from './game/scenes/RaceScene';
 import CleanScene, { GARAGE } from './game/scenes/CleanScene';
 import { SceneSwap } from './game/scenes/SceneSwap';
 import { RaceProgress } from './game/data/RaceProgress';
-import { CleanAnalytics } from './game/analytics/CleanAnalytics';
+import { DoorTransition } from './game/ui/DoorTransition';
+import { RaceAnalytics } from './game/analytics/RaceAnalytics';
+import { Gameplay } from './game/data/Gameplay';
+import { variationOf } from './game/data/RaceCars';
+import { makePictures, VariationMaker } from './game/ui/VariationMaker';
 
 type PlatformConfigEntry = { gameId?: string; enableAds?: boolean; folderPath?: string };
 
@@ -30,10 +35,12 @@ const FONTS = ['Baloo2-ExtraBold'];
 /** The longest the loading screen waits for the first car (the garage's there without it). */
 const MAX_SCENE_WAIT_MS = 8000;
 
-export default class CleanGame extends Game {
+export default class RaceGame extends Game {
     private gameContainer = new PIXI.Container();
     private sceneManager!: SceneSwap;
     private loaderScene: HtmlLoader;
+    /** The garage door between the race and the garage (made once the HUD's pictures are loaded: its sign is one). */
+    private door: DoorTransition | null = null;
 
     public constructor() {
         super({ resolution: Math.min(2, devicePixelRatio), backgroundAlpha: 0 }, false);
@@ -58,6 +65,18 @@ export default class CleanGame extends Game {
             MyCars.begin();
             CarCollection.begin();
             CleanAudio.initialize(this.folderPath);
+            // (The music made now, off line, so it plays at the first touch: the garage's first with ?garage=1.)
+            SynthAudio.prepare(Game.debugParams.garage ? 'garage' : 'race');
+            // (The music on a touch or a key, wherever: no browser plays any before one. Asked again, nothing new.)
+            // (And the sound let out at once: the engine heard from the first race on.)
+            for (const type of ['pointerdown', 'pointerup', 'touchend', 'keydown']) {
+                window.addEventListener(type, () => {
+                    // (The session begins on the first touch or key, wherever.)
+                    RaceAnalytics.begin();
+                    SynthAudio.unlock();
+                    CleanAudio.startMusic();
+                }, { capture: true });
+            }
             PlatformHandler.instance.platform.startLoad();
             this.stageContainer.addChild(this.gameContainer);
             this.sceneManager = new SceneSwap(this, this.gameContainer);
@@ -80,26 +99,84 @@ export default class CleanGame extends Game {
             this.sceneManager.add('race', scene);
             this.sceneManager.add('garage', garage);
             GARAGE.on = true;
-            let garageBuilt = false;
-            scene.onGarage = () => {
+            const door = new DoorTransition();
+            this.door = door;
+            // (Over every layer of the UI, the popups' too: nothing a scene adds goes in front of it.)
+            this.overlayContainer.addChild(door);
+            // (Each way through the garage door: it comes down, the other scene's made ready behind it, it goes up.)
+            scene.onGarage = () => void door.play(async () => {
+                // (The garage: not gameplay.)
+                Gameplay.setBlocked('garage', true);
+                RaceAnalytics.step('garage');
+                // (In from a race: the cars first.)
+                GARAGE.tab = 'cars';
                 GARAGE.vehicle = RaceProgress.vehicle;
+                GARAGE.car = RaceProgress.car;
                 GARAGE.style = RaceProgress.style;
                 this.sceneManager.show('garage');
-                // (Built just now, it brought the car in itself; after that, the car's brought in again each visit.)
-                if (garageBuilt) garage.openGarage();
-                garageBuilt = true;
-            };
-            GARAGE.onRace = (vehicle, style) => {
+                SynthAudio.setTrack('garage');
+                await garage.openGarage();
+            });
+            // (Off to race: an ad break first, if the platform wants one (a natural break between races).)
+            GARAGE.onRace = (vehicle, style) => void Gameplay.commercialBreak().then(() => door.play(async () => {
+                Gameplay.setBlocked('garage', false);
                 RaceProgress.setCar(vehicle, style);
                 this.sceneManager.show('race');
-                scene.fromGarage();
-            };
+                SynthAudio.setTrack('race');
+                await scene.fromGarage();
+            }));
+            // The variation maker (opened by the editor: `?variation=<car>`): the garage with that car, nothing else.
+            const editor = String(Game.debugParams.editor ?? 'http://localhost:4740');
+            // The picture maker (opened by the editor: `?pictures=missing|all`): every variation's picture, in the garage.
+            if (Game.debugParams.pictures) {
+                GARAGE.tab = 'paint';
+                GARAGE.onRace = () => undefined;
+                this.sceneManager.show('garage');
+                this.sceneManager.resize();
+                PlatformHandler.instance.platform.loadFinished();
+                this.loaderScene.hide();
+                await makePictures(garage, editor, String(Game.debugParams.pictures));
+                return;
+            }
+            const making = Game.debugParams.variation;
+            if (making) {
+                const car = String(making);
+                const id = Game.debugParams.id !== undefined ? String(Game.debugParams.id) : null;
+                const made = id ? variationOf(car, id) : undefined;
+                GARAGE.vehicle = car;
+                GARAGE.style = made?.style ?? null;
+                GARAGE.tab = 'paint';
+                // (No race from here: the look's saved to the editor.)
+                GARAGE.onRace = () => undefined;
+                this.sceneManager.show('garage');
+                this.sceneManager.resize();
+                await garage.openGarage();
+                new VariationMaker(garage, car, made ? made.id : null, made?.name ?? '', editor);
+                PlatformHandler.instance.platform.loadFinished();
+                this.loaderScene.hide();
+                return;
+            }
+            // (?garage=1: straight into the garage, the player's car in it; its flag goes racing as ever.)
+            if (Game.debugParams.garage) {
+                Gameplay.setBlocked('garage', true);
+                SynthAudio.setTrack('garage');
+                GARAGE.vehicle = RaceProgress.vehicle;
+                GARAGE.car = RaceProgress.car;
+                GARAGE.style = RaceProgress.style;
+                this.sceneManager.show('garage');
+                this.sceneManager.resize();
+                await garage.openGarage();
+                PlatformHandler.instance.platform.loadFinished();
+                this.loaderScene.hide();
+                CleanAudio.loadInBackground();
+                return;
+            }
             this.sceneManager.show('race');
             this.sceneManager.resize();
             await Promise.race([scene.ready, new Promise((resolve) => window.setTimeout(resolve, MAX_SCENE_WAIT_MS))]);
             PlatformHandler.instance.platform.loadFinished();
             this.loaderScene.hide();
-            CleanAnalytics.loaded(performance.now() / 1000);
+            RaceAnalytics.loaded(performance.now() / 1000);
             // (The sounds after the first screen: nothing in its way.)
             CleanAudio.loadInBackground();
         } catch (error) {
@@ -118,7 +195,8 @@ export default class CleanGame extends Game {
     protected override onResize(): void {
         super.onResize();
         this.sceneManager?.resize();
+        this.door?.resize();
     }
 }
 
-new CleanGame();
+new RaceGame();

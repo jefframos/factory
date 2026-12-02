@@ -1,0 +1,119 @@
+{
+  "position-panel": {
+    "svg": "panels/position-panel.svg",
+    "png": "panels/position-panel.png",
+    "logicalSize": [
+      240,
+      126
+    ],
+    "textureScale": 2
+  },
+  "position-label": {
+    "svg": "panels/position-label.svg",
+    "png": "panels/position-label.png",
+    "logicalSize": [
+      160,
+      32
+    ],
+    "textureScale": 2
+  },
+  "progress-track": {
+    "svg": "panels/progress-track.svg",
+    "png": "panels/progress-track.png",
+    "logicalSize": [
+      640,
+      32
+    ],
+    "textureScale": 2
+  },
+  "money-panel": {
+    "svg": "panels/money-panel.svg",
+    "png": "panels/money-panel.png",
+    "logicalSize": [
+      256,
+      76
+    ],
+    "textureScale": 2
+  },
+  "pause-button": {
+    "svg": "panels/pause-button.svg",
+    "png": "panels/pause-button.png",
+    "logicalSize": [
+      96,
+      96
+    ],
+    "textureScale": 2
+  },
+  "fuel-track": {
+    "svg": "panels/fuel-track.svg",
+    "png": "panels/fuel-track.png",
+    "logicalSize": [
+      58,
+      280
+    ],
+    "textureScale": 2
+  },
+  "speed-panel": {
+    "svg": "panels/speed-panel.svg",
+    "png": "panels/speed-panel.png",
+    "logicalSize": [
+      380,
+      110
+    ],
+    "textureScale": 2
+  },
+  "nitro-button": {
+    "svg": "panels/nitro-button.svg",
+    "png": "panels/nitro-button.png",
+    "logicalSize": [
+      144,
+      132
+    ],
+    "textureScale": 2
+  },
+  "nitro-track": {
+    "svg": "panels/nitro-track.svg",
+    "png": "panels/nitro-track.png",
+    "logicalSize": [
+      32,
+      132
+    ],
+    "textureScale": 2
+  },
+  "fuel-segment": {
+    "svg": "panels/fuel-segment.svg",
+    "png": "panels/fuel-segment.png",
+    "logicalSize": [
+      48,
+      14
+    ],
+    "textureScale": 2
+  },
+  "speed-segment": {
+    "svg": "panels/speed-segment.svg",
+    "png": "panels/speed-segment.png",
+    "logicalSize": [
+      18,
+      28
+    ],
+    "textureScale": 2
+  },
+  "progress-marker": {
+    "svg": "panels/progress-marker.svg",
+    "png": "panels/progress-marker.png",
+    "logicalSize": [
+      32,
+      32
+    ],
+    "textureScale": 2
+  },
+  "progress-fill": {
+    "svg": "panels/progress-fill.svg",
+    "png": "panels/progress-fill.png",
+    "logicalSize": [
+      512,
+      10
+    ],
+    "textureScale": 2
+  }
+}

@@ -9,6 +9,7 @@ import { Howl, Howler } from 'howler';
 import { SaveStorage } from 'core/platforms/SaveStorage';
 import PlatformHandler from 'core/platforms/PlatformHandler';
 import SoundManager from 'core/audio/SoundManager';
+import { SYNTH, SynthAudio } from './SynthAudio';
 
 /** The music and the sound effects, each 'on' or 'off' (kept). */
 const MUSIC_KEY = 'race.music';
@@ -69,11 +70,14 @@ let path = '';
 let musicOff = false;
 let sfxOff = false;
 let paused = false;
+/** Hushed for an ad (Gameplay.commercialBreak). */
+let hushed = false;
 
 /** Howler's mute: the platform's mute (always wins) or the game being hidden. The music's own switch mutes the music. */
 function applyMute(): void {
-    Howler.mute(paused || SoundManager.instance.platformMuted);
+    Howler.mute(paused || hushed || SoundManager.instance.platformMuted);
     music?.mute(musicOff);
+    SynthAudio.setMusicMuted(musicOff);
 }
 
 export const CleanAudio = {
@@ -83,6 +87,7 @@ export const CleanAudio = {
         path = `./${folder}/audio/`;
         musicOff = SaveStorage.getItem(MUSIC_KEY) === 'off';
         sfxOff = SaveStorage.getItem(SFX_KEY) === 'off';
+        SynthAudio.setSfxMuted(sfxOff);
         applyMute();
         PlatformHandler.instance.onPause.add(() => {
             paused = true;
@@ -120,6 +125,11 @@ export const CleanAudio = {
     /** Plays one of its takes; `loud`: times its volume, `pitch`: times its pitch. */
     play(name: SoundName, loud = 1, pitch = 1): void {
         if (sfxOff) return;
+        // (The synth's own, when it's on: SynthAudio.)
+        if (SYNTH.on) {
+            SynthAudio.play(name, loud, pitch);
+            return;
+        }
         const sound: Sound = SOUNDS[name];
         const howl = loaded.get(sound.files[Math.floor(Math.random() * sound.files.length)]);
         if (!howl || howl.state() !== 'loaded') return;
@@ -162,6 +172,11 @@ export const CleanAudio = {
 
     /** The music comes in (the player's touched: no browser plays any before that). Once. */
     startMusic(): void {
+        // (The synth's tracks, when it's on: SynthAudio.)
+        if (SYNTH.on && SYNTH.music) {
+            SynthAudio.startMusic();
+            return;
+        }
         musicWanted = true;
         if (music || !soundsIn) return;
         music = new Howl({ src: [`${path}${MUSIC.file}.mp3`], volume: 0, loop: true });
@@ -180,6 +195,12 @@ export const CleanAudio = {
         return !sfxOff;
     },
 
+    /** All sound hushed (an ad on) or back. */
+    hush(on: boolean): void {
+        hushed = on;
+        applyMute();
+    },
+
     /** The music on or off (kept). */
     setMusic(on: boolean): void {
         musicOff = !on;
@@ -190,6 +211,7 @@ export const CleanAudio = {
     /** The sound effects on or off (kept). */
     setSfx(on: boolean): void {
         sfxOff = !on;
+        SynthAudio.setSfxMuted(sfxOff);
         SaveStorage.setItem(SFX_KEY, on ? 'on' : 'off');
     },
 };

@@ -241,7 +241,7 @@ export function foldable(title: PIXI.Container, body: PIXI.Container, open = fal
  * The tools' pictures (tools/bake-icons.py: cleaned, outlined, a drop shadow): `hud_tool_<tool>` for the dock, and a small
  * one (`_s`, a thicker outline) for the tasks and stages.
  */
-const TOOL_ICON: Partial<Record<Tool, string>> = { sponge: 'sponge', washer: 'washer', cloth: 'cloth', wax: 'wax', spray: 'spray', detail: 'detail' };
+const TOOL_ICON: Partial<Record<Tool, string>> = { sponge: 'sponge', washer: 'washer', cloth: 'cloth', wax: 'wax', spray: 'spray', detail: 'detail', bucket: 'bucket' };
 /** At this size or under, the small picture. */
 const SMALL_ICON = 64;
 

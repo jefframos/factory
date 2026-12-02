@@ -2,7 +2,9 @@
 // into the vertices (no texture ships; its lights' too, from their own map), each face its own vertices so its colour stays
 // flat; quantized, small. Each vertex says which wheel it's of (_WHEEL: 0 the body), for the wheels to roll; and what
 // each face is made of (_MAT: paint, glass, chrome, rubber, plastic, light), for the game's materials.
-// node games/clean/tools/build-cars.mjs, then `npm run models` (GAME=clean).
+// node games/race/tools/build-cars.mjs [Car_24 Car_38 ...: only those], then `npm run models` (GAME=race).
+// A car whose paint the rule gets wrong (a grey car: its body in the grey columns the rule calls plastic and chrome) has
+// its own cells (CELLS_BY_CAR); tools/car-cells.mjs shows a car's cells, how high each sits, how much is roof.
 //
 // Out: raw-assets/models/cars{m}/<name>.glb, in the kit's own units (the game sizes and places them).
 import { NodeIO } from '@gltf-transform/core';
@@ -46,10 +48,31 @@ function stuffOf(cx, cy, emissive, wheel) {
     return MAT.paint;
 }
 const CELLS = 32;
+/**
+ * The cars the rule gets wrong, their cells by hand ("column,row" of the grid): what each is (the rest by the rule). Their
+ * bodies are greys (the rule's plastic and chrome): those cells paint; their glass in a column the rule doesn't know;
+ * their number plates (white, low) plastic, not paint.
+ */
+const CELLS_BY_CAR = {
+    Car_24: { paint: ['28,23', '28,24', '28,25'], glass: ['9,20', '9,21', '9,22'], plastic: ['28,18'] },
+    Car_38: { paint: ['28,25', '28,26', '28,29'] },
+    Car_40: { paint: ['27,26', '27,27', '27,28'] },
+    Car_43: { paint: ['28,27', '28,28', '28,29'], plastic: ['28,18', '28,19'] },
+};
+/** A face's stuff on this car: its own cells first, then the rule. */
+function stuffFor(car, cx, cy, emissive, wheel) {
+    if (!emissive && !wheel) {
+        const own = CELLS_BY_CAR[car];
+        for (const [stuff, cells] of Object.entries(own ?? {})) if (cells.includes(`${cx},${cy}`)) return MAT[stuff];
+    }
+    return stuffOf(cx, cy, emissive, wheel);
+}
+/** Only these (the command line's kit names), or all. */
+const ONLY = process.argv.slice(2);
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 fs.mkdirSync(out, { recursive: true });
 
-for (const { name, file } of VEHICLES) {
+for (const { name, file } of VEHICLES.filter((vehicle) => !ONLY.length || ONLY.includes(vehicle.name))) {
     const doc = await io.read(`${KIT}/${name}.glb`);
     const root = doc.getRoot();
     root.listAnimations().forEach((animation) => animation.dispose());
@@ -82,7 +105,7 @@ for (const { name, file } of VEHICLES) {
                 const x = Math.min(info.width - 1, Math.max(0, Math.floor((u - Math.floor(u)) * info.width)));
                 const y = Math.min(info.height - 1, Math.max(0, Math.floor((v - Math.floor(v)) * info.height)));
                 for (let k = 0; k < 3; k++) for (let c = 0; c < 3; c++) colors[(i + k) * 3 + c] = linear(data[(y * info.width + x) * 4 + c] / 255) * factor[c];
-                const kind = stuffOf(Math.floor((u - Math.floor(u)) * CELLS), Math.floor((v - Math.floor(v)) * CELLS), emissive, wheelOf.has(mesh));
+                const kind = stuffFor(name, Math.floor((u - Math.floor(u)) * CELLS), Math.floor((v - Math.floor(v)) * CELLS), emissive, wheelOf.has(mesh));
                 stuff.fill(kind, i, i + 3);
             }
         } else for (let i = 0; i < count; i++) for (let c = 0; c < 3; c++) colors[i * 3 + c] = factor[c];
