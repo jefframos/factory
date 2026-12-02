@@ -1,0 +1,7 @@
+Ad slots
+Let’s add more items to the shop that can be obtained via rewards. Let’s also add rewards that remain visible to players throughout the game, so they can be accessed at any moment (e.g., a "Wheel of Fortune" or other types of boosts).
+Rewards are the most valuable type of advertising, and it accounts for the majority of the game's revenue.
+
+Let’s add interstitials when modal windows are closed and during natural pauses, with no cooldown.
+The goal here is to increase the frequency of ad impressions and boost revenue, especially since YouTube is currently not filling all available ad slots.
+YouTube’s system automatically determines the frequency of ad displays based on user experience. A larger number of ad calls allows the system to operate more efficiently, while ensuring that ads are not shown too frequently.

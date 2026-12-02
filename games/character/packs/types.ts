@@ -14,8 +14,31 @@ export interface CustomizationField {
     range?: { min: number; max: number; step: number };
 }
 
+/**
+ * Procedural limb layer: carry poses are body-relative; climbing poses ('ledge', 'ladder') take world
+ * targets for the hands and optionally the feet, and replace locomotion with a still body pose.
+ */
+export type HoldPose =
+    | { kind: 'none' }
+    | { kind: 'one-hand'; radius: number }
+    | { kind: 'two-hand'; radius: number }
+    | { kind: 'ledge' | 'ladder'; left: THREE.Vector3; right: THREE.Vector3; leftFoot?: THREE.Vector3; rightFoot?: THREE.Vector3 };
+
+/** Rest-pose proportions measured from the rig, in world units. */
+export interface CharacterMetrics {
+    height: number;
+    shoulder: number;
+    shoulderWidth: number;
+    arm: number;
+    /** Distance between the hip joints. */
+    hipWidth: number;
+    /** Ankle (Foot bone) height above the soles. */
+    ankle: number;
+}
+
 export interface CharacterInstance {
     readonly root: THREE.Group;
+    readonly metrics: CharacterMetrics;
     readonly state: AnimationState | 'swing';
     readonly busy: boolean;
     readonly movementLocked: boolean;
@@ -25,6 +48,10 @@ export interface CharacterInstance {
     setSwingStance(settings?: SwingSettings, support?: THREE.Object3D): void;
     cancelAction(): void;
     setArmed(armed: boolean): void;
+    /** Pass `from` on pickup so the hands start at the object and travel into the carry pose. */
+    setHold(pose: HoldPose, from?: THREE.Vector3): void;
+    /** World position for the held object after the latest update; false when nothing is held. */
+    holdPoint(target: THREE.Vector3): boolean;
     update(delta: number, movement: number, grounded: boolean, verticalVelocity: number): void;
     dispose(): void;
 }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { parseSwing, type SwingSettings } from './swing-config';
 
-interface Arm {
+export interface Arm {
     upper: THREE.Bone;
     forearm: THREE.Bone;
     hand: THREE.Bone;
@@ -75,6 +75,127 @@ function bone(root: THREE.Object3D, name: string): THREE.Bone {
     return result;
 }
 
+export function createArm(root: THREE.Object3D, side: 'Left' | 'Right'): Arm {
+    const upper = bone(root, `${side}Arm`);
+    const forearm = bone(root, `${side}ForeArm`);
+    const hand = bone(root, `${side}Hand`);
+    let skeleton: THREE.Skeleton | undefined;
+    root.traverse((object) => {
+        if (object instanceof THREE.SkinnedMesh && object.skeleton.bones.includes(upper)) skeleton = object.skeleton;
+    });
+    const bind = (joint: THREE.Bone) => {
+        const index = skeleton?.bones.indexOf(joint) ?? -1;
+        const inverse = index < 0 ? undefined : skeleton?.boneInverses[index];
+        if (!inverse) throw new Error(`Missing bind transform for ${joint.name}`);
+        return inverse.clone().invert();
+    };
+    const upperBind = bind(upper);
+    const forearmBind = bind(forearm);
+    const handBind = bind(hand);
+    const finger = root.getObjectByName(`${side}HandMiddle1`) ?? root.getObjectByName(`${side}HandIndex1`);
+    const thumb = bone(root, `${side}HandThumb1`);
+    if (!(finger instanceof THREE.Bone)) throw new Error(`Missing ${side} finger bind transform`);
+    const handInverse = handBind.clone().invert();
+    const palmVector = new THREE.Vector3().setFromMatrixPosition(bind(finger)).applyMatrix4(handInverse);
+    const fingers = palmVector.clone().normalize();
+    const thumbSide = new THREE.Vector3().setFromMatrixPosition(bind(thumb)).applyMatrix4(handInverse).projectOnPlane(fingers).normalize();
+    const palmNormal = thumbSide.clone().cross(fingers).normalize();
+    const axis = (from: THREE.Matrix4, to: THREE.Matrix4) => new THREE.Vector3()
+        .setFromMatrixPosition(to).applyMatrix4(from.clone().invert()).normalize();
+    const rotation = (matrix: THREE.Matrix4) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(matrix));
+    return {
+        upper, forearm, hand, upperBind: rotation(upperBind), forearmBind: rotation(forearmBind),
+        handLocal: rotation(forearmBind.clone().invert().multiply(handBind)),
+        upperAxis: axis(upperBind, forearmBind), forearmAxis: axis(forearmBind, handBind),
+        palmFrame: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(palmNormal, thumbSide, fingers)),
+        palmVector, palmNormal,
+    };
+}
+
+/** Hip/knee/ankle chain shaped like an `Arm` so `solveArm` can place feet. Palm fields are unused. */
+export function createLeg(root: THREE.Object3D, side: 'Left' | 'Right'): Arm {
+    const upper = bone(root, `${side}UpLeg`);
+    const forearm = bone(root, `${side}Leg`);
+    const hand = bone(root, `${side}Foot`);
+    let skeleton: THREE.Skeleton | undefined;
+    root.traverse((object) => {
+        if (object instanceof THREE.SkinnedMesh && object.skeleton.bones.includes(upper)) skeleton = object.skeleton;
+    });
+    const bind = (joint: THREE.Bone) => {
+        const index = skeleton?.bones.indexOf(joint) ?? -1;
+        const inverse = index < 0 ? undefined : skeleton?.boneInverses[index];
+        if (!inverse) throw new Error(`Missing bind transform for ${joint.name}`);
+        return inverse.clone().invert();
+    };
+    const upperBind = bind(upper);
+    const forearmBind = bind(forearm);
+    const footBind = bind(hand);
+    const axis = (from: THREE.Matrix4, to: THREE.Matrix4) => new THREE.Vector3()
+        .setFromMatrixPosition(to).applyMatrix4(from.clone().invert()).normalize();
+    const rotation = (matrix: THREE.Matrix4) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(matrix));
+    return {
+        upper, forearm, hand, upperBind: rotation(upperBind), forearmBind: rotation(forearmBind),
+        handLocal: rotation(forearmBind.clone().invert().multiply(footBind)),
+        upperAxis: axis(upperBind, forearmBind), forearmAxis: axis(forearmBind, footBind),
+        palmFrame: new THREE.Quaternion(), palmVector: new THREE.Vector3(), palmNormal: new THREE.Vector3(0, 1, 0),
+    };
+}
+
+export type SetWorldRotation = (joint: THREE.Bone, rotation: THREE.Quaternion, weight: number) => void;
+
+/** Two-bone arm IK. Without a hand rotation the wrist keeps its bind bend relative to the forearm. */
+export function solveArm(
+root: THREE.Object3D, arm: Arm, target: THREE.Vector3, rotation: THREE.Quaternion | undefined,
+pole: THREE.Vector3, weight: number, alignGrip: boolean, setWorld: SetWorldRotation,
+): void {
+    const shoulder = arm.upper.getWorldPosition(new THREE.Vector3());
+    const elbow = arm.forearm.getWorldPosition(new THREE.Vector3());
+    const wrist = arm.hand.getWorldPosition(new THREE.Vector3());
+    const a = shoulder.distanceTo(elbow);
+    const b = elbow.distanceTo(wrist);
+    if (a < 0.001 || b < 0.001) throw new Error('Procedural arm segments must have nonzero length');
+    const direction = target.clone().sub(shoulder);
+    const distance = THREE.MathUtils.clamp(direction.length(), Math.abs(a - b) + 0.001, (a + b) * 0.98);
+    if (direction.lengthSq() < 0.000001) direction.copy(pole).negate();
+    direction.normalize();
+    const bend = pole.clone().projectOnPlane(direction);
+    if (bend.lengthSq() < 0.000001) bend.set(0, 0, 1).projectOnPlane(direction);
+    bend.normalize();
+    const along = (a * a + distance * distance - b * b) / (2 * distance);
+    const offset = Math.sqrt(Math.max(0, a * a - along * along));
+    const elbowTarget = shoulder.clone().addScaledVector(direction, along).addScaledVector(bend, offset);
+    const handTarget = shoulder.clone().addScaledVector(direction, distance);
+    const rootRotation = root.getWorldQuaternion(new THREE.Quaternion());
+    const aim = (joint: THREE.Bone, bind: THREE.Quaternion, axis: THREE.Vector3, desired: THREE.Vector3) => {
+        const reference = rootRotation.clone().multiply(bind);
+        const delta = new THREE.Quaternion().setFromUnitVectors(axis.clone().applyQuaternion(reference), desired.normalize());
+        setWorld(joint, delta.multiply(reference), weight);
+    };
+    // Aim from bind orientation each frame; never accumulate local Euler twists.
+    aim(arm.upper, arm.upperBind, arm.upperAxis, elbowTarget.sub(shoulder));
+    const actualElbow = arm.forearm.getWorldPosition(new THREE.Vector3());
+    const forearmDirection = handTarget.sub(actualElbow).normalize();
+    if (alignGrip && rotation) {
+        // Carry grip roll in the forearm instead of correcting an unrelated bind roll at the wrist.
+        const reference = rotation.clone().multiply(arm.handLocal.clone().invert());
+        const correction = new THREE.Quaternion().setFromUnitVectors(
+            arm.forearmAxis.clone().applyQuaternion(reference), forearmDirection,
+        );
+        setWorld(arm.forearm, correction.multiply(reference), weight);
+    } else {
+        aim(arm.forearm, arm.forearmBind, arm.forearmAxis, forearmDirection);
+    }
+    const parentRotation = arm.forearm.getWorldQuaternion(new THREE.Quaternion());
+    if (!rotation) {
+        setWorld(arm.hand, parentRotation.multiply(arm.handLocal), weight);
+        return;
+    }
+    const local = parentRotation.clone().invert().multiply(rotation);
+    const angle = arm.handLocal.angleTo(local);
+    const limited = arm.handLocal.clone().slerp(local, Math.min(1, THREE.MathUtils.degToRad(alignGrip ? 35 : 90) / Math.max(angle, 0.00001)));
+    setWorld(arm.hand, parentRotation.multiply(limited), weight);
+}
+
 export class ProceduralSwing {
     private elapsed = 0;
     private speed = 1;
@@ -98,7 +219,7 @@ export class ProceduralSwing {
         if (!Number.isFinite(speed) || speed <= 0) throw new Error('Swing playback speed must be positive and finite');
         if (!this.root.getObjectByName('WeaponSocket')) throw new Error('Equip an item before starting a procedural swing');
         if (parsed.hands === 'two' && !support) throw new Error('Two-handed swings require an item support-hand target');
-        this.arms ??= { right: this.arm('Right'), left: this.arm('Left') };
+        this.arms ??= { right: createArm(this.root, 'Right'), left: createArm(this.root, 'Left') };
         this.settings = parsed;
         this.support = support;
         this.elapsed = 0;
@@ -114,46 +235,9 @@ export class ProceduralSwing {
             return;
         }
         if (!support) throw new Error('Two-handed ready stance requires a support-hand target');
-        this.arms ??= { right: this.arm('Right'), left: this.arm('Left') };
+        this.arms ??= { right: createArm(this.root, 'Right'), left: createArm(this.root, 'Left') };
         if (!this.stance) this.stanceWeight = 0;
         this.stance = { settings: parseSwing(settings), support };
-    }
-
-    private arm(side: 'Left' | 'Right'): Arm {
-        const upper = bone(this.root, `${side}Arm`);
-        const forearm = bone(this.root, `${side}ForeArm`);
-        const hand = bone(this.root, `${side}Hand`);
-        let skeleton: THREE.Skeleton | undefined;
-        this.root.traverse((object) => {
-            if (object instanceof THREE.SkinnedMesh && object.skeleton.bones.includes(upper)) skeleton = object.skeleton;
-        });
-        const bind = (joint: THREE.Bone) => {
-            const index = skeleton?.bones.indexOf(joint) ?? -1;
-            const inverse = index < 0 ? undefined : skeleton?.boneInverses[index];
-            if (!inverse) throw new Error(`Missing bind transform for ${joint.name}`);
-            return inverse.clone().invert();
-        };
-        const upperBind = bind(upper);
-        const forearmBind = bind(forearm);
-        const handBind = bind(hand);
-        const finger = this.root.getObjectByName(`${side}HandMiddle1`) ?? this.root.getObjectByName(`${side}HandIndex1`);
-        const thumb = bone(this.root, `${side}HandThumb1`);
-        if (!(finger instanceof THREE.Bone)) throw new Error(`Missing ${side} finger bind transform`);
-        const handInverse = handBind.clone().invert();
-        const palmVector = new THREE.Vector3().setFromMatrixPosition(bind(finger)).applyMatrix4(handInverse);
-        const fingers = palmVector.clone().normalize();
-        const thumbSide = new THREE.Vector3().setFromMatrixPosition(bind(thumb)).applyMatrix4(handInverse).projectOnPlane(fingers).normalize();
-        const palmNormal = thumbSide.clone().cross(fingers).normalize();
-        const axis = (from: THREE.Matrix4, to: THREE.Matrix4) => new THREE.Vector3()
-            .setFromMatrixPosition(to).applyMatrix4(from.clone().invert()).normalize();
-        const rotation = (matrix: THREE.Matrix4) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(matrix));
-        return {
-            upper, forearm, hand, upperBind: rotation(upperBind), forearmBind: rotation(forearmBind),
-            handLocal: rotation(forearmBind.clone().invert().multiply(handBind)),
-            upperAxis: axis(upperBind, forearmBind), forearmAxis: axis(forearmBind, handBind),
-            palmFrame: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(palmNormal, thumbSide, fingers)),
-            palmVector, palmNormal,
-        };
     }
 
     public restore(): void {
@@ -184,48 +268,7 @@ export class ProceduralSwing {
     }
 
     private solve(arm: Arm, target: THREE.Vector3, rotation: THREE.Quaternion, pole: THREE.Vector3, weight: number, alignGrip = false): void {
-        const shoulder = arm.upper.getWorldPosition(new THREE.Vector3());
-        const elbow = arm.forearm.getWorldPosition(new THREE.Vector3());
-        const wrist = arm.hand.getWorldPosition(new THREE.Vector3());
-        const a = shoulder.distanceTo(elbow);
-        const b = elbow.distanceTo(wrist);
-        if (a < 0.001 || b < 0.001) throw new Error('Procedural arm segments must have nonzero length');
-        const direction = target.clone().sub(shoulder);
-        const distance = THREE.MathUtils.clamp(direction.length(), Math.abs(a - b) + 0.001, (a + b) * 0.98);
-        if (direction.lengthSq() < 0.000001) direction.copy(pole).negate();
-        direction.normalize();
-        const bend = pole.clone().projectOnPlane(direction);
-        if (bend.lengthSq() < 0.000001) bend.set(0, 0, 1).projectOnPlane(direction);
-        bend.normalize();
-        const along = (a * a + distance * distance - b * b) / (2 * distance);
-        const offset = Math.sqrt(Math.max(0, a * a - along * along));
-        const elbowTarget = shoulder.clone().addScaledVector(direction, along).addScaledVector(bend, offset);
-        const handTarget = shoulder.clone().addScaledVector(direction, distance);
-        const rootRotation = this.root.getWorldQuaternion(new THREE.Quaternion());
-        const aim = (joint: THREE.Bone, bind: THREE.Quaternion, axis: THREE.Vector3, desired: THREE.Vector3) => {
-            const reference = rootRotation.clone().multiply(bind);
-            const delta = new THREE.Quaternion().setFromUnitVectors(axis.clone().applyQuaternion(reference), desired.normalize());
-            this.setWorld(joint, delta.multiply(reference), weight);
-        };
-        // Aim from bind orientation each frame; never accumulate local Euler twists.
-        aim(arm.upper, arm.upperBind, arm.upperAxis, elbowTarget.sub(shoulder));
-        const actualElbow = arm.forearm.getWorldPosition(new THREE.Vector3());
-        const forearmDirection = handTarget.sub(actualElbow).normalize();
-        if (alignGrip) {
-            // Carry grip roll in the forearm instead of correcting an unrelated bind roll at the wrist.
-            const reference = rotation.clone().multiply(arm.handLocal.clone().invert());
-            const correction = new THREE.Quaternion().setFromUnitVectors(
-                arm.forearmAxis.clone().applyQuaternion(reference), forearmDirection,
-            );
-            this.setWorld(arm.forearm, correction.multiply(reference), weight);
-        } else {
-            aim(arm.forearm, arm.forearmBind, arm.forearmAxis, forearmDirection);
-        }
-        const parentRotation = arm.forearm.getWorldQuaternion(new THREE.Quaternion());
-        const local = parentRotation.clone().invert().multiply(rotation);
-        const angle = arm.handLocal.angleTo(local);
-        const limited = arm.handLocal.clone().slerp(local, Math.min(1, THREE.MathUtils.degToRad(alignGrip ? 35 : 90) / Math.max(angle, 0.00001)));
-        this.setWorld(arm.hand, parentRotation.multiply(limited), weight);
+        solveArm(this.root, arm, target, rotation, pole, weight, alignGrip, (joint, value, amount) => this.setWorld(joint, value, amount));
     }
 
     public update(delta: number): void {

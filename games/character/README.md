@@ -18,11 +18,45 @@ Open http://127.0.0.1:8010. These commands do not change `.env`, the active game
 or other games' public assets. Production output is local to this project's ignored `dist/` folder.
 
 Move with WASD/arrows or the left analog stick; jump with Space or the JUMP button.
-Analog magnitude controls speed. The camera follows behind automatically, with distance/height controls.
-Enable **Orbit camera (inspect mesh)** to drag around the character and scroll/pinch to zoom.
-Orbit stays centered on the character while moving or changing styles; panning is disabled.
-Distance/height sliders are disabled in orbit mode. Turn the toggle off to resume rear-follow.
-The test surface is flat, bounded ground; the blocks beyond its edge are visual landmarks, not obstacles.
+Analog magnitude controls speed.
+
+### Camera modes
+
+Pick a mode from **Camera mode** or press **C** to cycle:
+
+- **Third person** (default): drag the scene to look, scroll to zoom, over-the-shoulder framing.
+- **Rear follow**: the original automatic chase camera.
+- **Top down**, **Isometric**, **Side**: fixed views; movement stays relative to the view.
+- **Orbit (inspect mesh)**: drag around the character, scroll/pinch to zoom, centered on the character.
+
+Third/rear cameras pull in front of walls. Distance/height sliders apply to third and rear modes.
+Vertical follow works like a platformer camera: on the ground it eases to the new floor height (no jolt on
+stairs); while airborne it keeps the last ground height and only moves if the player leaves a vertical comfort
+zone (about 1.6 m above or 0.4 m below), so ordinary jumps do not move the camera.
+
+### Gym scene
+
+The main scene is a bounded gym (`game/Gym.ts`) with simple AABB physics (`game/Physics.ts`):
+
+- **Weapons table**: walk up and press **F** / GRAB to pick up a weapon (equips it; **E** uses it).
+  **F** next to another item swaps; **F** with nothing in reach drops; **Q** throws.
+- **Egg nest**: small eggs are carried in one hand. The giant gold egg needs both hands,
+  slows you down, and disables jumping.
+- **Jump boxes** (0.5?2.1 m) and **stairs** (0.25 m rise; steps up to 0.36 m are walked up automatically).
+- **Climb wall** and **high ledges**: yellow lips mark grabbable edges. Jump at the edge while moving into it
+  to hang; **A/D** shimmy hand over hand, **Space** climbs up, **F** / the **LET GO** button drops.
+  Pulling away never drops you, so a stray stick input on mobile is safe. Carrying an egg prevents grabbing.
+- **Ladder tower**: the ladder glows when you are close enough; **F** / GRAB climbs on, **W/S** or stick
+  up/down climbs, reaching the top climbs over, walking down at the bottom steps off, **F** / LET GO jumps off.
+  The GRAB button turns into LET GO while hanging or on a ladder.
+- **Push crates**: walk into the solid crates to slide them; they collide and stack.
+
+Carry and climb poses are an IK layer (`packs/HoldLayer.ts`) applied after animations and swings, so they work
+on every pack. Climbing poses (`ledge`, `ladder`) also place the feet with leg IK and hold a still body pose
+instead of jump/fall. `game/LimbStepper.ts` moves hands and feet one at a time (hand over hand on ledges,
+rung to rung on ladders). `CharacterInstance` exposes `metrics`, `setHold(pose)` and `holdPoint(target)`.
+`FreeController.step(delta, input, heading, colliders)` now takes world colliders (defaults to none) and has
+`ground`, `air`, `hang`, `ladder` and `climb` modes (`mountLadder(ladder)`, `drop()`); call `configure(character.metrics)` when swapping packs.
 
 ## Weapons and action previews
 
@@ -33,7 +67,7 @@ swings, pistol aim, and recoil use the upper-body mask. The hips and legs keep w
 The pistol has a brief muzzle flash. **Preview roll** or **R** plays a full-body in-place roll,
 even with empty hands; only rolling pauses movement. Actions require grounded feet and pause jumping
 until finished. These are inspection previews, not combat, projectiles, or hit detection.
-The existing orbit toggle remains available in either tab.
+All camera modes remain available in either tab.
 Hosts can use `busy` to prevent overlapping one-shots and `movementLocked` to pause input only for rolls;
 weapon actions do not lock locomotion.
 
@@ -43,7 +77,7 @@ weapon actions do not lock locomotion.
 2. Select **Custom procedural swing** (default for melee) or **Imported animation clip**. Choose the
    hold pose (**relaxed** or **pistol aim**) and playback speed (0.1-3x). Imported clips remain available
    for recoil or comparison; procedural swings do not play an imported attack animation.
-3. Enable orbit to inspect the hand. Use **Move** / **Rotate** drag handles, or the paired sliders
+3. Switch the camera to Orbit to inspect the hand. Use **Move** / **Rotate** drag handles, or the paired sliders
    and exact numeric fields for position, rotation, and scale. Dragging pauses the character pose.
    **Pause pose for fitting** can also freeze a useful frame during an action; uncheck it to resume.
    Previewing a new action unpauses the character. Scale is uniform.

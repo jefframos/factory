@@ -66,6 +66,24 @@ export class ItemEditor {
     private invalidMetadata = false;
     private authoringAvailable = false;
 
+    /** Item currently selected for the right hand, if any. */
+    public get equippedId(): string | undefined { return this.selected?.id; }
+    public get changing(): boolean { return this.equipping; }
+
+    public async catalogItems(): Promise<{ id: string; label: string; url: string }[]> {
+        await this.ready;
+        return [...this.items.values()].map((item) => ({ id: item.id, label: item.label, url: this.assetUrl(item.asset) }));
+    }
+
+    /** Equips a catalog item (or empties the hand) as if chosen in the Equipment list. */
+    public async equipItem(id?: string): Promise<boolean> {
+        await this.ready;
+        if (this.disposed) return false;
+        if (id !== undefined && !this.items.has(id)) throw new Error(`Unknown item: ${id}`);
+        this.select.value = id ?? 'none';
+        return this.equip();
+    }
+
     public get frozen(): boolean { return this.freeze.checked || this.gizmo.dragging; }
     public get dragging(): boolean { return this.gizmo.dragging; }
     public get playbackRate(): number { return Number(element('item-preview-speed', HTMLSelectElement).value); }
@@ -75,14 +93,17 @@ export class ItemEditor {
             : this.fitTarget.value === 'support' ? this.preview.supportTarget : this.preview.target;
     }
 
+    private assetUrl(asset: string): string {
+        return this.authoringAvailable ? `${ITEM_API}/assets/${encodeURIComponent(asset)}` : itemAssetUrl(asset);
+    }
+
     private currentFit(item: ItemDefinition, pack: string): ItemFit {
         return this.fitTarget.value === 'trail' ? item.trail.emitter
             : this.fitTarget.value === 'support' ? item.offHand : fitFor(item, pack);
     }
 
     public constructor(private readonly host: EditorHost) {
-        this.preview = new WeaponPreview((asset) => this.authoringAvailable
-            ? `${ITEM_API}/assets/${encodeURIComponent(asset)}` : itemAssetUrl(asset));
+        this.preview = new WeaponPreview((asset) => this.assetUrl(asset));
         this.trail = new ItemTrail(host.scene);
         this.recorder = new CanvasRecorder(host.canvas, element('item-record', HTMLButtonElement),
             element('item-download-video', HTMLAnchorElement), host.status, host.report);

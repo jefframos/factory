@@ -1,5 +1,12 @@
 import * as THREE from 'three';
 
+export interface InputActions {
+    jump(): void;
+    interact(): void;
+    throw(): void;
+    cycleCamera(): void;
+}
+
 export class PlayerInput {
     private readonly keys = new Set<string>();
     private readonly analog = new THREE.Vector2();
@@ -7,7 +14,8 @@ export class PlayerInput {
     private pointer: number | null = null;
     private readonly abort = new AbortController();
 
-    public constructor(stick: HTMLElement, knob: HTMLElement, jumpButton: HTMLElement, jump: () => void) {
+    public constructor(stick: HTMLElement, knob: HTMLElement, jumpButton: HTMLElement, grabButton: HTMLElement, actions: InputActions) {
+        const jump = () => actions.jump();
         const options = { signal: this.abort.signal };
         const clear = () => {
             this.keys.clear();
@@ -21,7 +29,12 @@ export class PlayerInput {
         window.addEventListener('keydown', (event) => {
             if (editable(event.target)) return;
             if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) event.preventDefault();
-            if (event.code === 'Space' && !event.repeat) jump();
+            if (!event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey) {
+                if (event.code === 'Space') jump();
+                else if (event.code === 'KeyF') actions.interact();
+                else if (event.code === 'KeyQ') actions.throw();
+                else if (event.code === 'KeyC') actions.cycleCamera();
+            }
             this.keys.add(event.code);
         }, options);
         window.addEventListener('keyup', (event) => this.keys.delete(event.code), options);
@@ -52,6 +65,12 @@ export class PlayerInput {
             jump();
         }, options);
         jumpButton.addEventListener('click', (event) => { if (event.detail === 0) jump(); }, options);
+        grabButton.addEventListener('pointerdown', (event) => {
+            if (event.button !== 0) return;
+            event.preventDefault();
+            actions.interact();
+        }, options);
+        grabButton.addEventListener('click', (event) => { if (event.detail === 0) actions.interact(); }, options);
     }
 
     public read(): THREE.Vector2 {

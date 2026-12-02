@@ -1,7 +1,8 @@
-import * as THREE from 'three';
+﻿import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { FreeController } from './game/FreeController';
-import { RearCamera } from './game/RearCamera';
+import { CAMERA_MODES, CameraRig, type CameraMode } from './game/CameraRig';
+import { Gym } from './game/Gym';
 import { PlayerInput } from './game/PlayerInput';
 import { disposeObject } from './packs/runtime';
 import type { CharacterInstance, CharacterLook, CharacterPack } from './packs/types';
@@ -45,35 +46,39 @@ function start(): () => void {
     const grid = new THREE.GridHelper(50, 50, '#5e8271', '#789b80');
     grid.position.y = 0.005;
     scene.add(grid);
-    for (let i = 0; i < 12; i++) {
-        const marker = new THREE.Mesh(new THREE.BoxGeometry(1, 1 + i % 3, 1), new THREE.MeshStandardMaterial({ color: i % 2 ? '#f0be6f' : '#6b9db2' }));
-        const angle = i * Math.PI / 6;
-        marker.position.set(Math.sin(angle) * 27, (1 + i % 3) / 2, Math.cos(angle) * 27);
-        marker.castShadow = true;
-        scene.add(marker);
-    }
 
     const camera = new THREE.PerspectiveCamera(52, 1, 0.05, 100);
     const controller = new FreeController();
-    const rearCamera = new RearCamera();
     const orbit = new OrbitControls(camera, canvas);
     orbit.enabled = false;
     orbit.enablePan = false;
     orbit.minDistance = 0.6;
     orbit.maxDistance = 15;
     orbit.maxPolarAngle = Math.PI / 2;
-    const orbitTarget = new THREE.Vector3();
-    const orbitOffset = new THREE.Vector3();
-    const updateOrbit = () => {
-        orbitTarget.copy(controller.position).y += 1.1;
-        orbitOffset.copy(orbitTarget).sub(orbit.target);
-        camera.position.add(orbitOffset);
-        orbit.target.copy(orbitTarget);
-        orbit.update();
+    const cameraRig = new CameraRig(camera, canvas, orbit, () => equipment.dragging);
+    const cameraSelect = element('camera-mode', HTMLSelectElement);
+    for (const mode of CAMERA_MODES) cameraSelect.add(new Option(mode.label, mode.id));
+    cameraSelect.value = cameraRig.mode;
+    const setCamera = (mode: CameraMode) => {
+        cameraSelect.value = mode;
+        cameraRig.setMode(mode, controller.position, controller.heading);
+        element('orbit-help', HTMLParagraphElement).hidden = mode !== 'orbit';
+        element('third-help', HTMLParagraphElement).hidden = mode !== 'third';
+        element('distance', HTMLInputElement).disabled = mode !== 'third' && mode !== 'rear';
+        element('height', HTMLInputElement).disabled = mode !== 'third' && mode !== 'rear';
+        canvas.dataset.camera = mode;
     };
-    const input = new PlayerInput(element('stick', HTMLDivElement), element('knob', HTMLDivElement), element('jump', HTMLButtonElement), () => {
-        if (!equipment.frozen && !character?.busy) controller.jump();
-    });
+    const grabButton = element('grab', HTMLButtonElement);
+    const input = new PlayerInput(element('stick', HTMLDivElement), element('knob', HTMLDivElement), element('jump', HTMLButtonElement),
+        grabButton, {
+            jump: () => { if (!equipment.frozen && !character?.busy && !gym.heavy) controller.jump(); },
+            interact: () => { if (!equipment.frozen) gym.interact(); },
+            throw: () => { if (!equipment.frozen) gym.throwHeld(); },
+            cycleCamera: () => {
+                const index = CAMERA_MODES.findIndex((mode) => mode.id === cameraRig.mode);
+                setCamera(CAMERA_MODES[(index + 1) % CAMERA_MODES.length].id);
+            },
+        });
     const packSelect = element('pack', HTMLSelectElement);
     const customization = element('customization', HTMLDivElement);
     const abort = new AbortController();
@@ -91,7 +96,27 @@ function start(): () => void {
         report: reportError,
         status: (message) => { status.classList.remove('error'); status.value = message; },
     });
+    const setStatus = (message: string) => { status.classList.remove('error'); status.value = message; };
+    const gym = new Gym({ scene, controller, equipment, character: () => character, status: setStatus, report: reportError });
+    const prompt = element('prompt', HTMLDivElement);
+    const panel = element('panel', HTMLElement);
+    const panelToggle = element('panel-toggle', HTMLButtonElement);
+    const setPanelCollapsed = (collapsed: boolean) => {
+        panel.classList.toggle('collapsed', collapsed);
+        panelToggle.textContent = collapsed ? '+' : '\u2212';
+        panelToggle.setAttribute('aria-expanded', String(!collapsed));
+        panelToggle.setAttribute('aria-label', collapsed ? 'Expand panel' : 'Collapse panel');
+    };
+    // Phones start collapsed so the play area and touch controls stay clear.
+    setPanelCollapsed(window.matchMedia('(max-width: 600px), (pointer: coarse)').matches);
+    panelToggle.addEventListener('click', () => {
+        setPanelCollapsed(!panel.classList.contains('collapsed'));
+        // Keep Space for jumping instead of re-toggling the focused button.
+        panelToggle.blur();
+    }, options);
+    let grabLabel = '';
     const idleDirection = new THREE.Vector2();
+    const carryDirection = new THREE.Vector2();
     const tabs = [element('appearance-tab', HTMLButtonElement), element('weapons-tab', HTMLButtonElement)];
     const panels = [element('appearance-panel', HTMLElement), element('weapons-panel', HTMLElement)];
     function selectTab(index: number): void {
@@ -129,6 +154,7 @@ function start(): () => void {
             character?.dispose();
             character = next;
             displayedPack = pack;
+            controller.configure(next.metrics);
             scene.add(next.root);
             status.value = `${pack.label} ready`;
             canvas.dataset.pack = pack.id;
@@ -187,29 +213,16 @@ function start(): () => void {
     }
 
     packSelect.addEventListener('change', () => { void selectPack(); }, options);
-    const orbitToggle = element('orbit', HTMLInputElement);
-    orbitToggle.addEventListener('change', () => {
-        orbit.enabled = orbitToggle.checked;
-        element('orbit-help', HTMLParagraphElement).hidden = !orbit.enabled;
-        element('distance', HTMLInputElement).disabled = orbit.enabled;
-        element('height', HTMLInputElement).disabled = orbit.enabled;
-        if (orbit.enabled) {
-            orbit.target.copy(controller.position).y += 1.1;
-            orbit.update();
-        } else {
-            rearCamera.heading = Math.atan2(controller.position.x - camera.position.x, controller.position.z - camera.position.z);
-        }
-    }, options);
+    cameraSelect.addEventListener('change', () => setCamera(cameraSelect.value as CameraMode), options);
     element('distance', HTMLInputElement).addEventListener('input', (event) => {
-        if (event.target instanceof HTMLInputElement) rearCamera.distance = Number(event.target.value);
+        if (event.target instanceof HTMLInputElement) cameraRig.distance = Number(event.target.value);
     }, options);
     element('height', HTMLInputElement).addEventListener('input', (event) => {
-        if (event.target instanceof HTMLInputElement) rearCamera.height = Number(event.target.value);
+        if (event.target instanceof HTMLInputElement) cameraRig.height = Number(event.target.value);
     }, options);
     element('reset', HTMLButtonElement).addEventListener('click', () => {
         controller.reset();
-        if (orbit.enabled) updateOrbit();
-        else rearCamera.update(camera, controller.position, controller.heading, 0, true);
+        cameraRig.update(controller.position, controller.heading, 0, gym.physics.statics, true);
     }, options);
     const resize = () => {
         renderer.setSize(window.innerWidth, window.innerHeight, false);
@@ -218,7 +231,8 @@ function start(): () => void {
     };
     window.addEventListener('resize', resize, options);
     resize();
-    rearCamera.update(camera, controller.position, controller.heading, 0, true);
+    cameraRig.update(controller.position, controller.heading, 0, gym.physics.statics, true);
+    setCamera(cameraRig.mode);
     void selectPack();
 
     let last = performance.now();
@@ -231,25 +245,37 @@ function start(): () => void {
         const simulationDelta = delta * equipment.playbackRate;
         last = now;
         accumulator += simulationDelta;
-        const direction = input.read();
-        const movementHeading = orbit.enabled
-            ? Math.atan2(orbit.target.x - camera.position.x, orbit.target.z - camera.position.z)
-            : rearCamera.heading;
+        const raw = input.read();
+        const direction = gym.heavy ? carryDirection.copy(raw).clampLength(0, 0.6) : raw;
+        const movementHeading = cameraRig.heading;
         while (accumulator >= fixedDelta) {
-            if (character && activePack && !equipment.frozen) controller.step(fixedDelta, character.movementLocked ? idleDirection : direction, movementHeading);
+            if (character && activePack && !equipment.frozen) {
+                controller.step(fixedDelta, character.movementLocked ? idleDirection : direction, movementHeading, gym.physics.colliders());
+                gym.fixedUpdate(fixedDelta);
+            }
             accumulator -= fixedDelta;
         }
         if (character) {
             character.root.position.copy(controller.position);
             character.root.rotation.y = controller.heading;
-            if (!equipment.frozen) character.update(simulationDelta, controller.movement, controller.grounded, controller.verticalVelocity);
+            if (!equipment.frozen) {
+                gym.update(simulationDelta);
+                character.update(simulationDelta, controller.movement, controller.grounded, controller.verticalVelocity);
+            }
             canvas.dataset.animation = character.state;
         }
+        gym.sync(equipment.frozen ? 0 : simulationDelta);
         equipment.update(simulationDelta);
-        if (!equipment.dragging) {
-            if (orbit.enabled) updateOrbit();
-            else rearCamera.update(camera, controller.position, controller.heading, delta);
+        if (!equipment.dragging) cameraRig.update(controller.position, controller.heading, delta, gym.physics.statics, false, controller.mode !== 'air');
+        if (prompt.textContent !== gym.promptText) prompt.textContent = gym.promptText;
+        prompt.hidden = !gym.promptText;
+        const label = gym.gripping ? 'LET GO' : 'GRAB';
+        if (label !== grabLabel) {
+            grabLabel = label;
+            grabButton.textContent = label;
+            grabButton.classList.toggle('release', gym.gripping);
         }
+        canvas.dataset.mode = controller.mode;
         canvas.dataset.grounded = String(controller.grounded);
         canvas.dataset.position = controller.position.toArray().map((value) => value.toFixed(3)).join(',');
         renderer.render(scene, camera);
@@ -263,7 +289,9 @@ function start(): () => void {
         cancelAnimationFrame(frame);
         abort.abort();
         input.dispose();
+        cameraRig.dispose();
         orbit.dispose();
+        gym.dispose();
         equipment.dispose();
         character?.dispose();
         disposeObject(scene);

@@ -9,8 +9,11 @@
 <body>
     <canvas id="world" aria-label="Character playground"></canvas>
     <aside id="panel">
-        <h1>Character Library</h1>
-        <p>Three styles. One controller.</p>
+        <div class="panel-header">
+            <h1>Character Library</h1>
+            <button id="panel-toggle" type="button" aria-controls="panel" aria-expanded="true" aria-label="Collapse panel">&minus;</button>
+        </div>
+        <p>Three styles. One controller. Gym scene.</p>
         <label>Character pack <select id="pack"><option value="dig">Dig / Bandit</option><option value="restaurant">Restaurant</option><option value="block" selected>Studio Humanoid</option></select></label>
         <div role="tablist" aria-label="Library tools" class="tabs">
             <button id="appearance-tab" type="button" role="tab" aria-selected="true" aria-controls="appearance-panel">Appearance</button>
@@ -84,16 +87,19 @@
                 </fieldset>
             </details>
         </section>
-        <label><span><input id="orbit" type="checkbox"> Orbit camera (inspect mesh)</span></label>
+        <label>Camera mode (C) <select id="camera-mode"></select></label>
+        <p id="third-help" class="help">Drag the scene to look around. Scroll to zoom.</p>
         <p id="orbit-help" class="help" hidden>Drag the scene to orbit. Scroll or pinch to zoom. Two fingers rotate and zoom.</p>
         <label>Camera distance <input id="distance" type="range" min="3" max="9" value="5.5" step="0.1"></label>
         <label>Camera height <input id="height" type="range" min="1.5" max="5" value="2.8" step="0.1"></label>
         <button id="reset" type="button">Reset position</button>
         <output id="status" role="status">Loading character...</output>
-        <p class="help">WASD / arrows or left stick to move.<br>Space or JUMP. Drag the stick further to run.<br>Camera follows behind automatically.</p>
+        <p class="help">WASD / arrows or left stick to move. Drag the stick further to run.<br>Space / JUMP: jump. Jump at a yellow-lipped edge while moving into it to grab it; Space climbs, A/D shimmy, F / LET GO lets go.<br>Walk up to the ladder until it glows, then F / GRAB to climb on; W/S climb, F / LET GO jumps off.<br>F / GRAB: pick up, swap or drop. Q: throw. E: use weapon. R: roll.<br>Small eggs use one hand; the giant egg needs both hands (walk only, no jumping). Walk into crates to push them.</p>
     </aside>
     <div id="stick" role="group" aria-label="Movement analog stick"><div id="knob"></div></div>
     <button id="jump" type="button" aria-label="Jump">JUMP</button>
+    <button id="grab" type="button" aria-label="Grab or drop">GRAB</button>
+    <div id="prompt" role="status" hidden></div>
     <script type="module" src="./index.ts"></script>
 </body>
 </html>

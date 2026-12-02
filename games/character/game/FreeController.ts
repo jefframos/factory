@@ -1,64 +1,407 @@
 import * as THREE from 'three';
+import type { Collider } from './Physics';
+import type { CharacterMetrics } from '../packs/types';
 
 export const CONTROLLER_SETTINGS = {
     speed: 4.5,
     gravity: 20,
     jumpSpeed: 7,
     radius: 24,
+    bodyRadius: 0.3,
+    stepHeight: 0.36,
+    shimmySpeed: 0.9,
+    climbDuration: 0.85,
+    ladderSpeed: 1.3,
+    ladderDistance: 0.4,
 };
+
+export type ControllerMode = 'ground' | 'air' | 'hang' | 'ladder' | 'climb';
+
+/** Vertical ladder against a wall collider. */
+export interface Ladder {
+    collider: Collider;
+    /** Center of the rails at the wall face, at the bottom rung's floor height. */
+    base: THREE.Vector3;
+    /** Horizontal outward normal of the wall face. */
+    normal: THREE.Vector3;
+    /** Height of the wall top the ladder leads to. */
+    top: number;
+    width: number;
+    rungSpacing: number;
+}
+
+export interface Ledge {
+    collider: Collider;
+    /** Point on the top edge, at the top height. */
+    point: THREE.Vector3;
+    /** Horizontal outward face normal. */
+    normal: THREE.Vector3;
+    tangent: THREE.Vector3;
+    /** Usable extent along the edge axis (world X or Z). */
+    from: number;
+    to: number;
+}
+
+const EDGE_MARGIN = 0.2;
 
 export class FreeController {
     public readonly position = new THREE.Vector3();
+    /** Horizontal velocity actually travelled during the last step. */
+    public readonly velocity = new THREE.Vector3();
+    /** Horizontal velocity the player is asking for, even when blocked (used to push crates). */
+    public readonly desired = new THREE.Vector3();
     public heading = Math.PI;
     public verticalVelocity = 0;
     public grounded = true;
     public movement = 0;
+    public mode: ControllerMode = 'ground';
+    public ledge?: Ledge;
+    public ladder?: Ladder;
+    public climbProgress = 0;
+    /** Signed hang shimmy speed along the ledge tangent, or ladder climb speed (up is positive). */
+    public climbSpeed = 0;
+    /** Scales jump height; zero disables jumping (two-handed carry). */
+    public jumpScale = 1;
+    public canGrab = true;
+    public height = 1.7;
+    private hangOffset = 1.85;
+    private readonly hangDistance = 0.36;
+    private climbClear = true;
     private jumpQueued = false;
+    private grabCooldown = 0;
+    private hangTime = 0;
+    private readonly climbFrom = new THREE.Vector3();
+    private readonly climbTo = new THREE.Vector3();
+    private readonly previous = new THREE.Vector3();
+    private readonly direction = new THREE.Vector3();
 
+    /** True when hanging with standing room on top of the ledge. */
+    public get canClimb(): boolean { return this.mode === 'hang' && this.climbClear; }
+    public get hangHeight(): number { return this.hangOffset; }
+
+    /** Fits hang height and body height to the character's proportions. */
+    public configure(metrics: CharacterMetrics): void {
+        this.height = Math.max(0.8, metrics.height);
+        const reach = metrics.arm * 0.95;
+        this.hangOffset = metrics.shoulder + Math.sqrt(Math.max(0.01, reach * reach - this.hangDistance ** 2));
+        if (this.ledge) this.placeOnLedge(this.ledge);
+    }
+
+    /** Jumps from the ground; climbs when hanging. */
     public jump(): void {
-        if (this.grounded) this.jumpQueued = true;
+        if (this.mode === 'ground' && this.jumpScale > 0) this.jumpQueued = true;
+        else if (this.mode === 'hang' && this.hangTime > 0.15) this.climb();
+    }
+
+    /** Lets go of a ledge or ladder. */
+    public drop(): void {
+        if (this.mode !== 'hang' && this.mode !== 'ladder') return;
+        const push = this.mode === 'ladder' ? 0.2 : 0.08;
+        this.mode = 'air';
+        this.ledge = undefined;
+        this.ladder = undefined;
+        this.climbSpeed = 0;
+        this.verticalVelocity = 0;
+        this.grabCooldown = 0.45;
+        this.position.x -= Math.sin(this.heading) * push;
+        this.position.z -= Math.cos(this.heading) * push;
+    }
+
+    /** Steps onto a ladder from the ground. */
+    public mountLadder(ladder: Ladder): boolean {
+        if (this.mode !== 'ground') return false;
+        this.mode = 'ladder';
+        this.ladder = ladder;
+        this.climbSpeed = 0;
+        this.movement = 0;
+        this.verticalVelocity = 0;
+        this.heading = Math.atan2(-ladder.normal.x, -ladder.normal.z);
+        this.position.copy(ladder.base).addScaledVector(ladder.normal, CONTROLLER_SETTINGS.ladderDistance);
+        this.position.y = ladder.base.y;
+        return true;
     }
 
     public reset(): void {
         this.position.set(0, 0, 0);
+        this.velocity.set(0, 0, 0);
         this.heading = Math.PI;
         this.verticalVelocity = 0;
         this.grounded = true;
+        this.mode = 'ground';
+        this.ledge = undefined;
+        this.ladder = undefined;
+        this.climbSpeed = 0;
         this.movement = 0;
         this.jumpQueued = false;
     }
 
-    public step(delta: number, input: Readonly<THREE.Vector2>, cameraHeading: number): void {
+    public step(delta: number, input: Readonly<THREE.Vector2>, cameraHeading: number, colliders: readonly Collider[] = []): void {
+        this.previous.copy(this.position);
+        this.grabCooldown = Math.max(0, this.grabCooldown - delta);
         const magnitude = Math.min(1, input.length());
-        this.movement = magnitude < 0.08 ? 0 : magnitude;
-        if (this.movement > 0) {
+        const intent = magnitude < 0.08 ? 0 : magnitude;
+        this.direction.set(0, 0, 0);
+        if (intent > 0) {
             const rightX = -Math.cos(cameraHeading);
             const rightZ = Math.sin(cameraHeading);
             const forwardX = Math.sin(cameraHeading);
             const forwardZ = Math.cos(cameraHeading);
-            const x = (rightX * input.x - forwardX * input.y) / input.length();
-            const z = (rightZ * input.x - forwardZ * input.y) / input.length();
-            this.position.x += x * this.movement * CONTROLLER_SETTINGS.speed * delta;
-            this.position.z += z * this.movement * CONTROLLER_SETTINGS.speed * delta;
-            const target = Math.atan2(x, z);
+            this.direction.set(rightX * input.x - forwardX * input.y, 0, rightZ * input.x - forwardZ * input.y).normalize();
+        }
+        this.desired.set(0, 0, 0);
+        if (this.mode === 'hang') this.stepHang(delta, intent, colliders);
+        else if (this.mode === 'ladder') this.stepLadder(delta, input, colliders);
+        else if (this.mode === 'climb') this.stepClimb(delta);
+        else this.stepFree(delta, intent, colliders);
+        this.velocity.subVectors(this.position, this.previous).divideScalar(delta).setY(0);
+        this.grounded = this.mode === 'ground';
+    }
+
+    private stepFree(delta: number, intent: number, colliders: readonly Collider[]): void {
+        this.movement = intent;
+        if (intent > 0) {
+            this.desired.copy(this.direction).multiplyScalar(intent * CONTROLLER_SETTINGS.speed);
+            this.position.addScaledVector(this.desired, delta);
+            const target = Math.atan2(this.direction.x, this.direction.z);
             const difference = Math.atan2(Math.sin(target - this.heading), Math.cos(target - this.heading));
             this.heading += difference * (1 - Math.exp(-14 * delta));
         }
-        if (this.jumpQueued && this.grounded) {
-            this.verticalVelocity = CONTROLLER_SETTINGS.jumpSpeed;
-            this.grounded = false;
+        this.resolveHorizontal(colliders, this.mode === 'ground' ? CONTROLLER_SETTINGS.stepHeight : 0.02);
+        const limit = CONTROLLER_SETTINGS.radius;
+        this.position.x = THREE.MathUtils.clamp(this.position.x, -limit, limit);
+        this.position.z = THREE.MathUtils.clamp(this.position.z, -limit, limit);
+        if (this.mode === 'ground' && this.jumpQueued) {
+            this.verticalVelocity = CONTROLLER_SETTINGS.jumpSpeed * Math.sqrt(this.jumpScale);
+            this.mode = 'air';
         }
         this.jumpQueued = false;
-        if (!this.grounded) {
-            this.position.y += this.verticalVelocity * delta - 0.5 * CONTROLLER_SETTINGS.gravity * delta * delta;
-            this.verticalVelocity -= CONTROLLER_SETTINGS.gravity * delta;
-            if (this.position.y <= 0) {
-                this.position.y = 0;
+        if (this.mode === 'ground') {
+            const support = this.support(colliders, this.position.y + CONTROLLER_SETTINGS.stepHeight);
+            if (support < this.position.y - CONTROLLER_SETTINGS.stepHeight) {
+                this.mode = 'air';
                 this.verticalVelocity = 0;
-                this.grounded = true;
+            } else if (support > this.position.y) {
+                // Ease up stairs instead of snapping the whole rise in one frame.
+                this.position.y += (support - this.position.y) * (1 - Math.exp(-28 * delta));
+                if (support - this.position.y < 0.004) this.position.y = support;
+            } else this.position.y = support;
+        }
+        if (this.mode !== 'air') return;
+        const before = this.position.y;
+        this.position.y += this.verticalVelocity * delta - 0.5 * CONTROLLER_SETTINGS.gravity * delta * delta;
+        this.verticalVelocity -= CONTROLLER_SETTINGS.gravity * delta;
+        if (this.verticalVelocity > 0) {
+            for (const box of colliders) {
+                if (this.distanceTo(box).distance >= CONTROLLER_SETTINGS.bodyRadius * 0.9) continue;
+                if (box.min.y >= before + this.height - 0.01 && box.min.y < this.position.y + this.height) {
+                    this.position.y = box.min.y - this.height;
+                    this.verticalVelocity = 0;
+                }
             }
         }
-        this.position.x = THREE.MathUtils.clamp(this.position.x, -CONTROLLER_SETTINGS.radius, CONTROLLER_SETTINGS.radius);
-        this.position.z = THREE.MathUtils.clamp(this.position.z, -CONTROLLER_SETTINGS.radius, CONTROLLER_SETTINGS.radius);
+        const support = this.support(colliders, before + 0.05);
+        if (this.position.y <= support) {
+            this.position.y = support;
+            this.verticalVelocity = 0;
+            this.mode = 'ground';
+            return;
+        }
+        if (this.canGrab && this.grabCooldown === 0 && this.verticalVelocity < 2.5 && intent > 0.1) this.tryGrab(colliders);
+    }
+
+    private distanceTo(box: Collider): { distance: number; dx: number; dz: number } {
+        const dx = this.position.x - THREE.MathUtils.clamp(this.position.x, box.min.x, box.max.x);
+        const dz = this.position.z - THREE.MathUtils.clamp(this.position.z, box.min.z, box.max.z);
+        return { distance: Math.hypot(dx, dz), dx, dz };
+    }
+
+    private support(colliders: readonly Collider[], maxTop: number): number {
+        let top = 0;
+        for (const box of colliders) {
+            if (box.max.y <= maxTop && box.max.y > top && this.distanceTo(box).distance < CONTROLLER_SETTINGS.bodyRadius * 0.7) top = box.max.y;
+        }
+        return top;
+    }
+
+    private resolveHorizontal(colliders: readonly Collider[], stepAllowance: number): void {
+        const radius = CONTROLLER_SETTINGS.bodyRadius;
+        for (let pass = 0; pass < 3; pass++) {
+            let moved = false;
+            for (const box of colliders) {
+                if (box.max.y <= this.position.y + stepAllowance || box.min.y >= this.position.y + this.height) continue;
+                const { distance, dx, dz } = this.distanceTo(box);
+                if (distance >= radius) continue;
+                if (distance > 1e-6) {
+                    this.position.x += dx / distance * (radius - distance);
+                    this.position.z += dz / distance * (radius - distance);
+                } else {
+                    // Center is inside the footprint: leave through the nearest side.
+                    const exits = [
+                        { x: box.min.x - radius - this.position.x, z: 0 }, { x: box.max.x + radius - this.position.x, z: 0 },
+                        { x: 0, z: box.min.z - radius - this.position.z }, { x: 0, z: box.max.z + radius - this.position.z },
+                    ].sort((a, b) => Math.abs(a.x + a.z) - Math.abs(b.x + b.z));
+                    this.position.x += exits[0].x;
+                    this.position.z += exits[0].z;
+                }
+                moved = true;
+            }
+            if (!moved) break;
+        }
+    }
+
+    private blocked(min: THREE.Vector3, max: THREE.Vector3, colliders: readonly Collider[], ignore?: Collider): boolean {
+        return colliders.some((box) => box !== ignore
+            && box.max.x > min.x && box.min.x < max.x && box.max.y > min.y && box.min.y < max.y && box.max.z > min.z && box.min.z < max.z);
+    }
+
+    private tryGrab(colliders: readonly Collider[]): void {
+        let best: Ledge | undefined;
+        let bestDistance = Infinity;
+        for (const box of colliders) {
+            if (box.ledge === false) continue;
+            const reach = box.max.y - this.position.y;
+            if (reach < this.hangOffset - 0.7 || reach > this.hangOffset + 0.25) continue;
+            const { distance, dx, dz } = this.distanceTo(box);
+            if (distance === 0 || distance > CONTROLLER_SETTINGS.bodyRadius + 0.25 || distance >= bestDistance) continue;
+            const normal = Math.abs(dx) >= Math.abs(dz) ? new THREE.Vector3(Math.sign(dx), 0, 0) : new THREE.Vector3(0, 0, Math.sign(dz));
+            if (this.direction.dot(normal) > -0.3) continue;
+            if (Math.sin(this.heading) * normal.x + Math.cos(this.heading) * normal.z > -0.4) continue;
+            const alongX = normal.z !== 0;
+            const from = (alongX ? box.min.x : box.min.z) + EDGE_MARGIN;
+            const to = (alongX ? box.max.x : box.max.z) - EDGE_MARGIN;
+            if (to <= from) continue;
+            const coordinate = THREE.MathUtils.clamp(alongX ? this.position.x : this.position.z, from, to);
+            const point = new THREE.Vector3(
+                alongX ? coordinate : normal.x > 0 ? box.max.x : box.min.x,
+                box.max.y,
+                alongX ? (normal.z > 0 ? box.max.z : box.min.z) : coordinate,
+            );
+            const tangent = new THREE.Vector3(-normal.z, 0, normal.x);
+            // A lip needs open space above it for the fingers; covered tops are not ledges.
+            const a = point.clone().addScaledVector(tangent, -0.2);
+            const b = point.clone().addScaledVector(tangent, 0.2).addScaledVector(normal, -0.3);
+            const lipMin = a.clone().min(b).setY(box.max.y + 0.02);
+            const lipMax = a.clone().max(b).setY(box.max.y + 0.5);
+            if (this.blocked(lipMin, lipMax, colliders, box)) continue;
+            best = { collider: box, point, normal, tangent, from, to };
+            bestDistance = distance;
+        }
+        if (!best) return;
+        this.mode = 'hang';
+        this.ledge = best;
+        this.verticalVelocity = 0;
+        this.hangTime = 0;
+        this.heading = Math.atan2(-best.normal.x, -best.normal.z);
+        this.placeOnLedge(best);
+        this.updateClimbClearance(colliders);
+    }
+
+    private placeOnLedge(ledge: Ledge): void {
+        this.position.copy(ledge.point).addScaledVector(ledge.normal, this.hangDistance);
+        this.position.y = ledge.point.y - this.hangOffset;
+    }
+
+    private stepHang(delta: number, intent: number, colliders: readonly Collider[]): void {
+        const ledge = this.ledge;
+        if (!ledge || !colliders.includes(ledge.collider)) {
+            this.drop();
+            return;
+        }
+        this.hangTime += delta;
+        this.jumpQueued = false;
+        this.movement = 0;
+        const along = intent * this.direction.dot(ledge.tangent);
+        this.climbSpeed = 0;
+        if (Math.abs(along) > 0.2) {
+            const axis = ledge.normal.z !== 0 ? 'x' : 'z';
+            const before = ledge.point[axis];
+            ledge.point[axis] = THREE.MathUtils.clamp(
+                before + along * ledge.tangent[axis] * CONTROLLER_SETTINGS.shimmySpeed * delta, ledge.from, ledge.to,
+            );
+            this.climbSpeed = (ledge.point[axis] - before) * ledge.tangent[axis] / delta;
+        }
+        // A pushed crate carries its ledge; follow its top.
+        ledge.point.y = ledge.collider.max.y;
+        this.placeOnLedge(ledge);
+        this.updateClimbClearance(colliders);
+        // Letting go is an explicit action (drop), so pulling away never drops by accident.
+    }
+
+    private stepLadder(delta: number, input: Readonly<THREE.Vector2>, colliders: readonly Collider[]): void {
+        const ladder = this.ladder;
+        if (!ladder) {
+            this.mode = 'air';
+            return;
+        }
+        this.jumpQueued = false;
+        this.movement = 0;
+        // Stick up / W climbs regardless of camera.
+        const climb = Math.abs(input.y) > 0.15 ? THREE.MathUtils.clamp(-input.y, -1, 1) : 0;
+        const before = this.position.y;
+        const top = ladder.top - this.hangOffset;
+        this.position.y = Math.min(top, this.position.y + climb * CONTROLLER_SETTINGS.ladderSpeed * delta);
+        this.climbSpeed = (this.position.y - before) / delta;
+        if (this.position.y <= ladder.base.y && climb < 0) {
+            this.position.y = ladder.base.y;
+            this.mode = 'ground';
+            this.ladder = undefined;
+            this.climbSpeed = 0;
+            return;
+        }
+        this.position.y = Math.max(ladder.base.y, this.position.y);
+        if (this.position.y >= top - 0.001 && climb > 0.3) {
+            const tangent = new THREE.Vector3(-ladder.normal.z, 0, ladder.normal.x);
+            const axis = ladder.normal.z !== 0 ? 'x' : 'z';
+            this.ledge = {
+                collider: ladder.collider, point: ladder.base.clone().setY(ladder.top), normal: ladder.normal.clone(), tangent,
+                from: ladder.base[axis], to: ladder.base[axis],
+            };
+            this.updateClimbClearance(colliders);
+            if (this.climbClear) {
+                this.ladder = undefined;
+                this.climbSpeed = 0;
+                this.climb();
+            } else this.ledge = undefined;
+        }
+    }
+
+    private updateClimbClearance(colliders: readonly Collider[]): void {
+        const ledge = this.ledge;
+        if (!ledge) return;
+        const stand = ledge.point.clone().addScaledVector(ledge.normal, -(CONTROLLER_SETTINGS.bodyRadius + 0.15));
+        const radius = CONTROLLER_SETTINGS.bodyRadius * 0.9;
+        this.climbClear = !this.blocked(
+            new THREE.Vector3(stand.x - radius, ledge.point.y + 0.02, stand.z - radius),
+            new THREE.Vector3(stand.x + radius, ledge.point.y + this.height, stand.z + radius), colliders, ledge.collider,
+        );
+    }
+
+    private climb(): void {
+        const ledge = this.ledge;
+        if (!ledge || !this.climbClear) return;
+        this.mode = 'climb';
+        this.climbProgress = 0;
+        this.climbFrom.copy(this.position);
+        this.climbTo.copy(ledge.point).addScaledVector(ledge.normal, -(CONTROLLER_SETTINGS.bodyRadius + 0.15));
+    }
+
+    private stepClimb(delta: number): void {
+        this.climbProgress = Math.min(1, this.climbProgress + delta / CONTROLLER_SETTINGS.climbDuration);
+        const p = this.climbProgress;
+        // Pull up beside the wall first, then roll the hips over the edge.
+        const top = this.climbTo.y + 0.06;
+        this.position.y = p < 0.6
+            ? THREE.MathUtils.lerp(this.climbFrom.y, top, THREE.MathUtils.smoothstep(p, 0, 0.6))
+            : THREE.MathUtils.lerp(top, this.climbTo.y, (p - 0.6) / 0.4);
+        const over = THREE.MathUtils.smoothstep(p, 0.45, 1);
+        this.position.x = THREE.MathUtils.lerp(this.climbFrom.x, this.climbTo.x, over);
+        this.position.z = THREE.MathUtils.lerp(this.climbFrom.z, this.climbTo.z, over);
+        this.verticalVelocity = p < 0.55 ? 3 : 0;
+        this.movement = 0;
+        if (p < 1) return;
+        this.position.copy(this.climbTo);
+        this.mode = 'ground';
+        this.ledge = undefined;
+        this.verticalVelocity = 0;
     }
 }

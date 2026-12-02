@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import type { AnimationSet, AnimationState, CharacterAction, CharacterInstance, CustomizationField, CharacterLook } from './types';
+import type { AnimationSet, AnimationState, CharacterAction, CharacterInstance, CharacterMetrics, CustomizationField, CharacterLook, HoldPose } from './types';
+import { HoldLayer } from './HoldLayer';
 import { ProceduralSwing } from './ProceduralSwing';
 import type { SwingSettings } from './swing-config';
 
@@ -69,11 +70,14 @@ export class AnimatedCharacter implements CharacterInstance {
     public readonly root = new THREE.Group();
     private readonly mixer: THREE.AnimationMixer;
     private readonly swing = new ProceduralSwing(this.root);
+    private readonly hold = new HoldLayer(this.root);
+    public readonly metrics: CharacterMetrics;
     private readonly base = new Map<BaseState, { lower: THREE.AnimationAction; upper: THREE.AnimationAction }>();
     private readonly overlays = new Map<UpperState, THREE.AnimationAction>();
     private baseState: BaseState = 'idle';
     private upperState?: UpperState;
     private wasGrounded = true;
+    private wasClimbing = false;
     private landingTime = 0;
     private armed = false;
     private actionState?: CharacterAction;
@@ -89,6 +93,8 @@ export class AnimatedCharacter implements CharacterInstance {
     public get striking(): boolean { return this.swing.striking; }
 
     public setArmed(armed: boolean): void { this.armed = armed; }
+    public setHold(pose: HoldPose, from?: THREE.Vector3): void { this.hold.set(pose, from); }
+    public holdPoint(target: THREE.Vector3): boolean { return this.hold.holdPoint(target); }
 
     public setSwingStance(settings?: SwingSettings, support?: THREE.Object3D): void {
         this.swing.setStance(settings, support);
@@ -193,12 +199,32 @@ export class AnimatedCharacter implements CharacterInstance {
         idle.lower.setEffectiveWeight(1).play();
         idle.upper.setEffectiveWeight(1).play();
         this.mixer.update(0);
+        this.root.updateMatrixWorld(true);
+        const at = (name: string) => {
+            const joint = model.getObjectByName(name);
+            if (!joint) throw new Error(`Character metrics require ${name}`);
+            return joint.getWorldPosition(new THREE.Vector3());
+        };
+        const shoulder = at('RightArm');
+        const elbow = at('RightForeArm');
+        this.metrics = {
+            height: Math.max(new THREE.Box3().setFromObject(model).max.y, at('Head').y),
+            shoulder: shoulder.y,
+            shoulderWidth: shoulder.distanceTo(at('LeftArm')),
+            arm: shoulder.distanceTo(elbow) + elbow.distanceTo(at('RightHand')),
+            hipWidth: at('RightUpLeg').distanceTo(at('LeftUpLeg')),
+            ankle: Math.max(0.03, Math.min(at('RightFoot').y, at('LeftFoot').y)),
+        };
     }
 
     public update(delta: number, movement: number, grounded: boolean, verticalVelocity: number): void {
+        this.hold.restore();
         this.swing.restore();
-        if (grounded && !this.wasGrounded) this.landingTime = this.base.get('land')!.lower.getClip().duration;
+        // Climbing poses replace jump/fall with a still body; finishing a climb is not a landing.
+        const climbing = this.hold.climbing;
+        if (grounded && !this.wasGrounded && !this.wasClimbing) this.landingTime = this.base.get('land')!.lower.getClip().duration;
         this.wasGrounded = grounded;
+        this.wasClimbing = climbing;
         this.landingTime = Math.max(0, this.landingTime - delta);
         this.actionTime = Math.max(0, this.actionTime - delta);
         if (!grounded) {
@@ -206,7 +232,7 @@ export class AnimatedCharacter implements CharacterInstance {
             this.actionState = undefined;
             this.actionTime = 0;
         }
-        const next: BaseState = !grounded ? (verticalVelocity > 0 ? 'jump' : 'fall')
+        const next: BaseState = climbing ? 'idle' : !grounded ? (verticalVelocity > 0 ? 'jump' : 'fall')
             : this.movementLocked ? 'roll'
             : this.landingTime > 0 && movement < 0.05 ? 'land'
             : movement < 0.05 ? 'idle' : movement < 0.65 ? 'walk' : 'run';
@@ -239,9 +265,11 @@ export class AnimatedCharacter implements CharacterInstance {
         }
         this.mixer.update(delta);
         if (grounded && this.actionTime === 0) this.swing.update(delta);
+        this.hold.update(delta);
     }
 
     public dispose(): void {
+        this.hold.restore();
         this.swing.cancel();
         this.mixer.stopAllAction();
         this.mixer.uncacheRoot(this.mixer.getRoot());
