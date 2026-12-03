@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#17253d">
+    <title>Character Library</title>
+  <script type="module" crossorigin src="./assets/index-65b1bf5f.js"></script>
+  <link rel="stylesheet" href="./assets/index-52f19cae.css">
+</head>
+<body>
+    <canvas id="world" aria-label="Character playground"></canvas>
+    <button id="open-customization" type="button">Customize</button>
+    <aside id="panel">
+        <div class="panel-header">
+            <h1>Character Library</h1>
+            <button id="panel-toggle" type="button" aria-controls="panel" aria-expanded="true" aria-label="Collapse panel">&minus;</button>
+        </div>
+        <p>Three styles. One controller. Gym scene.</p>
+        <details>
+            <summary>Customization theme</summary>
+            <label>Master color <input id="wardrobe-color" type="color" value="#4479cf"></label>
+            <label>Popup pattern <select id="wardrobe-pattern"><option value="stars">Stars</option><option value="diamonds">Diamonds</option><option value="dots">Dots</option><option value="none">None</option></select></label>
+            <p class="help">Wardrobe uses local demo coins and simulated reward ads, not a real SDK.</p>
+        </details>
+        <label>Character pack <select id="pack"><option value="dig">Dig / Bandit</option><option value="restaurant">Restaurant</option><option value="block" selected>Studio Humanoid</option></select></label>
+        <div role="tablist" aria-label="Library tools" class="tabs">
+            <button id="appearance-tab" type="button" role="tab" aria-selected="true" aria-controls="appearance-panel">Appearance</button>
+            <button id="weapons-tab" type="button" role="tab" aria-selected="false" aria-controls="weapons-panel" tabindex="-1">Weapons</button>
+        </div>
+        <section id="appearance-panel" role="tabpanel" aria-labelledby="appearance-tab"><div id="customization"></div></section>
+        <section id="weapons-panel" role="tabpanel" aria-labelledby="weapons-tab" hidden>
+            <p id="item-preview-notice" class="editor-notice" hidden>This server is preview-only: fitting and JSON export work, but project saves/imports require the standalone editor. <a href="http://127.0.0.1:8010/" target="_blank" rel="noopener">Open item authoring on port 8010</a>. Start it with <code>npm --prefix games\character run dev</code>.</p>
+            <label>Equipment <select id="weapon" disabled><option value="none">Empty hands</option></select></label>
+            <button id="use-weapon" type="button" disabled>Equip a weapon</button>
+            <button id="roll" type="button">Preview roll</button>
+            <label>Inspection speed <select id="item-preview-speed"><option value="1">1x - normal</option><option value="0.5">0.5x</option><option value="0.25">0.25x</option><option value="0.1">0.1x - slow motion</option></select></label>
+            <div class="item-buttons"><button id="item-stop" type="button">Reset action</button><button id="item-record" type="button">Record video</button></div>
+            <a id="item-download-video" class="video-download" hidden>Download recording</a>
+            <p class="help">Recording captures only the 3D canvas, including visible trails/helpers, at the selected inspection speed. Stop recording to download a local video. No upload or microphone.</p>
+            <p class="help">E: swing / fire while walking. R: roll in place. Actions require grounded feet; only rolling pauses movement. Orbit to inspect the grip.</p>
+            <fieldset id="item-fields" disabled>
+                <legend>Item authoring</legend>
+                <label>Name <input id="item-name" type="text" maxlength="80"></label>
+                <label>Motion driver <select id="item-motion"><option value="procedural">Custom procedural swing</option><option value="clip">Imported animation clip</option></select></label>
+                <label>Animation clip <select id="item-animation"><option value="mine">Pickaxe / mining swing</option><option value="slash">Sword slash</option><option value="shoot">Pistol / recoil</option></select></label>
+                <label>Hold pose <select id="item-hold"><option value="relaxed">Relaxed</option><option value="aim">Pistol aim</option></select></label>
+                <label>Playback speed <input id="item-speed" type="number" min="0.1" max="3" step="0.1" value="1"></label>
+                <details open>
+                    <summary>Custom swing</summary>
+                    <fieldset id="item-swing-fields">
+                        <label>Swing direction <select id="swing-style"><option value="side">From the side</option><option value="overhead">Overhead / from behind</option><option value="reverse">Reverse / backhand</option></select></label>
+                        <label>Hands <select id="swing-hands"><option value="one">One handed</option><option value="two">Two handed</option></select></label>
+                        <label>Duration (seconds) <input id="swing-duration" type="number" min="0.04" max="3" step="0.01" value="0.38"></label>
+                        <label>Arc (degrees) <input id="swing-arc" type="number" min="20" max="170" step="5" value="120"></label>
+                        <label>Arm reach <input id="swing-reach" type="number" min="0.25" max="0.95" step="0.05" value="0.75"></label>
+                        <label>Height offset <input id="swing-height" type="number" min="-0.6" max="0.4" step="0.025" value="-0.15"></label>
+                        <label>Wind-up fraction <input id="swing-windup" type="number" min="0.05" max="0.4" step="0.05" value="0.2"></label>
+                        <label>Recovery fraction <input id="swing-recovery" type="number" min="0.1" max="0.45" step="0.05" value="0.25"></label>
+                        <label>Core twist / lean <input id="swing-body" type="number" min="0" max="1.5" step="0.1" value="0.8"></label>
+                        <p class="help">Ready, coil, impact, follow-through, and recovery poses with additive torso motion. Two-handed swings hold the center ready stance between attacks. Reach is relative to arm length.</p>
+                    </fieldset>
+                </details>
+                <details>
+                    <summary>Mesh trail generator</summary>
+                    <label><span><input id="trail-enabled" type="checkbox" checked> Emit trail during strike</span></label>
+                    <label>Generator shape <select id="trail-shape"><option value="line">Line / ribbon</option><option value="sphere">Sphere / swept tube</option></select></label>
+                    <label>Line length <input id="trail-length" type="number" min="0.01" max="5" step="0.05" value="0.65"></label>
+                    <label>Sphere radius <input id="trail-radius" type="number" min="0.005" max="2" step="0.005" value="0.06"></label>
+                    <label>Trail lifetime (seconds) <input id="trail-lifetime" type="number" min="0.03" max="1" step="0.01" value="0.18"></label>
+                    <label>Trail color <input id="trail-color" type="color" value="#8aeee0"></label>
+                    <label>Trail opacity <input id="trail-opacity" type="number" min="0.05" max="1" step="0.05" value="0.65"></label>
+                    <p class="help">The moving line sweeps a fading ribbon; the sphere sweeps a fading tube. Fit the generator to the blade/head using the edit target below. Trails stay in world space.</p>
+                </details>
+                <p id="item-scope" class="help">Import or select an item to edit its hand fit.</p>
+                <label><span><input id="item-freeze" type="checkbox"> Pause pose for fitting</span></label>
+                <label><span><input id="item-gizmo" type="checkbox" checked> Show drag handles</span></label>
+                <label><span><input id="item-show-markers" type="checkbox" checked> Show trail / support markers</span></label>
+                <label>Edit target <select id="item-fit-target"><option value="item">Item in hand</option><option value="trail">Trail generator on item</option><option value="support">Support-hand grip on item</option></select></label>
+                <div class="item-buttons"><button id="item-translate" type="button">Move</button><button id="item-rotate" type="button">Rotate</button></div>
+                <p class="help">Drag arrows/rings or use the exact values below. Dragging pauses the pose. Item fit is socket-local; trail/support fits are item-local. Rotation is in degrees. The orange marker is the support palm target.</p>
+                <div id="item-transform"></div>
+                <div class="item-buttons"><button id="item-reset-fit" type="button">Restore saved fit</button><button id="item-export" type="button">Export JSON</button></div>
+                <button id="item-save" type="button" disabled>Save / bake item</button>
+                <output id="item-state" role="status"></output>
+                <p class="help">Saves motion, trail settings, support grip, and per-character-pack item fits to the project. Saving/importing requires the local dev server.</p>
+            </fieldset>
+            <details>
+                <summary>Add an item</summary>
+                <fieldset id="item-import-fields" disabled>
+                    <label>Self-contained GLB <input id="item-file" type="file" accept=".glb,model/gltf-binary"></label>
+                    <label>Item ID <input id="item-new-id" type="text" maxlength="64" placeholder="my-pickaxe"></label>
+                    <label>Item name <input id="item-new-name" type="text" maxlength="80" placeholder="My pickaxe"></label>
+                    <button id="item-import" type="button">Import mesh + create item</button>
+                    <p class="help">Up to 32 MB per mesh, with embedded textures. Creates a reusable entry, not a temporary browser-only upload.</p>
+                </fieldset>
+            </details>
+        </section>
+        <label>Camera mode (C) <select id="camera-mode"></select></label>
+        <p id="third-help" class="help">Drag the scene to look around. Scroll to zoom.</p>
+        <p id="orbit-help" class="help" hidden>Drag the scene to orbit. Scroll or pinch to zoom. Two fingers rotate and zoom.</p>
+        <label>Camera distance <input id="distance" type="range" min="3" max="9" value="5.5" step="0.1"></label>
+        <label>Camera height <input id="height" type="range" min="1.5" max="5" value="2.8" step="0.1"></label>
+        <button id="reset" type="button">Reset position</button>
+        <output id="status" role="status">Loading character...</output>
+        <p class="help">WASD / arrows or left stick to move. Drag the stick further to run.<br>Space / JUMP: jump. Jump at a yellow-lipped edge while moving into it to grab it; Space climbs, A/D shimmy, F / LET GO lets go.<br>Walk up to the ladder until it glows, then F / GRAB to climb on; W/S climb, F / LET GO jumps off.<br>F / GRAB: pick up, swap or drop. Q: throw. E: use weapon. R: roll.<br>Small eggs use one hand; the giant egg needs both hands (walk only, no jumping). Walk into crates to push them.</p>
+    </aside>
+    <div id="stick" role="group" aria-label="Movement analog stick"><div id="knob"></div></div>
+    <button id="jump" type="button" aria-label="Jump">JUMP</button>
+    <button id="grab" type="button" aria-label="Grab or drop">GRAB</button>
+    <div id="prompt" role="status" hidden></div>
+    
+</body>
+</html>
