@@ -8,6 +8,7 @@ export interface InputActions {
 }
 
 export class PlayerInput {
+    public enabled = true;
     private readonly keys = new Set<string>();
     private readonly analog = new THREE.Vector2();
     private readonly output = new THREE.Vector2();
@@ -27,6 +28,7 @@ export class PlayerInput {
         const editable = (target: EventTarget | null) => target instanceof HTMLElement
             && (target.matches('input, select, textarea, button') || target.isContentEditable);
         window.addEventListener('keydown', (event) => {
+            if (!this.enabled) return;
             if (editable(event.target)) return;
             if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) event.preventDefault();
             if (!event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey) {
@@ -49,6 +51,7 @@ export class PlayerInput {
             knob.style.transform = `translate(${this.analog.x * radius}px, ${this.analog.y * radius}px)`;
         };
         stick.addEventListener('pointerdown', (event) => {
+            if (!this.enabled) return;
             if (this.pointer !== null || event.button !== 0) return;
             event.preventDefault();
             this.pointer = event.pointerId;
@@ -74,6 +77,11 @@ export class PlayerInput {
     }
 
     public read(): THREE.Vector2 {
+        if (!this.enabled) {
+            this.keys.clear();
+            this.analog.set(0, 0);
+            return this.output.set(0, 0);
+        }
         const x = Number(this.keys.has('KeyD') || this.keys.has('ArrowRight')) - Number(this.keys.has('KeyA') || this.keys.has('ArrowLeft'));
         const y = Number(this.keys.has('KeyS') || this.keys.has('ArrowDown')) - Number(this.keys.has('KeyW') || this.keys.has('ArrowUp'));
         if (x || y) return this.output.set(x, y).normalize();

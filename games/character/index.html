@@ -8,12 +8,19 @@
 </head>
 <body>
     <canvas id="world" aria-label="Character playground"></canvas>
+    <button id="open-customization" type="button">Customize</button>
     <aside id="panel">
         <div class="panel-header">
             <h1>Character Library</h1>
             <button id="panel-toggle" type="button" aria-controls="panel" aria-expanded="true" aria-label="Collapse panel">&minus;</button>
         </div>
         <p>Three styles. One controller. Gym scene.</p>
+        <details>
+            <summary>Customization theme</summary>
+            <label>Master color <input id="wardrobe-color" type="color" value="#4479cf"></label>
+            <label>Popup pattern <select id="wardrobe-pattern"><option value="stars">Stars</option><option value="diamonds">Diamonds</option><option value="dots">Dots</option><option value="none">None</option></select></label>
+            <p class="help">Wardrobe uses local demo coins and simulated reward ads, not a real SDK.</p>
+        </details>
         <label>Character pack <select id="pack"><option value="dig">Dig / Bandit</option><option value="restaurant">Restaurant</option><option value="block" selected>Studio Humanoid</option></select></label>
         <div role="tablist" aria-label="Library tools" class="tabs">
             <button id="appearance-tab" type="button" role="tab" aria-selected="true" aria-controls="appearance-panel">Appearance</button>

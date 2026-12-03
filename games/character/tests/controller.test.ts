@@ -6,34 +6,36 @@ import * as THREE from 'three';
 import { CONTROLLER_SETTINGS, FreeController } from '../game/FreeController';
 import { RearCamera } from '../game/RearCamera';
 
+const floor = { min: new THREE.Vector3(-1000, -1, -1000), max: new THREE.Vector3(1000, 0, 1000), ledge: false };
+
 test('one analog moves relative to the camera, with proportional speed and normalized diagonals', () => {
     const player = new FreeController();
-    player.step(1, new THREE.Vector2(0, -0.5), Math.PI);
+    player.step(1, new THREE.Vector2(0, -0.5), Math.PI, [floor]);
     assert.ok(Math.abs(player.position.z + CONTROLLER_SETTINGS.speed / 2) < 1e-8);
     player.reset();
-    player.step(1, new THREE.Vector2(1, 0), Math.PI);
+    player.step(1, new THREE.Vector2(1, 0), Math.PI, [floor]);
     assert.ok(Math.abs(player.position.x - CONTROLLER_SETTINGS.speed) < 1e-8);
     player.reset();
-    player.step(1, new THREE.Vector2(1, -1), 0);
+    player.step(1, new THREE.Vector2(1, -1), 0, [floor]);
     assert.ok(Math.abs(player.position.length() - CONTROLLER_SETTINGS.speed) < 1e-8);
     player.reset();
-    player.step(1, new THREE.Vector2(0, -1), Math.PI / 2);
+    player.step(1, new THREE.Vector2(0, -1), Math.PI / 2, [floor]);
     assert.ok(Math.abs(player.position.x - CONTROLLER_SETTINGS.speed) < 1e-8);
 });
 
 test('jump rises, refuses an airborne jump, and lands exactly on the ground', () => {
     const player = new FreeController();
     player.jump();
-    player.step(1 / 120, new THREE.Vector2(), 0);
+    player.step(1 / 120, new THREE.Vector2(), 0, [floor]);
     assert.equal(player.grounded, false);
     assert.ok(player.position.y > 0);
     const speed = player.verticalVelocity;
     player.jump();
-    player.step(1 / 120, new THREE.Vector2(), 0);
+    player.step(1 / 120, new THREE.Vector2(), 0, [floor]);
     assert.ok(player.verticalVelocity < speed);
     let peak = player.position.y;
     for (let i = 0; i < 120; i++) {
-        player.step(1 / 120, new THREE.Vector2(), 0);
+        player.step(1 / 120, new THREE.Vector2(), 0, [floor]);
         peak = Math.max(peak, player.position.y);
     }
     assert.ok(peak > 1.2 && peak < 1.25, `jump peak was ${peak}`);
@@ -41,7 +43,7 @@ test('jump rises, refuses an airborne jump, and lands exactly on the ground', ()
     assert.equal(player.verticalVelocity, 0);
     assert.equal(player.grounded, true);
     player.jump();
-    player.step(1 / 120, new THREE.Vector2(), 0);
+    player.step(1 / 120, new THREE.Vector2(), 0, [floor]);
     assert.equal(player.grounded, false);
 });
 
@@ -49,21 +51,21 @@ test('jump integration is frame-rate independent', () => {
     const simulate = (hz: number) => {
         const player = new FreeController();
         player.jump();
-        for (let i = 0; i < hz / 2; i++) player.step(1 / hz, new THREE.Vector2(), 0);
+        for (let i = 0; i < hz / 2; i++) player.step(1 / hz, new THREE.Vector2(), 0, [floor]);
         return player.position.y;
     };
     assert.ok(Math.abs(simulate(60) - simulate(120)) < 1e-8);
 });
 
 test('deadzone, playfield boundary, and reset are enforced', () => {
-    const player = new FreeController();
-    player.step(1, new THREE.Vector2(0.01, 0), 0);
+    const player = new FreeController({ radius: 24 });
+    player.step(1, new THREE.Vector2(0.01, 0), 0, [floor]);
     assert.equal(player.position.length(), 0);
-    player.step(100, new THREE.Vector2(1, 0), 0);
-    assert.equal(player.position.x, -CONTROLLER_SETTINGS.radius);
+    player.step(100, new THREE.Vector2(1, 0), 0, [floor]);
+    assert.equal(player.position.x, -player.settings.radius);
     player.jump();
     player.reset();
-    player.step(0.1, new THREE.Vector2(), 0);
+    player.step(0.1, new THREE.Vector2(), 0, [floor]);
     assert.deepEqual(player.position.toArray(), [0, 0, 0]);
     assert.equal(player.grounded, true);
 });

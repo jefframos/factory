@@ -32,8 +32,8 @@ function widen(name, amount) {
     node.setTranslation(new THREE.Vector3().fromArray(node.getTranslation()).add(localOffset).toArray());
 }
 for (const [side, sign] of [['Left', 1], ['Right', -1]]) {
-    widen(`${side}Shoulder`, sign * (girl ? 0.065 : 0.1));
-    widen(`${side}UpLeg`, sign * (girl ? 0.047 : 0.035));
+    widen(`${side}Shoulder`, sign * (girl ? 0.035 : 0.115));
+    widen(`${side}UpLeg`, sign * (girl ? 0.055 : 0.035));
 }
 // Proportion changes require new inverse binds; rotations still use the same compatible clips.
 skin.setInverseBindMatrices(document.createAccessor().setType('MAT4').setBuffer(buffer)
@@ -52,6 +52,7 @@ const materials = {
     shoes: material('shoes', '#eef1ed'),
     sole: material('sole', '#707b89'),
     collar: material('collar', '#287e93'),
+    laces: material('laces', '#faf8ef'),
 };
 const mesh = document.createMesh('StudioHumanoid');
 meshNode.setName('StudioHumanoid').setMesh(mesh);
@@ -86,8 +87,8 @@ function loft(rows, region, weights, power = 4, transform, sectionAxis) {
     if (girl && region === 'shirt' && weights === torsoWeights) {
         rows = rows.map((section) => ({
             ...section,
-            width: section.width * THREE.MathUtils.lerp(0.88, 0.93, THREE.MathUtils.smoothstep(section.center.y, 0.95, 1.4)),
-            depth: section.depth * 0.96,
+            width: section.width * THREE.MathUtils.lerp(0.76, 0.9, THREE.MathUtils.smoothstep(section.center.y, 0.95, 1.4)),
+            depth: section.depth * 0.94,
         }));
     }
     if (girl && region === 'pants' && rows.every((section) => section.center.x === 0)) {
@@ -97,6 +98,15 @@ function loft(rows, region, weights, power = 4, transform, sectionAxis) {
     const indices = [];
     const vertexWeights = [];
     const sides = 32;
+    if (girl && region === 'shirt' && weights !== torsoWeights) {
+        rows = rows.map((section) => ({ ...section, width: section.width * 0.86, depth: section.depth * 0.9 }));
+    }
+    if (girl && region === 'pants' && rows.some((section) => section.center.x !== 0)) {
+        rows = rows.map((section, i) => ({
+            ...section, width: section.width * THREE.MathUtils.lerp(0.98, 0.82, i / (rows.length - 1)),
+            depth: section.depth * 0.94,
+        }));
+    }
     for (let row = 0; row < rows.length; row++) {
         const section = rows[row];
         const tangent = sectionAxis ?? rows[Math.min(row + 1, rows.length - 1)].center.clone()
@@ -257,14 +267,24 @@ for (const side of ['Left', 'Right']) {
     // Keep shoe sections horizontal: shifting instep centers must not tilt the heel loops.
     loft(shoeRows([
         [0.006, 0.132, 0.219, 0.063], [0.014, 0.144, 0.23, 0.063],
-        [0.045, 0.144, 0.23, 0.063], [0.056, 0.14, 0.224, 0.063],
+        [0.052, 0.15, 0.237, 0.063], [0.068, 0.14, 0.224, 0.063],
     ]), 'sole', fixed(`${side}Foot`), 4.5, undefined, shoeAxis);
     loft(shoeRows([
-        [0.049, 0.137, 0.222, 0.063], [0.075, 0.139, 0.221, 0.063],
+        [0.061, 0.137, 0.222, 0.063], [0.085, 0.139, 0.221, 0.063],
         [0.114, 0.135, 0.21, 0.052], [0.15, 0.126, 0.188, 0.03],
         [0.18, 0.114, 0.156, -0.002], [0.205, 0.105, 0.137, -0.021],
         [0.215, 0.098, 0.125, -0.025],
     ]), 'shoes', fixed(`${side}Foot`), 4, undefined, shoeAxis);
+    for (let lace = 0; lace < 4; lace++) {
+        const z = foot.z + 0.11 + lace * 0.032;
+        const y = 0.202 - lace * 0.012;
+        const curve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(foot.x - 0.065, y - 0.018, z),
+            new THREE.Vector3(foot.x, y, z + 0.009),
+            new THREE.Vector3(foot.x + 0.065, y - 0.018, z),
+        ]);
+        add(new THREE.TubeGeometry(curve, 8, 0.006, 5, false), 'laces', `${side}Foot`);
+    }
 }
 
 const headCenter = at('Head').add(new THREE.Vector3(0, 0.135, 0));

@@ -7,6 +7,10 @@ import { PlayerInput } from './game/PlayerInput';
 import { disposeObject } from './packs/runtime';
 import type { CharacterInstance, CharacterLook, CharacterPack } from './packs/types';
 import { ItemEditor } from './weapons/ItemEditor';
+import type { CustomizationPopup, CustomizationTheme } from './customization/Popup';
+import type { Aura } from './customization/Aura';
+import { HAIR_PRESETS } from './customization/hair-presets';
+import { bodyChange, bodyDefaults } from './packs/block/defaults';
 import './style.css';
 
 function element<T extends HTMLElement>(id: string, type: { new(): T }): T {
@@ -48,7 +52,9 @@ function start(): () => void {
     scene.add(grid);
 
     const camera = new THREE.PerspectiveCamera(52, 1, 0.05, 100);
-    const controller = new FreeController();
+    const controller = new FreeController({ radius: 24 });
+    let wardrobePopup: CustomizationPopup | undefined;
+    let aura: Aura | undefined;
     const orbit = new OrbitControls(camera, canvas);
     orbit.enabled = false;
     orbit.enablePan = false;
@@ -71,9 +77,9 @@ function start(): () => void {
     const grabButton = element('grab', HTMLButtonElement);
     const input = new PlayerInput(element('stick', HTMLDivElement), element('knob', HTMLDivElement), element('jump', HTMLButtonElement),
         grabButton, {
-            jump: () => { if (!equipment.frozen && !character?.busy && !gym.heavy) controller.jump(); },
-            interact: () => { if (!equipment.frozen) gym.interact(); },
-            throw: () => { if (!equipment.frozen) gym.throwHeld(); },
+            jump: () => { if (input.enabled && !equipment.frozen && !character?.busy && !gym.heavy) controller.jump(); },
+            interact: () => { if (input.enabled && !equipment.frozen) gym.interact(); },
+            throw: () => { if (input.enabled && !equipment.frozen) gym.throwHeld(); },
             cycleCamera: () => {
                 const index = CAMERA_MODES.findIndex((mode) => mode.id === cameraRig.mode);
                 setCamera(CAMERA_MODES[(index + 1) % CAMERA_MODES.length].id);
@@ -93,11 +99,52 @@ function start(): () => void {
     const equipment = new ItemEditor({
         scene, camera, canvas, orbit,
         character: () => character, pack: () => displayedPack, grounded: () => controller.grounded,
+        canRoll: () => controller.abilities.roll,
         report: reportError,
         status: (message) => { status.classList.remove('error'); status.value = message; },
     });
     const setStatus = (message: string) => { status.classList.remove('error'); status.value = message; };
     const gym = new Gym({ scene, controller, equipment, character: () => character, status: setStatus, report: reportError });
+    const customizeButton = element('open-customization', HTMLButtonElement);
+    const themeColor = element('wardrobe-color', HTMLInputElement);
+    const themePattern = element('wardrobe-pattern', HTMLSelectElement);
+    const theme = (): Partial<CustomizationTheme> => {
+        const pattern = themePattern.value;
+        if (pattern !== 'stars' && pattern !== 'diamonds' && pattern !== 'dots' && pattern !== 'none') throw new Error('Unknown popup pattern');
+        return { masterColor: themeColor.value, pattern };
+    };
+    for (const control of [themeColor, themePattern]) control.addEventListener('input', () => wardrobePopup?.setTheme(theme()), options);
+    customizeButton.addEventListener('click', () => {
+        if (!displayedPack || customizeButton.disabled) return;
+        const pack = displayedPack;
+        customizeButton.disabled = true;
+        void (async () => {
+            try {
+                if (!wardrobePopup || wardrobePopup.wardrobe.pack !== pack) {
+                    wardrobePopup?.dispose();
+                    const [{ createCustomizationDemo }, { Aura }] = await Promise.all([
+                        import('./game/CustomizationDemo'), import('./customization/Aura'),
+                    ]);
+                    if (disposed || displayedPack !== pack) return;
+                    aura ??= new Aura(scene);
+                    wardrobePopup = createCustomizationDemo(pack, async (saved) => {
+                        looks.set(pack.id, { ...saved.look });
+                        if (!await rebuild(pack)) throw new Error('Could not apply equipped appearance');
+                        aura!.set(saved.aura);
+                    }, (open) => {
+                        input.enabled = !open;
+                        if (open) character?.cancelAction();
+                    }, reportError, theme());
+                    const saved = wardrobePopup.wardrobe.snapshot();
+                    looks.set(pack.id, { ...saved.look });
+                    if (!await rebuild(pack)) throw new Error('Could not restore wardrobe appearance');
+                    aura.set(saved.aura);
+                }
+                await wardrobePopup.open();
+            } catch (error) { reportError(error); }
+            finally { customizeButton.disabled = false; }
+        })();
+    }, options);
     const prompt = element('prompt', HTMLDivElement);
     const panel = element('panel', HTMLElement);
     const panelToggle = element('panel-toggle', HTMLButtonElement);
@@ -138,7 +185,7 @@ function start(): () => void {
         }, options);
     });
 
-    async function rebuild(pack: CharacterPack): Promise<void> {
+    async function rebuild(pack: CharacterPack): Promise<boolean> {
         const token = ++loadToken;
         status.classList.remove('error');
         status.value = `Loading ${pack.label}...`;
@@ -148,24 +195,35 @@ function start(): () => void {
             const next = await pack.create({ ...look });
             if (disposed || token !== loadToken) {
                 next.dispose();
-                return;
+                return false;
             }
             equipment.detach();
             character?.dispose();
             character = next;
             displayedPack = pack;
+            if (activePack === pack) {
+                for (const field of pack.fields) {
+                    const control = document.getElementById(`look-${field.id}`);
+                    if (control instanceof HTMLInputElement || control instanceof HTMLSelectElement) control.value = look[field.id];
+                }
+            }
             controller.configure(next.metrics);
             scene.add(next.root);
             status.value = `${pack.label} ready`;
             canvas.dataset.pack = pack.id;
             await equipment.equip();
+            return true;
         } catch (error) {
             if (!disposed && token === loadToken) reportError(error);
             else console.error('Superseded character load failed:', error);
+            return false;
         }
     }
 
     async function selectPack(): Promise<void> {
+        wardrobePopup?.dispose();
+        wardrobePopup = undefined;
+        aura?.set('none');
         const token = ++packToken;
         ++loadToken;
         customization.replaceChildren();
@@ -199,11 +257,81 @@ function start(): () => void {
                 control.id = `look-${field.id}`;
                 control.value = look[field.id];
                 control.addEventListener('change', () => {
-                    look[field.id] = control.value;
+                    const current = looks.get(pack.id)!;
+                    if (pack.id === 'block' && field.id === 'body') Object.assign(current, bodyChange(current, control.value));
+                    current[field.id] = control.value;
+                    if (pack.id === 'block' && ['eyes', 'mouth', 'eyeSpacing', 'eyeHeight', 'eyeSize', 'mouthHeight', 'mouthSize'].includes(field.id)) {
+                        current.expression = 'custom';
+                    }
                     void rebuild(pack);
                 });
                 label.append(control);
                 customization.append(label);
+            }
+            if (pack.id === 'block') {
+                const lab = document.createElement('fieldset');
+                lab.className = 'hair-lab';
+                const legend = document.createElement('legend');
+                legend.textContent = 'Hair lab (debug only)';
+                const hint = document.createElement('p');
+                hint.textContent = 'Choose a preset, then mix the front and back below. Orbit lets you inspect every side. Copy the result for a new default.';
+                const presets = document.createElement('select');
+                presets.setAttribute('aria-label', 'Hair lab preset');
+                presets.add(new Option('Try a hair preset...', ''));
+                for (const preset of HAIR_PRESETS) presets.add(new Option(preset.label, preset.id));
+                presets.addEventListener('change', () => {
+                    const preset = HAIR_PRESETS.find((entry) => entry.id === presets.value);
+                    if (!preset) return;
+                    Object.assign(looks.get(pack.id)!, { hair: preset.front, hairBack: preset.back, hairScale: String(preset.scale) });
+                    void rebuild(pack);
+                });
+                const output = document.createElement('textarea');
+                output.readOnly = true;
+                output.rows = 5;
+                output.hidden = true;
+                output.setAttribute('aria-label', 'Hair preset JSON');
+                const button = (text: string, run: () => void) => {
+                    const control = document.createElement('button');
+                    control.type = 'button';
+                    control.textContent = text;
+                    control.addEventListener('click', run);
+                    return control;
+                };
+                const random = button('Try random combination', () => {
+                    const current = looks.get(pack.id)!;
+                    for (const key of ['hair', 'hairBack']) {
+                        const choices = pack.fields.find((field) => field.id === key)!.options!.filter((option) => option.value !== 'none');
+                        current[key] = choices[Math.floor(Math.random() * choices.length)].value;
+                    }
+                    presets.value = '';
+                    void rebuild(pack);
+                });
+                const copy = button('Show / copy hair preset', () => {
+                    const current = looks.get(pack.id)!;
+                    output.hidden = false;
+                    output.value = JSON.stringify({
+                        id: 'my-default', label: 'My default', front: current.hair, back: current.hairBack,
+                        scale: Number(current.hairScale), color: current.hairColor,
+                    }, null, 2);
+                    output.focus();
+                    output.select();
+                    setStatus('Hair preset selected. Copy it and send it to choose the final boy default.');
+                });
+                const inspect = button('Orbit / inspect hair', () => setCamera('orbit'));
+                lab.append(legend, hint, presets);
+                for (const key of ['hair', 'hairBack', 'hairColor', 'hairScale']) {
+                    const label = document.getElementById(`look-${key}`)?.parentElement;
+                    if (label) lab.append(label);
+                }
+                lab.append(random, inspect, copy, output);
+                for (const body of ['boy', 'girl']) {
+                    lab.append(button(`Try ${body} starter look`, () => {
+                        Object.assign(looks.get(pack.id)!, bodyDefaults(body), { expression: 'brave' });
+                        presets.value = body === 'girl' ? 'pony' : 'quick-crop';
+                        void rebuild(pack);
+                    }));
+                }
+                customization.prepend(lab);
             }
             await rebuild(pack);
         } catch (error) {
@@ -238,6 +366,7 @@ function start(): () => void {
     let last = performance.now();
     let accumulator = 0;
     const fixedDelta = 1 / 120;
+    const renderPosition = new THREE.Vector3();
     let frame = 0;
     const tick = (now: number) => {
         if (disposed) return;
@@ -248,16 +377,20 @@ function start(): () => void {
         const raw = input.read();
         const direction = gym.heavy ? carryDirection.copy(raw).clampLength(0, 0.6) : raw;
         const movementHeading = cameraRig.heading;
+        const advancing = !!character && !!activePack && !equipment.frozen && !wardrobePopup?.isOpen;
         while (accumulator >= fixedDelta) {
-            if (character && activePack && !equipment.frozen) {
+            if (advancing && character) {
                 controller.step(fixedDelta, character.movementLocked ? idleDirection : direction, movementHeading, gym.physics.colliders());
                 gym.fixedUpdate(fixedDelta);
             }
             accumulator -= fixedDelta;
         }
+        let renderHeading = controller.heading;
+        if (advancing) renderHeading = controller.sampleRenderPose(accumulator / fixedDelta, renderPosition);
+        else renderPosition.copy(controller.position);
         if (character) {
-            character.root.position.copy(controller.position);
-            character.root.rotation.y = controller.heading;
+            character.root.position.copy(renderPosition);
+            character.root.rotation.y = renderHeading;
             if (!equipment.frozen) {
                 gym.update(simulationDelta);
                 character.update(simulationDelta, controller.movement, controller.grounded, controller.verticalVelocity);
@@ -266,7 +399,8 @@ function start(): () => void {
         }
         gym.sync(equipment.frozen ? 0 : simulationDelta);
         equipment.update(simulationDelta);
-        if (!equipment.dragging) cameraRig.update(controller.position, controller.heading, delta, gym.physics.statics, false, controller.mode !== 'air');
+        if (character) aura?.update(delta, renderPosition, !wardrobePopup?.isOpen && controller.movement > 0.05);
+        if (!equipment.dragging) cameraRig.update(renderPosition, renderHeading, delta, gym.physics.statics, false, controller.mode !== 'air');
         if (prompt.textContent !== gym.promptText) prompt.textContent = gym.promptText;
         prompt.hidden = !gym.promptText;
         const label = gym.gripping ? 'LET GO' : 'GRAB';
@@ -289,6 +423,8 @@ function start(): () => void {
         cancelAnimationFrame(frame);
         abort.abort();
         input.dispose();
+        wardrobePopup?.dispose();
+        aura?.dispose();
         cameraRig.dispose();
         orbit.dispose();
         gym.dispose();

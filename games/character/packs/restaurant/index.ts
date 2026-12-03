@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { AnimatedCharacter, animationSet, disposeObject, loader, requiredAsset, validateLook } from '../runtime';
 import type { CharacterPack, CustomizationField } from '../types';
+import { applyClothingPatterns, CLOTHING_PATTERNS, SHOE_PATTERNS } from '../clothing-patterns';
 
 const assets = import.meta.glob<string>(['./assets/*.glb', './source/Hat_*.glb'], { eager: true, query: '?url', import: 'default' });
 const fields: CustomizationField[] = [
@@ -17,7 +18,11 @@ const fields: CustomizationField[] = [
     { id: 'skin', label: 'Skin', default: '#eab084' },
     { id: 'top', label: 'Top', default: '#3f86e0' },
     { id: 'bottom', label: 'Bottom', default: '#39414f' },
+    { id: 'topPattern', label: 'Shirt pattern', default: 'solid', options: [...CLOTHING_PATTERNS] },
+    { id: 'pantsPattern', label: 'Pants pattern', default: 'solid', options: [...CLOTHING_PATTERNS] },
     { id: 'shoes', label: 'Shoes', default: '#f4f1ea' },
+    { id: 'shoePattern', label: 'Sneaker design', default: 'runner', options: [...SHOE_PATTERNS] },
+    { id: 'shoeAccent', label: 'Sneaker accent', default: '#16bfc9' },
     { id: 'hair', label: 'Hair', default: '#3a2a20' },
 ];
 
@@ -35,9 +40,11 @@ const pack: CharacterPack = {
                 const from = object.geometry.getAttribute('color');
                 if (!from || from.itemSize !== 4) throw new Error('Restaurant mesh has no customization part mask');
                 const colors = new Float32Array(from.count * 3);
+                const regions = new Float32Array(from.count);
                 for (let i = 0; i < from.count; i++) {
                     // Restaurant's COLOR_0 alpha encodes fixed/skin/top/bottom/shoes/hair.
                     const part = Math.round(from.getW(i) * 16);
+                    regions[i] = part;
                     if (part === 0) colors.set([from.getX(i), from.getY(i), from.getZ(i)], i * 3);
                     else {
                         const color = palette[part - 1];
@@ -47,10 +54,12 @@ const pack: CharacterPack = {
                     }
                 }
                 object.geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+                object.geometry.setAttribute('clothingRegion', new THREE.BufferAttribute(regions, 1));
                 for (const material of [object.material].flat()) {
                     if (material instanceof THREE.MeshStandardMaterial) material.vertexColors = true;
                 }
             });
+            applyClothingPatterns(model, look);
             if (look.hat !== 'none') {
                 const hat = (await loader.loadAsync(requiredAsset(assets, `/source/${look.hat}.glb`))).scene;
                 try {

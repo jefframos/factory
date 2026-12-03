@@ -2,7 +2,16 @@
   "bundles": [
     {
       "name": "default",
-      "assets": []
+      "assets": [
+        {
+          "alias": [
+            "customization"
+          ],
+          "src": [
+            "customization.webp.json"
+          ]
+        }
+      ]
     }
   ]
 }

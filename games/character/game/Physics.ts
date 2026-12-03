@@ -52,7 +52,6 @@ export interface PlayerProxy {
 }
 
 const GRAVITY = 20;
-const BOUNDS = 24.5;
 
 /** Minimal-translation vector to push `a` out of `b`, or undefined when they do not overlap. */
 function separation(a: Collider, b: Collider): THREE.Vector3 | undefined {
@@ -100,12 +99,6 @@ export class PhysicsWorld {
             body.grounded = false;
             body.sync();
             for (const solid of this.statics) this.resolveStatic(body, solid);
-            if (body.min.y < 0) {
-                body.position.y = body.half.y;
-                this.land(body);
-            }
-            body.position.x = THREE.MathUtils.clamp(body.position.x, -BOUNDS + body.half.x, BOUNDS - body.half.x);
-            body.position.z = THREE.MathUtils.clamp(body.position.z, -BOUNDS + body.half.z, BOUNDS - body.half.z);
             body.sync();
         }
         for (let i = 0; i < this.bodies.length; i++) {

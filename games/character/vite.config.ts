@@ -11,5 +11,5 @@ export default defineConfig({
         host: '127.0.0.1', port: 8010, strictPort: true,
         watch: { ignored: ['**/weapons/items.json', '**/weapons/items.json.tmp', '**/weapons/assets/*.glb'] },
     },
-    build: { outDir: resolve(__dirname, 'dist'), emptyOutDir: true },
+    build: { outDir: resolve(__dirname, 'dist'), emptyOutDir: true, assetsInlineLimit: 0 },
 });

@@ -50,6 +50,7 @@ The main scene is a bounded gym (`game/Gym.ts`) with simple AABB physics (`game/
   up/down climbs, reaching the top climbs over, walking down at the bottom steps off, **F** / LET GO jumps off.
   The GRAB button turns into LET GO while hanging or on a ladder.
 - **Push crates**: walk into the solid crates to slide them; they collide and stack.
+- **Moving platform**: the blue platform on the right carries a standing player horizontally and vertically.
 
 Carry and climb poses are an IK layer (`packs/HoldLayer.ts`) applied after animations and swings, so they work
 on every pack. Climbing poses (`ledge`, `ladder`) also place the feet with leg IK and hold a still body pose
@@ -57,6 +58,146 @@ instead of jump/fall. `game/LimbStepper.ts` moves hands and feet one at a time (
 rung to rung on ladders). `CharacterInstance` exposes `metrics`, `setHold(pose)` and `holdPoint(target)`.
 `FreeController.step(delta, input, heading, colliders)` now takes world colliders (defaults to none) and has
 `ground`, `air`, `hang`, `ladder` and `climb` modes (`mountLadder(ladder)`, `drop()`); call `configure(character.metrics)` when swapping packs.
+
+### Platform movement settings
+
+`new FreeController(settings?, abilities?)` accepts per-game overrides. Defaults include 0.12 s coyote
+time and a 0.14 s jump buffer. Airborne input is buffered, not a double jump; it is consumed on landing
+or during the coyote window. `settings` contains speed, gravity, jump speed, collision radius, step height,
+shimmy speed and ladder/climb timing. `abilities` exposes `jump`, `ledges`, `ladders` and `roll`.
+The controller enforces movement abilities; hosts must gate their roll action with `abilities.roll`
+(the playground's equipment editor does).
+
+There is **no implicit floor or world boundary**. Supply floor/platform colliders in `step`; the gym
+explicitly supplies its own floor and `radius: 24`. Empty space is a real fall. `PhysicsWorld` also uses
+explicit floor/wall colliders, not a hidden ground plane.
+
+`supportCollider` identifies the supporting box. Keep the same collider object while moving a platform
+and update its `min`/`max` before the player's next step. The controller applies its translation to the
+standing player; rotating platforms, slopes and arbitrary triangle-mesh collision are not implemented.
+
+For fixed-step hosts, call `controller.sampleRenderPose(accumulator / fixedDelta, renderPosition)` after
+the physics loop. It writes the interpolated position and returns the interpolated heading (shortest turn).
+Use that same pose for the character, following camera and movement effects; keep collision queries on
+`controller.position`. The gym does this to avoid display-rate-dependent movement jitter. While paused,
+display the current controller pose directly instead of sampling a changing accumulator.
+
+## Portable PIXI customization
+
+Press **Customize** at the gym's top right. This opens a PIXI wardrobe, not an HTML form.
+It follows Wall's tuned nine-slice button/card conventions, the library's glossy `Button01_s_*` buttons,
+collection frames, rounded outlined text, masked drag scrolling and owned/wearing/locked treatment.
+The avatar preview is rendered offscreen in THREE and displayed as a PIXI sprite. Portrait places the
+avatar at the upper left and categories vertically on its right, above a compact four-column grid;
+landscape uses a five-column grid beside the avatar. Drag the avatar to rotate and the cards
+to scroll. Wheel over the avatar zooms; Escape or the red close button returns to the gym.
+
+Sections are Body (Boy/Girl), Hair, Faces, Skin, Top, Pants, Shoes, Hats, Accessories and Aura. Only sections supported
+by the selected pack appear. Restaurant outfits remain complete outfits, not independently swappable
+geometry. Studio and Restaurant tops/pants support independent base colors and solid, striped, checked,
+dotted or diagonal patterns. Patterns follow the animated clothing without affecting skin or shoes.
+Existing wardrobe saves gain new default fields without losing purchases. The original default Studio
+eyeline is migrated slightly lower; other authored eye-height values are retained.
+
+- Top/pants grids show named, ready-to-wear designs with real model thumbnails. Select a design to equip
+  its default immediately, then optionally tap Original, Remix, Ocean or Plain beneath the grid. Variations
+  come with the item, with no separate purchase or setup screen. Legacy color/pattern inventory IDs remain
+  valid for existing saves but are hidden from the shopping grid.
+- Studio starts with a lightning tee, dark joggers, Quick crop (Quickly Hair front + Buzzed back) and Dig's adventurous face artwork
+  (copied into this pack; no runtime dependency on Dig). Girl body selection switches an unchanged starter
+  hairstyle to the high ponytail, while keeping custom hair. The debug girl starter also offers a pink star
+  tee and violet joggers. Body meshes have distinct shoulder, waist, sleeve and trouser silhouettes while
+  sharing the animation rig. Saved appearances are retained.
+- In the debug Character tab, **Hair lab** auditions complete presets or random front/back combinations,
+  enables orbit inspection, and displays selectable preset JSON to copy. Individual front/back, color and
+  fit-scale controls remain available. **Try boy/girl starter look** is a debug-only reset, not a purchase.
+  Selecting custom eye/mouth controls switches from the Dig artwork to the procedural face automatically.
+- Owned items equip immediately. Locked items are preview-only until acquired.
+- Studio and Restaurant have 15 named shirts, 15 pants and 15 shoes, each with a real model thumbnail;
+  colorway buttons are extra variations, not counted as separate grid items. Restaurant also retains its
+  original full-outfit choices. Hats have their own category, separate from glasses and watches.
+- Shoes use close-up model screenshots, not color circles. Studio and Restaurant include 15 original
+  sneaker designs with panel, chevron, checker, electric and confetti accents, plus one-tap colorways.
+  Studio shoes also have thicker sculpted soles and skinned 3D laces; Restaurant retains its authored geometry.
+  Sneaker artwork is original and unbranded. Existing shoe-color ownership IDs remain valid but hidden.
+- Skin includes natural tones and free fantasy purple, blue, green, pink, yellow and orange colors.
+- Faces has close-up expression previews: Studio uses its local face artwork collection (plus custom
+  procedural eyes/mouth), and Dig's existing face choices now live in this category rather than Accessories.
+  Expression ownership, try-on, purchase/reward and equipped persistence follow the same item flow.
+- Buying or completing a reward unlocks an item; **Wear** equips it. Closing discards a locked try-on.
+- The gym uses local demo coins and explicitly simulated reward confirmations, not a real advertising SDK.
+- Inventory and equipped appearance are saved locally in the demo; an importing game supplies its own host.
+- `hair-presets.ts` defines 18 complete hairstyles (including no hair). Front/back composition stays inside
+  the preset; players see one card. `scale` is editable per preset; the initial fit is 3.5% larger.
+- Auras include two movement ribbons and two bounded particle effects. The preview simulates movement;
+  the game emits only while moving. Call `Aura.reset()` on respawn/teleport (large teleports also reset automatically).
+
+### Integrating in another game
+
+Copy `customization/` and the selected character pack with its runtime dependencies. No import reaches
+another game, the gym, platform SDKs, or a global game registry. Dependencies are THREE, PIXI 7 and Vite-style
+asset URL imports. Copy `raw-assets/` and `tools/` only if you need to regenerate the art.
+
+```typescript
+import { CustomizationPopup, Wardrobe, Aura } from './customization';
+
+const effects = new Aura(scene);
+const wardrobe = new Wardrobe(pack, {
+    acquire: async (item, method) => {
+        // Your game must validate/deduct currency or confirm completed rewarded video.
+        // Persist an idempotent grant before returning "granted"; cancellation grants nothing.
+        return purchaseService.acquire(item.id, method);
+    },
+    save: async (state) => saveService.saveWardrobe(state),
+    changed: async (state) => {
+        await player.replaceAppearance(state.look);
+        effects.set(state.aura);
+    },
+    report: (error) => game.showError(error),
+}, savedWardrobe);
+
+// For an existing PIXI overlay:
+const popup = new CustomizationPopup(wardrobe, (open) => {
+    player.input.enabled = !open;
+    game.setGameplayBlocked('wardrobe', open);
+}, { masterColor: '#4479cf', pattern: 'diamonds' }, {
+    stage: overlayStage,
+    screen: () => overlayRenderer.screen,
+});
+// Host calls popup.update() each frame (also handles resize/orientation).
+// UI button: await popup.open(); shutdown: popup.dispose(); effects.dispose().
+// Omit the fourth argument for a self-contained transparent PIXI overlay, as used in the gym.
+```
+
+`WardrobeSave` is versioned and includes the pack ID, owned cosmetic IDs, equipped look and aura.
+Treat client saves as untrusted for a real economy; validate entitlements in the acquisition/save service.
+Keep `changed` asynchronous so a failed appearance rebuild is reported instead of claiming success.
+The low-level appearance controls on the gym's left panel remain authoring/debug tools and bypass ownership.
+
+### Reskinning and lazy assets
+
+The left panel's **Customization theme** controls master color and Stars/Diamonds/Dots/None.
+Games can call `popup.setTheme({ masterColor, pattern })` or supply their own local `patternUrl`,
+`patternOpacity` and `patternSeconds`. The color tints the panel; state colors on locks, prices and
+equipped cards remain meaningful. Pattern layers drift softly and respect reduced-motion preferences.
+
+Shared UI source images live in `raw-assets/images/customization{tps}`. Original frame/button art was
+copied from `library3d/2d/ResourcesData`; wardrobe pictograms and the font follow the existing games.
+The local image command uses the same AssetPack PIXI pipeline without reading/changing `.env` or
+writing another game's bundles:
+
+```powershell
+npm --prefix games\character run thumbnails
+npm --prefix games\character run image
+```
+
+`thumbnails` launches a temporary local Vite server/browser, captures real character/hair/accessory
+screenshots and closes both. Set `CHROME_PATH` if Chrome/Edge is not at a standard Windows location.
+Source screenshots live in `raw-assets/non-preload/<pack>/<section>`; packed WebPs live inside
+`customization/assets/non-preload`. The shared UI atlas and font load only when the popup opens;
+cosmetic thumbnails load two at a time, only for visible cards in the active section. Cosmetic thumbnail
+textures are released on close; the shared UI atlas stays cached. Cosmetic meshes load only for the current appearance/try-on.
+Keep production `assetsInlineLimit: 0` so tiny images remain on-demand URLs, not embedded JS payloads.
 
 ## Weapons and action previews
 
@@ -247,7 +388,7 @@ Each style's `index.ts` declares its customization fields and loads only its own
 ### Bring one pack into another project
 
 Copy the chosen style folder plus `packs/types.ts`, `packs/runtime.ts`, `packs/ProceduralSwing.ts`,
-and `packs/swing-config.ts`. With THREE and Vite:
+`packs/HoldLayer.ts`, and `packs/swing-config.ts`. With THREE and Vite:
 
 ```typescript
 import pack from './packs/dig';

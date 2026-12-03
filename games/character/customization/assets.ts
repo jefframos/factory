@@ -1,0 +1,53 @@
+import * as PIXI from 'pixi.js';
+import fontUrl from './assets/fonts/Baloo2-ExtraBold.ttf?url';
+
+const atlasUrls = import.meta.glob<string>('./assets/images/**/*.webp.json', { eager: true, query: '?url', import: 'default' });
+const imageUrls = import.meta.glob<string>('./assets/images/**/*.webp', { eager: true, query: '?url', import: 'default' });
+const thumbnails = import.meta.glob<string>('./assets/non-preload/**/*.webp', { eager: true, query: '?url', import: 'default' });
+
+interface Atlas {
+    frames: Record<string, { frame: { x: number; y: number; w: number; h: number }; rotated?: boolean; trimmed?: boolean }>;
+    meta: { image: string };
+}
+let loading: Promise<Record<string, PIXI.Texture>> | undefined;
+
+/** URL lookup does not fetch the image; only visible PIXI cards request their textures. */
+export function thumbnailUrl(key: string): string | undefined {
+    return thumbnails[`./assets/non-preload/${key}.webp`];
+}
+
+export async function loadImageTexture(url: string): Promise<PIXI.Texture> {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    return PIXI.Texture.from(image);
+}
+
+export function loadUiAtlas(): Promise<Record<string, PIXI.Texture>> {
+    loading ??= load().catch((error: unknown) => { loading = undefined; throw error; });
+    return loading;
+}
+
+async function load(): Promise<Record<string, PIXI.Texture>> {
+    if (!Object.keys(atlasUrls).length) throw new Error('Customization UI atlas is missing. Run npm --prefix games\\character run image');
+    const font = await new FontFace('CharacterWardrobe', `url("${fontUrl}")`).load();
+    document.fonts.add(font);
+    const output: Record<string, PIXI.Texture> = {};
+    for (const [path, url] of Object.entries(atlasUrls)) {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`UI atlas request failed (${response.status})`);
+        const atlas: Atlas = await response.json();
+        const imagePath = path.slice(0, path.lastIndexOf('/') + 1) + atlas.meta.image;
+        const imageUrl = imageUrls[imagePath];
+        if (!imageUrl) throw new Error(`Missing atlas page: ${atlas.meta.image}`);
+        const image = new Image();
+        image.src = imageUrl;
+        await image.decode();
+        for (const [name, entry] of Object.entries(atlas.frames)) {
+            if (entry.rotated || entry.trimmed) throw new Error(`UI frames must be untrimmed and unrotated: ${name}`);
+            const { x, y, w, h } = entry.frame;
+            output[name] = new PIXI.Texture(PIXI.BaseTexture.from(image), new PIXI.Rectangle(x, y, w, h));
+        }
+    }
+    return output;
+}

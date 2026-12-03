@@ -17,6 +17,7 @@ interface EditorHost {
     character(): CharacterInstance | undefined;
     pack(): CharacterPack | undefined;
     grounded(): boolean;
+    canRoll?(): boolean;
     report(error: unknown): void;
     status(message: string): void;
 }
@@ -418,6 +419,10 @@ export class ItemEditor {
     }
 
     private perform(roll = false): void {
+        if (roll && this.host.canRoll && !this.host.canRoll()) {
+            this.host.status('Rolling is disabled in this game');
+            return;
+        }
         const character = this.host.character();
         const item = this.selected;
         if (!character || !this.host.pack() || this.equipping || this.writing || !this.equipmentReady || !this.host.grounded() || character.busy) {

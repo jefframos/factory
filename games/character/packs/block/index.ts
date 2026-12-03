@@ -5,6 +5,10 @@ import { AnimatedCharacter, animationSet, disposeObject, loader, requiredAsset, 
 import type { CharacterPack, CustomizationField } from '../types';
 import { addAccessories } from './accessories';
 import { addFace } from './face';
+import { applyClothingPatterns, CLOTHING_PATTERNS, SHOE_PATTERNS } from '../clothing-patterns';
+import { bodyDefaults } from './defaults';
+
+const starter = bodyDefaults('boy');
 
 const assets = import.meta.glob<string>('./assets/**/*.{glb,png}', { eager: true, query: '?url', import: 'default' });
 const choices = (folder: string) => Object.keys(assets).filter((name) => name.includes(`/${folder}/`)).map((name) => {
@@ -17,9 +21,21 @@ const fields: CustomizationField[] = [
         { value: 'boy', label: 'Boy' }, { value: 'girl', label: 'Girl' },
     ] },
     { id: 'skin', label: 'Skin', default: '#eab084' },
-    { id: 'shirt', label: 'Shirt', default: '#36a3bd' },
-    { id: 'pants', label: 'Pants', default: '#33466b' },
+    { id: 'shirt', label: 'Shirt', default: starter.shirt },
+    { id: 'pants', label: 'Pants', default: starter.pants },
+    { id: 'topPattern', label: 'Shirt pattern', default: starter.topPattern, options: [...CLOTHING_PATTERNS] },
+    { id: 'pantsPattern', label: 'Pants pattern', default: 'solid', options: [...CLOTHING_PATTERNS] },
     { id: 'shoes', label: 'Shoes', default: '#eef1ed' },
+    { id: 'shoePattern', label: 'Sneaker design', default: 'runner', options: [...SHOE_PATTERNS] },
+    { id: 'shoeAccent', label: 'Sneaker accent', default: '#16bfc9' },
+    { id: 'expression', label: 'Face artwork', default: 'brave', options: [
+        { value: 'brave', label: 'Dig adventurous grin' }, { value: 'custom', label: 'Custom eyes / mouth' },
+        ...choices('faces').filter((choice) => choice.value !== 'face-brave-1')
+            .map((choice) => {
+                const label = choice.label.replace(/^face /, '');
+                return { value: choice.value, label: `${label.charAt(0).toUpperCase()}${label.slice(1)}` };
+            }),
+    ] },
     { id: 'eyes', label: 'Eyes / brows', default: 'bright', options: [
         { value: 'simple', label: 'Simple' }, { value: 'bright', label: 'Bright' },
         { value: 'happy', label: 'Happy' }, { value: 'focused', label: 'Focused' },
@@ -31,18 +47,19 @@ const fields: CustomizationField[] = [
         { value: 'surprised', label: 'Surprised' },
     ] },
     { id: 'eyeSpacing', label: 'Eye spacing', default: '0.17', range: { min: 0.11, max: 0.23, step: 0.005 } },
-    { id: 'eyeHeight', label: 'Eye height', default: '0.055', range: { min: -0.005, max: 0.1, step: 0.005 } },
+    { id: 'eyeHeight', label: 'Eye height', default: '0.035', range: { min: -0.005, max: 0.1, step: 0.005 } },
     { id: 'eyeSize', label: 'Eye size', default: '0.1', range: { min: 0.07, max: 0.12, step: 0.005 } },
     { id: 'mouthHeight', label: 'Mouth height', default: '-0.09', range: { min: -0.14, max: -0.035, step: 0.005 } },
     { id: 'mouthSize', label: 'Mouth width', default: '0.19', range: { min: 0.12, max: 0.25, step: 0.005 } },
     { id: 'hat', label: 'Hat', default: 'none', options: [{ value: 'none', label: 'No hat' }, ...choices('hats')] },
-    { id: 'hair', label: 'Hair front', default: 'none', options: [
+    { id: 'hair', label: 'Hair front', default: starter.hair, options: [
         { value: 'none', label: 'No front section' }, ...hair.front,
     ] },
-    { id: 'hairBack', label: 'Hair back', default: 'none', options: [
+    { id: 'hairBack', label: 'Hair back', default: starter.hairBack, options: [
         { value: 'none', label: 'No back section' }, ...hair.back,
     ] },
-    { id: 'hairColor', label: 'Hair color', default: '#593825' },
+    { id: 'hairColor', label: 'Hair color', default: starter.hairColor },
+    { id: 'hairScale', label: 'Hair fit scale', default: '1.035', range: { min: 0.95, max: 1.15, step: 0.005 } },
     { id: 'glasses', label: 'Glasses', default: 'none', options: [
         { value: 'none', label: 'No glasses' }, { value: 'frames', label: 'Frames (library)' },
         { value: 'shades', label: 'Shades (library)' },
@@ -68,19 +85,19 @@ const pack: CharacterPack = {
             model.traverse((object) => {
                 if (!(object instanceof THREE.Mesh)) return;
                 for (const material of [object.material].flat()) {
-                    if (!(material instanceof THREE.MeshStandardMaterial) || !['skin', 'shirt', 'pants', 'shoes', 'sole', 'collar'].includes(material.name)) {
+                    if (!(material instanceof THREE.MeshStandardMaterial) || !['skin', 'shirt', 'pants', 'shoes', 'sole', 'collar', 'laces'].includes(material.name)) {
                         throw new Error(`Unexpected Studio Humanoid material: ${material.name}`);
                     }
                     const region = material.name === 'sole' ? 'shoes' : material.name === 'collar' ? 'shirt' : material.name;
-                    material.color.set(look[region]);
-                    if (material.name === 'sole') material.color.multiplyScalar(0.38);
+                    material.color.set(material.name === 'laces' || material.name === 'sole' ? '#f5f4ed' : look[region]);
                     if (material.name === 'collar') material.color.multiplyScalar(0.75);
                 }
             });
+            applyClothingPatterns(model, look);
             const faceSocket = model.getObjectByName('FaceSocket');
             const hatSocket = model.getObjectByName('HatSocket');
             if (!faceSocket || !hatSocket) throw new Error('Studio Humanoid is missing its face/hat sockets');
-            addFace(faceSocket, look);
+            await addFace(faceSocket, look, assets);
             if (look.hat !== 'none') {
                 const hatModel = (await loader.loadAsync(requiredAsset(assets, `/hats/${look.hat}.glb`))).scene;
                 // Attach before measuring so a later failure still disposes the loaded accessory.

@@ -1,0 +1,2885 @@
+{
+  "bundles": [
+    {
+      "name": "default",
+      "assets": [
+        {
+          "alias": [
+            "block/body/boy.png",
+            "boy.png"
+          ],
+          "src": [
+            "block/body/boy.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/body/girl.png",
+            "girl.png"
+          ],
+          "src": [
+            "block/body/girl.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/brave.png",
+            "brave.png"
+          ],
+          "src": [
+            "block/face/brave.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/cat.png"
+          ],
+          "src": [
+            "block/face/cat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/clown.png"
+          ],
+          "src": [
+            "block/face/clown.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/cool.png"
+          ],
+          "src": [
+            "block/face/cool.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/custom.png",
+            "custom.png"
+          ],
+          "src": [
+            "block/face/custom.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/devil.png"
+          ],
+          "src": [
+            "block/face/devil.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/dog.png"
+          ],
+          "src": [
+            "block/face/dog.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-1.png"
+          ],
+          "src": [
+            "block/face/face-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-bandit-1.png"
+          ],
+          "src": [
+            "block/face/face-bandit-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-chaching-1.png"
+          ],
+          "src": [
+            "block/face/face-chaching-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-crying-1.png"
+          ],
+          "src": [
+            "block/face/face-crying-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-crying-2.png"
+          ],
+          "src": [
+            "block/face/face-crying-2.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-cutie-1.png"
+          ],
+          "src": [
+            "block/face/face-cutie-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-dizzy-1.png"
+          ],
+          "src": [
+            "block/face/face-dizzy-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-dizzy-2.png"
+          ],
+          "src": [
+            "block/face/face-dizzy-2.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-fire-1.png"
+          ],
+          "src": [
+            "block/face/face-fire-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-glasses-1.png"
+          ],
+          "src": [
+            "block/face/face-glasses-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-grumpy-1.png"
+          ],
+          "src": [
+            "block/face/face-grumpy-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-hearts-1.png"
+          ],
+          "src": [
+            "block/face/face-hearts-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-laughing-1.png"
+          ],
+          "src": [
+            "block/face/face-laughing-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-money-1.png"
+          ],
+          "src": [
+            "block/face/face-money-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-mustache-1.png"
+          ],
+          "src": [
+            "block/face/face-mustache-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-scary-1.png"
+          ],
+          "src": [
+            "block/face/face-scary-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-scary-2.png"
+          ],
+          "src": [
+            "block/face/face-scary-2.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-sleepy-1.png"
+          ],
+          "src": [
+            "block/face/face-sleepy-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-smile-1.png"
+          ],
+          "src": [
+            "block/face/face-smile-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-smile-3.png"
+          ],
+          "src": [
+            "block/face/face-smile-3.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-smiling-2.png"
+          ],
+          "src": [
+            "block/face/face-smiling-2.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-smirk-1.png"
+          ],
+          "src": [
+            "block/face/face-smirk-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-smitten-1.png"
+          ],
+          "src": [
+            "block/face/face-smitten-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-sneaky-1.png"
+          ],
+          "src": [
+            "block/face/face-sneaky-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-star-1.png"
+          ],
+          "src": [
+            "block/face/face-star-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-starstruck-1.png"
+          ],
+          "src": [
+            "block/face/face-starstruck-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-sunglasses-2.png"
+          ],
+          "src": [
+            "block/face/face-sunglasses-2.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-toothy-1.png"
+          ],
+          "src": [
+            "block/face/face-toothy-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/face-woozy-1.png"
+          ],
+          "src": [
+            "block/face/face-woozy-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/face/panda.png"
+          ],
+          "src": [
+            "block/face/panda.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/glasses/frames.png",
+            "frames.png"
+          ],
+          "src": [
+            "block/glasses/frames.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/glasses/none.png"
+          ],
+          "src": [
+            "block/glasses/none.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/glasses/shades.png",
+            "shades.png"
+          ],
+          "src": [
+            "block/glasses/shades.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hair/bob.png",
+            "bob.png"
+          ],
+          "src": [
+            "block/hair/bob.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hair/dreads.png",
+            "dreads.png"
+          ],
+          "src": [
+            "block/hair/dreads.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hair/fauxhawk.png",
+            "fauxhawk.png"
+          ],
+          "src": [
+            "block/hair/fauxhawk.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hair/flare.png",
+            "flare.png"
+          ],
+          "src": [
+            "block/hair/flare.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hair/flicks.png",
+            "flicks.png"
+          ],
+          "src": [
+            "block/hair/flicks.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hair/long.png",
+            "long.png"
+          ],
+          "src": [
+            "block/hair/long.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hair/messy.png",
+            "messy.png"
+          ],
+          "src": [
+            "block/hair/messy.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hair/none.png"
+          ],
+          "src": [
+            "block/hair/none.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hair/pony.png",
+            "pony.png"
+          ],
+          "src": [
+            "block/hair/pony.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hair/punk.png",
+            "punk.png"
+          ],
+          "src": [
+            "block/hair/punk.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hair/quick-crop.png",
+            "quick-crop.png"
+          ],
+          "src": [
+            "block/hair/quick-crop.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hair/short-pony.png",
+            "short-pony.png"
+          ],
+          "src": [
+            "block/hair/short-pony.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hair/short-twins.png",
+            "short-twins.png"
+          ],
+          "src": [
+            "block/hair/short-twins.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hair/swept-dreads.png",
+            "swept-dreads.png"
+          ],
+          "src": [
+            "block/hair/swept-dreads.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hair/swept.png",
+            "swept.png"
+          ],
+          "src": [
+            "block/hair/swept.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hair/twins.png",
+            "twins.png"
+          ],
+          "src": [
+            "block/hair/twins.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hair/wild.png",
+            "wild.png"
+          ],
+          "src": [
+            "block/hair/wild.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hair/wolf.png",
+            "wolf.png"
+          ],
+          "src": [
+            "block/hair/wolf.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hat/American_Hat.png"
+          ],
+          "src": [
+            "block/hat/American_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hat/Armor_Hat.png"
+          ],
+          "src": [
+            "block/hat/Armor_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hat/Boxing_Hat.png"
+          ],
+          "src": [
+            "block/hat/Boxing_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hat/Cashier_Hat.png"
+          ],
+          "src": [
+            "block/hat/Cashier_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hat/Chef_Hat.png"
+          ],
+          "src": [
+            "block/hat/Chef_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hat/Cowboy_Hat.png"
+          ],
+          "src": [
+            "block/hat/Cowboy_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hat/Crown.png"
+          ],
+          "src": [
+            "block/hat/Crown.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hat/Fireman_Hat.png"
+          ],
+          "src": [
+            "block/hat/Fireman_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hat/Green_Hat.png"
+          ],
+          "src": [
+            "block/hat/Green_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hat/Hard_Hat.png"
+          ],
+          "src": [
+            "block/hat/Hard_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hat/Jester_Hat.png"
+          ],
+          "src": [
+            "block/hat/Jester_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hat/Mexican_Hat.png"
+          ],
+          "src": [
+            "block/hat/Mexican_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hat/Millitary_Hat.png"
+          ],
+          "src": [
+            "block/hat/Millitary_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hat/Mining_Helmet.png"
+          ],
+          "src": [
+            "block/hat/Mining_Helmet.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hat/none.png"
+          ],
+          "src": [
+            "block/hat/none.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hat/Pirate_Hat.png"
+          ],
+          "src": [
+            "block/hat/Pirate_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hat/Police_Hat.png"
+          ],
+          "src": [
+            "block/hat/Police_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hat/Santa_Hat.png"
+          ],
+          "src": [
+            "block/hat/Santa_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hat/Viking_Hat.png"
+          ],
+          "src": [
+            "block/hat/Viking_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/hat/Warrior_Hat.png"
+          ],
+          "src": [
+            "block/hat/Warrior_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/pants/arcade.png"
+          ],
+          "src": [
+            "block/pants/arcade.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/pants/bubblegum.png"
+          ],
+          "src": [
+            "block/pants/bubblegum.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/pants/cherry.png"
+          ],
+          "src": [
+            "block/pants/cherry.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/pants/citrus.png"
+          ],
+          "src": [
+            "block/pants/citrus.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/pants/cosmic.png"
+          ],
+          "src": [
+            "block/pants/cosmic.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/pants/electric.png"
+          ],
+          "src": [
+            "block/pants/electric.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/pants/forest.png"
+          ],
+          "src": [
+            "block/pants/forest.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/pants/midnight.png"
+          ],
+          "src": [
+            "block/pants/midnight.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/pants/mint.png"
+          ],
+          "src": [
+            "block/pants/mint.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/pants/peach.png"
+          ],
+          "src": [
+            "block/pants/peach.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/pants/racer.png"
+          ],
+          "src": [
+            "block/pants/racer.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/pants/sky.png"
+          ],
+          "src": [
+            "block/pants/sky.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/pants/slate.png"
+          ],
+          "src": [
+            "block/pants/slate.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/pants/sunset.png"
+          ],
+          "src": [
+            "block/pants/sunset.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/pants/violet.png"
+          ],
+          "src": [
+            "block/pants/violet.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/shoes/berry.png"
+          ],
+          "src": [
+            "block/shoes/berry.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/shoes/candy.png"
+          ],
+          "src": [
+            "block/shoes/candy.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/shoes/cherry.png"
+          ],
+          "src": [
+            "block/shoes/cherry.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/shoes/citrus.png"
+          ],
+          "src": [
+            "block/shoes/citrus.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/shoes/cloud.png"
+          ],
+          "src": [
+            "block/shoes/cloud.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/shoes/color-0.png"
+          ],
+          "src": [
+            "block/shoes/color-0.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/shoes/color-1.png"
+          ],
+          "src": [
+            "block/shoes/color-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/shoes/color-2.png"
+          ],
+          "src": [
+            "block/shoes/color-2.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/shoes/color-3.png"
+          ],
+          "src": [
+            "block/shoes/color-3.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/shoes/color-4.png"
+          ],
+          "src": [
+            "block/shoes/color-4.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/shoes/color-5.png"
+          ],
+          "src": [
+            "block/shoes/color-5.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/shoes/color-6.png"
+          ],
+          "src": [
+            "block/shoes/color-6.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/shoes/color-7.png"
+          ],
+          "src": [
+            "block/shoes/color-7.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/shoes/court.png"
+          ],
+          "src": [
+            "block/shoes/court.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/shoes/electric.png"
+          ],
+          "src": [
+            "block/shoes/electric.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/shoes/flame.png"
+          ],
+          "src": [
+            "block/shoes/flame.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/shoes/galaxy.png"
+          ],
+          "src": [
+            "block/shoes/galaxy.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/shoes/ice.png"
+          ],
+          "src": [
+            "block/shoes/ice.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/shoes/midnight.png"
+          ],
+          "src": [
+            "block/shoes/midnight.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/shoes/peach.png"
+          ],
+          "src": [
+            "block/shoes/peach.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/shoes/pixel.png"
+          ],
+          "src": [
+            "block/shoes/pixel.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/shoes/skate.png"
+          ],
+          "src": [
+            "block/shoes/skate.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/shoes/toxic.png"
+          ],
+          "src": [
+            "block/shoes/toxic.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/top/arcade.png"
+          ],
+          "src": [
+            "block/top/arcade.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/top/berry.png"
+          ],
+          "src": [
+            "block/top/berry.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/top/cherry.png"
+          ],
+          "src": [
+            "block/top/cherry.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/top/comet.png"
+          ],
+          "src": [
+            "block/top/comet.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/top/cosmic.png"
+          ],
+          "src": [
+            "block/top/cosmic.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/top/electric.png"
+          ],
+          "src": [
+            "block/top/electric.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/top/lemon.png"
+          ],
+          "src": [
+            "block/top/lemon.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/top/mint.png"
+          ],
+          "src": [
+            "block/top/mint.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/top/night.png"
+          ],
+          "src": [
+            "block/top/night.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/top/peach.png"
+          ],
+          "src": [
+            "block/top/peach.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/top/racer.png"
+          ],
+          "src": [
+            "block/top/racer.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/top/sunshine.png"
+          ],
+          "src": [
+            "block/top/sunshine.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/top/superstar.png"
+          ],
+          "src": [
+            "block/top/superstar.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/top/toxic.png"
+          ],
+          "src": [
+            "block/top/toxic.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/top/wave.png"
+          ],
+          "src": [
+            "block/top/wave.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/watch/digital.png",
+            "digital.png"
+          ],
+          "src": [
+            "block/watch/digital.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/watch/none.png"
+          ],
+          "src": [
+            "block/watch/none.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "block/watch/round.png",
+            "round.png"
+          ],
+          "src": [
+            "block/watch/round.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/cat.png"
+          ],
+          "src": [
+            "dig/face/cat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/clown.png"
+          ],
+          "src": [
+            "dig/face/clown.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/cool.png"
+          ],
+          "src": [
+            "dig/face/cool.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/devil.png"
+          ],
+          "src": [
+            "dig/face/devil.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/dog.png"
+          ],
+          "src": [
+            "dig/face/dog.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-1.png"
+          ],
+          "src": [
+            "dig/face/face-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-bandit-1.png"
+          ],
+          "src": [
+            "dig/face/face-bandit-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-brave-1.png",
+            "face-brave-1.png"
+          ],
+          "src": [
+            "dig/face/face-brave-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-chaching-1.png"
+          ],
+          "src": [
+            "dig/face/face-chaching-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-crying-1.png"
+          ],
+          "src": [
+            "dig/face/face-crying-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-crying-2.png"
+          ],
+          "src": [
+            "dig/face/face-crying-2.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-cutie-1.png"
+          ],
+          "src": [
+            "dig/face/face-cutie-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-dizzy-1.png"
+          ],
+          "src": [
+            "dig/face/face-dizzy-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-dizzy-2.png"
+          ],
+          "src": [
+            "dig/face/face-dizzy-2.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-fire-1.png"
+          ],
+          "src": [
+            "dig/face/face-fire-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-glasses-1.png"
+          ],
+          "src": [
+            "dig/face/face-glasses-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-grumpy-1.png"
+          ],
+          "src": [
+            "dig/face/face-grumpy-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-hearts-1.png"
+          ],
+          "src": [
+            "dig/face/face-hearts-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-laughing-1.png"
+          ],
+          "src": [
+            "dig/face/face-laughing-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-money-1.png"
+          ],
+          "src": [
+            "dig/face/face-money-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-mustache-1.png"
+          ],
+          "src": [
+            "dig/face/face-mustache-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-scary-1.png"
+          ],
+          "src": [
+            "dig/face/face-scary-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-scary-2.png"
+          ],
+          "src": [
+            "dig/face/face-scary-2.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-sleepy-1.png"
+          ],
+          "src": [
+            "dig/face/face-sleepy-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-smile-1.png"
+          ],
+          "src": [
+            "dig/face/face-smile-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-smile-3.png"
+          ],
+          "src": [
+            "dig/face/face-smile-3.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-smiling-2.png"
+          ],
+          "src": [
+            "dig/face/face-smiling-2.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-smirk-1.png"
+          ],
+          "src": [
+            "dig/face/face-smirk-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-smitten-1.png"
+          ],
+          "src": [
+            "dig/face/face-smitten-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-sneaky-1.png"
+          ],
+          "src": [
+            "dig/face/face-sneaky-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-star-1.png"
+          ],
+          "src": [
+            "dig/face/face-star-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-starstruck-1.png"
+          ],
+          "src": [
+            "dig/face/face-starstruck-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-sunglasses-2.png"
+          ],
+          "src": [
+            "dig/face/face-sunglasses-2.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-toothy-1.png"
+          ],
+          "src": [
+            "dig/face/face-toothy-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/face-woozy-1.png"
+          ],
+          "src": [
+            "dig/face/face-woozy-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/face/panda.png"
+          ],
+          "src": [
+            "dig/face/panda.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/hat/American_Hat.png"
+          ],
+          "src": [
+            "dig/hat/American_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/hat/Armor_Hat.png"
+          ],
+          "src": [
+            "dig/hat/Armor_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/hat/Boxing_Hat.png"
+          ],
+          "src": [
+            "dig/hat/Boxing_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/hat/Cashier_Hat.png"
+          ],
+          "src": [
+            "dig/hat/Cashier_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/hat/Chef_Hat.png"
+          ],
+          "src": [
+            "dig/hat/Chef_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/hat/Cowboy_Hat.png"
+          ],
+          "src": [
+            "dig/hat/Cowboy_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/hat/Crown.png"
+          ],
+          "src": [
+            "dig/hat/Crown.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/hat/Fireman_Hat.png"
+          ],
+          "src": [
+            "dig/hat/Fireman_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/hat/Green_Hat.png"
+          ],
+          "src": [
+            "dig/hat/Green_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/hat/Hard_Hat.png"
+          ],
+          "src": [
+            "dig/hat/Hard_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/hat/Jester_Hat.png"
+          ],
+          "src": [
+            "dig/hat/Jester_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/hat/Mexican_Hat.png"
+          ],
+          "src": [
+            "dig/hat/Mexican_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/hat/Millitary_Hat.png"
+          ],
+          "src": [
+            "dig/hat/Millitary_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/hat/Mining_Helmet.png"
+          ],
+          "src": [
+            "dig/hat/Mining_Helmet.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/hat/none.png"
+          ],
+          "src": [
+            "dig/hat/none.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/hat/Pirate_Hat.png"
+          ],
+          "src": [
+            "dig/hat/Pirate_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/hat/Police_Hat.png"
+          ],
+          "src": [
+            "dig/hat/Police_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/hat/Santa_Hat.png"
+          ],
+          "src": [
+            "dig/hat/Santa_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/hat/Viking_Hat.png"
+          ],
+          "src": [
+            "dig/hat/Viking_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "dig/hat/Warrior_Hat.png"
+          ],
+          "src": [
+            "dig/hat/Warrior_Hat.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/hat/Hat_010.png",
+            "Hat_010.png"
+          ],
+          "src": [
+            "restaurant/hat/Hat_010.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/hat/Hat_049.png",
+            "Hat_049.png"
+          ],
+          "src": [
+            "restaurant/hat/Hat_049.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/hat/Hat_057.png",
+            "Hat_057.png"
+          ],
+          "src": [
+            "restaurant/hat/Hat_057.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/hat/none.png"
+          ],
+          "src": [
+            "restaurant/hat/none.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/outfit/01.png",
+            "01.png"
+          ],
+          "src": [
+            "restaurant/outfit/01.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/outfit/02.png",
+            "02.png"
+          ],
+          "src": [
+            "restaurant/outfit/02.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/outfit/03.png",
+            "03.png"
+          ],
+          "src": [
+            "restaurant/outfit/03.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/outfit/04.png",
+            "04.png"
+          ],
+          "src": [
+            "restaurant/outfit/04.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/outfit/05.png",
+            "05.png"
+          ],
+          "src": [
+            "restaurant/outfit/05.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/outfit/06.png",
+            "06.png"
+          ],
+          "src": [
+            "restaurant/outfit/06.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/outfit/07.png",
+            "07.png"
+          ],
+          "src": [
+            "restaurant/outfit/07.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/outfit/08.png",
+            "08.png"
+          ],
+          "src": [
+            "restaurant/outfit/08.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/pants/arcade.png"
+          ],
+          "src": [
+            "restaurant/pants/arcade.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/pants/bubblegum.png"
+          ],
+          "src": [
+            "restaurant/pants/bubblegum.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/pants/cherry.png"
+          ],
+          "src": [
+            "restaurant/pants/cherry.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/pants/citrus.png"
+          ],
+          "src": [
+            "restaurant/pants/citrus.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/pants/cosmic.png"
+          ],
+          "src": [
+            "restaurant/pants/cosmic.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/pants/electric.png"
+          ],
+          "src": [
+            "restaurant/pants/electric.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/pants/forest.png"
+          ],
+          "src": [
+            "restaurant/pants/forest.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/pants/midnight.png"
+          ],
+          "src": [
+            "restaurant/pants/midnight.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/pants/mint.png"
+          ],
+          "src": [
+            "restaurant/pants/mint.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/pants/peach.png"
+          ],
+          "src": [
+            "restaurant/pants/peach.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/pants/racer.png"
+          ],
+          "src": [
+            "restaurant/pants/racer.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/pants/sky.png"
+          ],
+          "src": [
+            "restaurant/pants/sky.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/pants/slate.png"
+          ],
+          "src": [
+            "restaurant/pants/slate.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/pants/sunset.png"
+          ],
+          "src": [
+            "restaurant/pants/sunset.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/pants/violet.png"
+          ],
+          "src": [
+            "restaurant/pants/violet.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/shoes/berry.png"
+          ],
+          "src": [
+            "restaurant/shoes/berry.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/shoes/candy.png"
+          ],
+          "src": [
+            "restaurant/shoes/candy.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/shoes/cherry.png"
+          ],
+          "src": [
+            "restaurant/shoes/cherry.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/shoes/citrus.png"
+          ],
+          "src": [
+            "restaurant/shoes/citrus.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/shoes/cloud.png"
+          ],
+          "src": [
+            "restaurant/shoes/cloud.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/shoes/color-0.png"
+          ],
+          "src": [
+            "restaurant/shoes/color-0.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/shoes/color-1.png"
+          ],
+          "src": [
+            "restaurant/shoes/color-1.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/shoes/color-2.png"
+          ],
+          "src": [
+            "restaurant/shoes/color-2.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/shoes/color-3.png"
+          ],
+          "src": [
+            "restaurant/shoes/color-3.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/shoes/color-4.png"
+          ],
+          "src": [
+            "restaurant/shoes/color-4.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/shoes/color-5.png"
+          ],
+          "src": [
+            "restaurant/shoes/color-5.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/shoes/color-6.png"
+          ],
+          "src": [
+            "restaurant/shoes/color-6.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/shoes/color-7.png"
+          ],
+          "src": [
+            "restaurant/shoes/color-7.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/shoes/color-8.png",
+            "color-8.png"
+          ],
+          "src": [
+            "restaurant/shoes/color-8.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/shoes/court.png"
+          ],
+          "src": [
+            "restaurant/shoes/court.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/shoes/electric.png"
+          ],
+          "src": [
+            "restaurant/shoes/electric.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/shoes/flame.png"
+          ],
+          "src": [
+            "restaurant/shoes/flame.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/shoes/galaxy.png"
+          ],
+          "src": [
+            "restaurant/shoes/galaxy.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/shoes/ice.png"
+          ],
+          "src": [
+            "restaurant/shoes/ice.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/shoes/midnight.png"
+          ],
+          "src": [
+            "restaurant/shoes/midnight.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/shoes/peach.png"
+          ],
+          "src": [
+            "restaurant/shoes/peach.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/shoes/pixel.png"
+          ],
+          "src": [
+            "restaurant/shoes/pixel.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/shoes/skate.png"
+          ],
+          "src": [
+            "restaurant/shoes/skate.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/shoes/toxic.png"
+          ],
+          "src": [
+            "restaurant/shoes/toxic.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/top/arcade.png"
+          ],
+          "src": [
+            "restaurant/top/arcade.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/top/berry.png"
+          ],
+          "src": [
+            "restaurant/top/berry.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/top/cherry.png"
+          ],
+          "src": [
+            "restaurant/top/cherry.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/top/comet.png"
+          ],
+          "src": [
+            "restaurant/top/comet.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/top/cosmic.png"
+          ],
+          "src": [
+            "restaurant/top/cosmic.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/top/electric.png"
+          ],
+          "src": [
+            "restaurant/top/electric.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/top/lemon.png"
+          ],
+          "src": [
+            "restaurant/top/lemon.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/top/mint.png"
+          ],
+          "src": [
+            "restaurant/top/mint.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/top/night.png"
+          ],
+          "src": [
+            "restaurant/top/night.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/top/peach.png"
+          ],
+          "src": [
+            "restaurant/top/peach.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/top/racer.png"
+          ],
+          "src": [
+            "restaurant/top/racer.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/top/sunshine.png"
+          ],
+          "src": [
+            "restaurant/top/sunshine.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/top/superstar.png"
+          ],
+          "src": [
+            "restaurant/top/superstar.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/top/toxic.png"
+          ],
+          "src": [
+            "restaurant/top/toxic.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        },
+        {
+          "alias": [
+            "restaurant/top/wave.png"
+          ],
+          "src": [
+            "restaurant/top/wave.png"
+          ],
+          "data": {
+            "tags": {}
+          }
+        }
+      ]
+    }
+  ]
+}

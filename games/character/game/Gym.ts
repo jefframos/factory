@@ -4,7 +4,7 @@ import type { CharacterInstance, HoldPose } from '../packs/types';
 import type { CharacterMetrics } from '../packs/types';
 import type { FreeController, Ladder, Ledge } from './FreeController';
 import { LimbStepper, stepPair } from './LimbStepper';
-import { Body, PhysicsWorld } from './Physics';
+import { Body, PhysicsWorld, type Collider } from './Physics';
 
 type PropKind = 'weapon' | 'egg' | 'giant-egg' | 'crate';
 
@@ -77,6 +77,8 @@ export class Gym {
     private readonly hands = { right: new LimbStepper(0.15), left: new LimbStepper(0.15) };
     private readonly feet = { right: new LimbStepper(0.18), left: new LimbStepper(0.18) };
     private limbMode = '';
+    private movingPlatform?: { collider: Collider; mesh: THREE.Mesh };
+    private platformTime = 0;
     private busy = false;
     private disposed = false;
     private time = 0;
@@ -161,6 +163,7 @@ export class Gym {
     }
 
     private buildLayout(): void {
+        this.physics.addStatic(new THREE.Vector3(-25, -1, -25), new THREE.Vector3(25, 0, 25), false);
         // Boundary walls cannot be grabbed.
         for (const [x, z, w, d] of [[0, -24.8, 50, 0.4], [0, 24.8, 50, 0.4], [-24.8, 0, 0.4, 50], [24.8, 0, 0.4, 50]]) {
             this.block(x, z, w, d, 1, COLORS.boundary, 0, false);
@@ -203,6 +206,17 @@ export class Gym {
         this.block(-17, -14, 4, 4, 4, COLORS.concrete);
         this.ladder(-17, -12, 4);
         this.sign('LADDER', -17, 5.2, -11.9);
+        const platform = new THREE.Mesh(this.unitBox, this.material('#61b9cf'));
+        platform.scale.set(2.4, 0.4, 2.4);
+        platform.position.set(17, 0.5, 3);
+        platform.castShadow = true;
+        platform.receiveShadow = true;
+        this.group.add(platform);
+        this.movingPlatform = {
+            mesh: platform,
+            collider: this.physics.addStatic(new THREE.Vector3(15.8, 0.3, 1.8), new THREE.Vector3(18.2, 0.7, 4.2), false),
+        };
+        this.sign('MOVING PLATFORM', 17, 2.7, 2.9);
     }
 
     /** Ladder on the +Z face of the block whose face is at `z`, rising to `top`. */
@@ -548,7 +562,7 @@ export class Gym {
     private updateLadderHighlight(): void {
         const controller = this.host.controller;
         this.nearLadder = undefined;
-        if (controller.mode === 'ground' && !this.held && !this.busy) {
+        if (controller.mode === 'ground' && controller.abilities.ladders && !this.held && !this.busy) {
             let best = LADDER_RANGE;
             for (const entry of this.ladders) {
                 const { base, normal } = entry.ladder;
@@ -646,6 +660,15 @@ export class Gym {
     }
 
     public fixedUpdate(delta: number): void {
+        this.platformTime += delta;
+        if (this.movingPlatform) {
+            const x = 17 + Math.sin(this.platformTime * 0.65) * 2.5;
+            const y = 0.5 + (Math.sin(this.platformTime * 0.4) + 1) * 0.15;
+            const { mesh, collider } = this.movingPlatform;
+            mesh.position.set(x, y, 3);
+            collider.min.set(x - 1.2, y - 0.2, 1.8);
+            collider.max.set(x + 1.2, y + 0.2, 4.2);
+        }
         const controller = this.host.controller;
         this.physics.step(delta, {
             position: controller.position, velocity: controller.desired, radius: 0.3, height: controller.height,

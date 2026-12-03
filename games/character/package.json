@@ -5,6 +5,8 @@
     "dev": "vite --config vite.config.ts",
     "build": "npm run typecheck && vite build --config vite.config.ts",
     "typecheck": "tsc --project tsconfig.json --noEmit",
+    "image": "node tools/build-customization-images.mjs",
+    "thumbnails": "node tools/customization-thumbnails.mjs",
     "assets:restaurant": "node tools/build-restaurant.mjs",
     "assets:block": "node tools/build-block.mjs && node tools/build-block.mjs --girl",
     "assets:accessories": "node tools/build-accessories.mjs",

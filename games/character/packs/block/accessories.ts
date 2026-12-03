@@ -21,7 +21,7 @@ function rounded(size: [number, number, number], material: THREE.Material): THRE
 export async function addAccessories(model: THREE.Object3D, look: Readonly<CharacterLook>, assets: Record<string, string>): Promise<void> {
     for (const style of [look.hair, look.hairBack]) {
         if (style !== 'none') {
-            await addHair(socket(model, 'HairSocket'), style, look.hairColor, assets);
+            await addHair(socket(model, 'HairSocket'), style, look.hairColor, assets, Number(look.hairScale ?? '1.035'));
         }
     }
     if (look.glasses !== 'none') {
