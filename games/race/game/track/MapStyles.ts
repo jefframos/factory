@@ -86,28 +86,28 @@ export const SYNTHWAVE: MapStyle = {
     id: 'synthwave',
     sky: {
         drawn: {
-            stops: [[0, '#05011a'], [0.22, '#140434'], [0.36, '#370c5c'], [0.45, '#8e1a7c'], [0.5, '#e64289']],
+            stops: [[0, '#0c0434'], [0.22, '#24095c'], [0.36, '#541784'], [0.45, '#b02a92'], [0.5, '#ff5c9c']],
             sun: { top: '#fff06e', bottom: '#fa3592', radius: 15, up: 7, stripes: 7, glow: 'rgba(250, 80, 165, 0.5)' },
             stars: 420,
         },
     },
-    fog: 0x611869,
+    fog: 0x7c2688,
     fogNear: 70,
     fogFar: 330,
-    // (The light: violet from above, a little less of it; the sun's near white, so a car's white stays white.)
-    hemi: [0xb9a2f2, 0x200a36, 0.95],
-    sun: [0xfff0f6, 1.3],
-    ground: 0x0d0318,
+    // (The light: violet from above, bright (the night was too dark); the sun's near white, so a car's white stays white.)
+    hemi: [0xcdbaff, 0x3c1a62, 1.55],
+    sun: [0xfff0f6, 1.9],
+    ground: 0x1a0832,
     road: {
-        asphalt: '#1d1233', asphaltBand: '#180e2b', grain: '#150b26', grainLight: '#2a1a45',
+        asphalt: '#33224f', asphaltBand: '#2c1d46', grain: '#271a3f', grainLight: '#433064',
         edge: '#2fe2f6', dash: '#f04ade', kerbA: '#e936c6', kerbB: '#2acbea',
-        grass: 0x10041d, grassDark: 0x10041d, grid: '#ec36cf', gridCells: 2, gridTile: 16, glow: 0.72,
+        grass: 0x1e0b36, grassDark: 0x1e0b36, grid: '#ec36cf', gridCells: 2, gridTile: 16, glow: 0.72,
     },
-    mountains: { far: 0x2a0b4d, near: 0x180530, edge: '#ec36cf', edgeNear: '#2fe2f6' },
-    scenery: { palms: 6, palmTint: 0x170822, trees: 0, lamps: 1 },
+    mountains: { far: 0x41187a, near: 0x2b0e52, edge: '#ec36cf', edgeNear: '#2fe2f6' },
+    scenery: { palms: 6, palmTint: 0x2c1146, trees: 0, lamps: 1 },
     links: {
-        rockTop: '#2a0d45', rockBottom: '#07020f', rockLine: '#2fe2f6', below: 0x0d0318,
-        loop: '#3a0f5c', loopLine: '#f04ade', loopWall: '#2fe2f6', tube: '#2fe2f6', glow: 0.8,
+        rockTop: '#3d1563', rockBottom: '#12061f', rockLine: '#2fe2f6', below: 0x1a0832,
+        loop: '#4e1878', loopLine: '#f04ade', loopWall: '#2fe2f6', tube: '#2fe2f6', glow: 0.8,
     },
     fx: { trail: 0xff2e7e, nitro: 0x2fd6ff, skid: 0xff4fd8, skidGlow: true, lines: 0xc8f6ff },
 };

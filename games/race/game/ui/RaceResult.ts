@@ -7,7 +7,8 @@
 // finish, the cars passed, the pickups) and the total counting into the wallet; then the buttons rising (the garage, and
 // the next race: big, green, breathing).
 //
-// Under the card, a slot kept for what comes later (a bonus for an ad, a random prize, a new car): `extras`, empty now.
+// Under the card, the car cards (OfferCards: a new car, a change on the player's own; green), coming in with the buttons,
+// which move down to make room for them; `extras`, a slot kept for what comes later (an ad's bonus, a prize).
 // Drawn from textures (the HUD's panels, canvases made once): nothing jagged.
 
 import * as PIXI from 'pixi.js';
@@ -16,6 +17,8 @@ import { CleanAudio } from '../audio/CleanAudio';
 import { cash, glyph, icon } from './hudArt';
 import { sprite, text, write } from './parts';
 import { RingGauge, glowSprite } from './RingGauge';
+import { OFFER_CARDS, OfferCards } from './OfferCards';
+import type { CarOffer } from '../data/CarJourney';
 
 /** What a race paid and how it went (for the end screen). */
 export interface RaceOutcome {
@@ -37,6 +40,8 @@ export interface RaceOutcome {
 export const RESULT = {
     medalY: 170, medal: 200, titleY: 318, title: 54, starsY: 392, star: 64, cardY: 452, card: 440, row: 46, totalRow: 66,
     button: 96, go: 280, beat: 0.16, confetti: 70, design: 860,
+    /** How fast it all comes in (1: as first made; more: quicker). */
+    speed: 1.7,
 };
 /** Each place's colour (gold, silver, bronze, then cyan). */
 const COLORS = [0xffc93a, 0xd6e4f0, 0xe0904f, 0x40d8ff];
@@ -140,11 +145,19 @@ interface Confetti {
 
 export class RaceResult extends PIXI.Container {
     public onGarage: (() => void) | null = null;
+    /** MY CARS (the garage hidden: its place). */
+    public onCars: (() => void) | null = null;
     public onNext: (() => void) | null = null;
     /** The wallet as the total counts into it (the HUD's money). */
     public onWallet: ((coins: number) => void) | null = null;
     /** Kept for what comes later (an ad's bonus, a random prize, a new car): under the card, over the buttons. */
     public readonly extras = new PIXI.Container();
+    /** The car cards (a pick: the race's to make happen; false: couldn't be). */
+    public readonly offers = new OfferCards();
+    /** The buttons, under the offers when there are some. */
+    private readonly lower = new PIXI.Container();
+    private offerRoom = 0;
+    private safe = { x: 0, y: 0, width: 720, height: 1280 };
 
     private readonly dim = new PIXI.Graphics();
     private readonly column = new PIXI.Container();
@@ -163,7 +176,9 @@ export class RaceResult extends PIXI.Container {
     private readonly totalRow = new PIXI.Container();
     private readonly buttons = new PIXI.Container();
     private readonly garage = new PIXI.Container();
+    private readonly cars = new PIXI.Container();
     private readonly next = new PIXI.Container();
+    private goWords!: PIXI.Text;
     private readonly confetti: Confetti[] = [];
     private readonly confettiLayer = new PIXI.Container();
     private timeline: gsap.core.Timeline | null = null;
@@ -248,28 +263,49 @@ export class RaceResult extends PIXI.Container {
         this.card.position.set(0, RESULT.cardY);
         // The slot for later, under the card.
         this.extras.position.set(0, RESULT.cardY + cardHeight + 16);
+        this.offers.position.set(0, RESULT.cardY + cardHeight + 16);
         // The buttons: the garage (blue), the next race (big, green, the flag).
         const garageBack = PIXI.Sprite.from('rhud_button');
         garageBack.anchor.set(0.5);
         garageBack.scale.set(RESULT.button / Math.max(1, garageBack.texture.width));
         this.garage.addChild(garageBack, glyph('PictoIcon_Home', RESULT.button * 0.6));
+        const carsBack = PIXI.Sprite.from('rhud_button');
+        carsBack.anchor.set(0.5);
+        carsBack.scale.set(RESULT.button / Math.max(1, carsBack.texture.width));
+        this.cars.addChild(carsBack, icon('garage', RESULT.button * 0.62));
+        this.cars.visible = false;
         const goBack = PIXI.Sprite.from('rhud_btn_go');
         goBack.anchor.set(0.5);
         goBack.scale.set(RESULT.go / Math.max(1, goBack.texture.width));
         const flag = icon('flag', 62);
         flag.x = -44;
         const go = text('RACE', 40, 0xffffff, 0x065a40, 8);
+        this.goWords = go;
         go.skew.x = -0.2;
         go.x = 34;
         this.next.addChild(goBack, flag, go);
         const buttonsY = RESULT.cardY + cardHeight + 26 + RESULT.button / 2;
         this.garage.position.set(-RESULT.go / 2 - 24, buttonsY);
+        this.cars.position.copyFrom(this.garage.position);
         this.next.position.set(RESULT.button / 2 + 12, buttonsY);
-        this.buttons.addChild(this.garage, this.next);
+        this.buttons.addChild(this.garage, this.cars, this.next);
         this.press(this.garage, () => this.onGarage?.());
+        this.press(this.cars, () => this.onCars?.());
         this.press(this.next, () => this.onNext?.());
-        this.column.addChild(this.rays, this.glow, this.medal, this.title, ...this.stars, this.card, this.extras, this.buttons);
+        this.lower.addChild(this.buttons);
+        this.column.addChild(this.rays, this.glow, this.medal, this.title, ...this.stars, this.card, this.extras, this.offers, this.lower);
         this.addChild(this.dim, this.column, this.confettiLayer);
+    }
+
+    /** What the go button says (NEXT after a win, RETRY for the same level again). */
+    public setGo(words: string): void {
+        write(this.goWords, words, RESULT.go - 120);
+    }
+
+    /** The garage's button shown, or MY CARS in its place. */
+    public showGarage(on: boolean): void {
+        this.garage.visible = on;
+        this.cars.visible = !on;
     }
 
     private press(root: PIXI.Container, action: () => void): void {
@@ -283,8 +319,15 @@ export class RaceResult extends PIXI.Container {
     }
 
     /** The race's end, shown: everything in, a beat at a time; `wallet` the coins before (counting up to after). */
-    public show(outcome: RaceOutcome, wallet: number): void {
+    public show(outcome: RaceOutcome, wallet: number, offers: CarOffer[] = []): void {
         this.timeline?.kill();
+        // (The car cards, if any: room made for them, the buttons under it.)
+        this.offers.show(offers);
+        this.offerRoom = offers.length ? OFFER_CARDS.room : 0;
+        this.lower.y = this.offerRoom;
+        this.offers.alpha = 0;
+        this.offers.eventMode = 'none';
+        this.reposition(this.screen, this.safe);
         this.visible = true;
         this.alpha = 1;
         const podium = !outcome.dry && outcome.place <= 3;
@@ -319,6 +362,7 @@ export class RaceResult extends PIXI.Container {
         // The beat of it.
         const beat = RESULT.beat;
         const line = gsap.timeline();
+        line.timeScale(RESULT.speed);
         this.timeline = line;
         line.to(this.dim, { alpha: 1, duration: 0.3 })
             .to([this.rays, this.glow], { alpha: 0.9, duration: 0.5 }, '<0.1')
@@ -355,7 +399,8 @@ export class RaceResult extends PIXI.Container {
                     gsap.fromTo(this.totalValue.scale, { x: 1.4, y: 1.4 }, { x: 1, y: 1, duration: 0.4, ease: 'back.out(3)' });
                 },
             }, '<')
-            .to(this.buttons, { alpha: 1, y: 0, duration: 0.35, ease: 'back.out(2)', onComplete: () => void (this.buttons.eventMode = 'static') }, `>-0.2`);
+            .to(this.offers, { alpha: 1, duration: 0.3, onComplete: () => void (this.offers.eventMode = 'static') }, '>-0.1')
+            .to(this.buttons, { alpha: 1, y: 0, duration: 0.35, ease: 'back.out(2)', onComplete: () => void (this.buttons.eventMode = 'static') }, `<`);
     }
 
     /** Gone (fading out). */
@@ -389,6 +434,7 @@ export class RaceResult extends PIXI.Container {
         this.rays.rotation += delta * 0.25;
         this.glow.scale.set(0.5 * (1 + Math.sin(this.time * 2) * 0.05));
         if (this.buttons.alpha > 0.99) this.next.scale.set(1 + Math.sin(this.time * 5) * 0.04);
+        this.offers.tick(delta);
         const bottom = this.screen.y + this.screen.height + 40;
         for (let k = this.confetti.length - 1; k >= 0; k--) {
             const bit = this.confetti[k];
@@ -406,10 +452,12 @@ export class RaceResult extends PIXI.Container {
     /** Laid out for the screen: the dim over all of it, the column in the middle, as big as fits. */
     public reposition(full: { x: number; y: number; width: number; height: number }, safe: { x: number; y: number; width: number; height: number }): void {
         this.screen = full;
+        this.safe = safe;
         this.dim.clear().beginFill(0x0b0420, 0.72).drawRect(full.x - 50, full.y - 50, full.width + 100, full.height + 100).endFill();
-        const scale = Math.min(1, (safe.height - 30) / RESULT.design, (safe.width - 24) / 560);
+        const design = RESULT.design + this.offerRoom;
+        const scale = Math.min(1, (safe.height - 30) / design, (safe.width - 24) / 560);
         this.column.scale.set(scale);
-        this.column.position.set(safe.x + safe.width / 2, safe.y + Math.max(10, (safe.height - RESULT.design * scale) / 2));
+        this.column.position.set(safe.x + safe.width / 2, safe.y + Math.max(10, (safe.height - design * scale) / 2));
     }
 
     public override destroy(): void {

@@ -6,8 +6,10 @@
 //    race's own);
 //  - the player's engine, live (detuned saws and a sub through a resonant low-pass, up through the gears with the speed,
 //    brighter on nitro; the tyres; a squeal while it skids), fading out when the race stops asking for it;
-//  - the music: synthwave tracks (the race's driving, the garage's dreamy), each rendered once off line (drums, a rolling
-//    bass, pads, an arpeggio through an echo, a lead) and looped after their intro, crossfaded when the scene changes.
+//  - the music: synthwave tracks (the race's driving, the garage's dreamy: drums, a rolling bass, pads, an arpeggio through
+//    an echo, a lead), made here once (renderMusic) and kept as mp3s in the audio folder (music-race, music-garage:
+//    tools/audio/render-synth-music.mjs); loaded when first wanted, looped after their intro, crossfaded when the scene
+//    changes. (A file that won't load: the track made here instead.)
 // Every part has its switch (SYNTH: the debug panel's Sound).
 
 import { Howler } from 'howler';
@@ -517,12 +519,44 @@ const STYLES: Record<Track, Style> = {
     },
 };
 
+/** A track's loop: from the end of its intro to its end (s). */
+export function musicLoop(track: Track): { loopStart: number; loopEnd: number } {
+    const style = STYLES[track];
+    const bar = (60 / style.bpm) * 4;
+    return { loopStart: style.intro * bar, loopEnd: style.bars * bar };
+}
+
+/** The music's files (in the audio folder: `music-<track>.mp3`); off: made here (renderMusic), as before. */
+export const MUSIC_FILES = { on: true, file: (track: Track) => `music-${track}.mp3` };
+let folder = '';
+
 const rendered = new Map<Track, Promise<{ buffer: AudioBuffer; loopStart: number }>>();
 
+/** A track, its file loaded and decoded (once); one that won't load: made here. */
 function renderTrack(track: Track): Promise<{ buffer: AudioBuffer; loopStart: number }> {
     let made = rendered.get(track);
     if (made) return made;
     made = (async () => {
+        if (MUSIC_FILES.on) {
+            try {
+                const response = await fetch(`${folder}${MUSIC_FILES.file(track)}`);
+                if (!response.ok) throw new Error(String(response.status));
+                // (Decoded off line: no sound needs to be let out yet; the buffer plays in any context.)
+                const buffer = await new OfflineAudioContext(2, 1, 44100).decodeAudioData(await response.arrayBuffer());
+                return { buffer, loopStart: musicLoop(track).loopStart };
+            } catch (error) {
+                console.warn(`Music file for ${track} not loaded, made here instead:`, error);
+            }
+        }
+        return renderMusic(track);
+    })();
+    rendered.set(track, made);
+    return made;
+}
+
+/** A track made (off line, a few seconds' work): the tool writes these to the mp3s. */
+export function renderMusic(track: Track): Promise<{ buffer: AudioBuffer; loopStart: number }> {
+    return (async () => {
         const style = STYLES[track];
         const rate = 44100;
         const beat = 60 / style.bpm;
@@ -608,8 +642,6 @@ function renderTrack(track: Track): Promise<{ buffer: AudioBuffer; loopStart: nu
         const buffer = await c.startRendering();
         return { buffer, loopStart: style.intro * bar };
     })();
-    rendered.set(track, made);
-    return made;
 }
 
 /** The tracks' crossfade: the old one out, the new one in (time constants, s: about a third of the fade). */
@@ -637,7 +669,7 @@ async function playTrack(): Promise<void> {
     source.buffer = buffer;
     source.loop = true;
     source.loopStart = loopStart;
-    source.loopEnd = buffer.duration;
+    source.loopEnd = Math.min(buffer.duration, musicLoop(want).loopEnd);
     const gain = c.createGain();
     gain.gain.value = 0;
     gain.gain.setTargetAtTime(1, c.currentTime, MUSIC_FADE.in);
@@ -649,6 +681,11 @@ async function playTrack(): Promise<void> {
 // ---------------------------------------------------------------- the face
 
 export const SynthAudio = {
+    /** Where the music's files are (the audio folder: CleanAudio's). */
+    setFolder(path: string): void {
+        folder = path;
+    },
+
     /** One effect (CleanAudio's names and the race's own); `loud`: times its loudness, `pitch`: times its pitch. */
     play(name: SynthName, loud = 1, pitch = 1): void {
         if (!SYNTH.on || sfxMuted) return;
@@ -686,7 +723,7 @@ export const SynthAudio = {
         void playTrack();
     },
 
-    /** The tracks made at once (the game starting: before any touch, so the music's there when the player first taps): the one first heard first. */
+    /** The tracks loaded (the first screen up, before any touch, so the music's there when the player first taps): the one first heard first. */
     prepare(first: Track): void {
         if (!SYNTH.on || !SYNTH.music) return;
         void renderTrack(first).then(() => renderTrack(first === 'race' ? 'garage' : 'race'));

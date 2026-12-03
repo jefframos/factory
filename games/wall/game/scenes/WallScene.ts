@@ -20,7 +20,8 @@ import { ThreeScene } from 'core/scene/ThreeScene';
 import { DebugOverlay } from 'core/debug/DebugOverlay';
 import PlatformHandler from 'core/platforms/PlatformHandler';
 import { WallAudio } from '../audio/WallAudio';
-import { Gameplay } from '../ads/Gameplay';
+import { Gameplay, INTERSTITIALS } from '../ads/Gameplay';
+import { WHEEL } from '../ui/WallWheel';
 import { WallAnalytics } from '../analytics/WallAnalytics';
 import { buildEffectsPanel, fx } from '../config/Effects';
 import { Crew } from '../crew/Crew';
@@ -234,6 +235,7 @@ export default class WallScene extends ThreeScene {
             rewind: () => this.rewind(),
             flaunt: () => this.flaunt(true),
             retryBoss: () => this.retryBoss(),
+            wheelBill: () => this.floaterCash('cash'),
             floater: { words: (kind) => (kind === 'frenzy' ? 'FRENZY!' : `+$${short(this.floaterCash(kind))}`), taken: (kind, at) => this.takeFloater(kind, at) },
         }, {
             changed: () => this.dress(),
@@ -448,7 +450,15 @@ export default class WallScene extends ThreeScene {
         WallAudio.play('coins');
         this.hud.announce(boss ? `${bossKind(number, WallProgress.rewinds).name} BEATEN!` : 'CLEAR!', words, boss ? 1.4 : 0.6);
         this.between = gsap.delayedCall(boss ? 1 : 0.35, () => {
-            if (!this.destroyed_) this.advance();
+            if (this.destroyed_) return;
+            // (A boss beaten: a natural break, its interstitial, before the walk on.)
+            if (boss && INTERSTITIALS.onBoss) {
+                void Gameplay.commercialBreak().then(() => {
+                    if (!this.destroyed_) this.advance();
+                });
+                return;
+            }
+            this.advance();
         });
     }
 
@@ -1442,6 +1452,13 @@ export default class WallScene extends ThreeScene {
 
     private buildDebug(): void {
         const panel = DebugOverlay.instance.panel('Wall', { id: 'wall.game' });
+        panel.toggle(INTERSTITIALS, 'onClose', { label: 'Interstitial: a window closed' });
+        panel.toggle(INTERSTITIALS, 'onBoss', { label: 'Interstitial: a boss beaten' });
+        panel.toggle(WHEEL, 'on', { label: 'Lucky wheel' });
+        panel.slider(WHEEL, 'fromWall', 1, 40, 1, 'Lucky wheel from wall');
+        panel.slider(WHEEL, 'freeEvery', 10, 1800, 10, 'Lucky wheel: free spin every (s)');
+        panel.button('LUCKY WHEEL: FREE SPIN NOW', () => WallProgress.useWheelFree(0));
+        panel.button('LUCKY WHEEL: OPEN', () => this.hud.wheel.popup.show());
         panel.monitor('Wall', () => `${WallProgress.wall} (${Math.round(this.wall.share * 100)}%)`);
         panel.monitor('Punch', () => `level ${WallProgress.punchLevel}, damage ${short(WallProgress.damage)}`);
         panel.monitor('Crew', () => `${WallProgress.crewCount}, ${short(WallProgress.crewDps)}/s`);

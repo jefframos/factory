@@ -8,7 +8,7 @@ import * as PIXI from 'pixi.js';
 import * as THREE from 'three';
 import SetupThree from 'core/scene/SetupThree';
 import ModelLoaderManager from 'core/three/ModelLoaderManager';
-import { DirtyCar } from '../car/DirtyCar';
+import { DirtyCar, type CarStyle } from '../car/DirtyCar';
 import { STARTER_CAR } from '../data/RaceCars';
 import { modelOf } from '../data/RaceProgress';
 
@@ -17,17 +17,25 @@ const THUMB = { width: 256, height: 176, spacing: 4 };
 const MODELS = './race/models/cars/';
 
 const made = new Map<string, PIXI.Texture>();
-const waiting: { name: string; done: (texture: PIXI.Texture) => void }[] = [];
+const waiting: { name: string; key: string; style: CarStyle | null; scale: number; done: (texture: PIXI.Texture) => void }[] = [];
 let busy = false;
 
-/** A car's picture: now if it's made, else made in turn (`done` then). */
-export function carThumb(name: string, done: (texture: PIXI.Texture) => void): void {
-    const have = made.get(name);
+/**
+ * A car's picture (as it comes, or in this look; `scale`: times THUMB's size, for a big one sharp): now if it's made,
+ * else made in turn (`done` then).
+ */
+export function carThumb(name: string, style: CarStyle | null, done: (texture: PIXI.Texture) => void, scale?: number): void;
+export function carThumb(name: string, done: (texture: PIXI.Texture) => void): void;
+export function carThumb(name: string, a: CarStyle | null | ((texture: PIXI.Texture) => void), b?: (texture: PIXI.Texture) => void, scale = 1): void {
+    const style = typeof a === 'function' ? null : a;
+    const done = typeof a === 'function' ? a : b!;
+    const key = `${style ? `${name}|${JSON.stringify(style)}` : name}@${scale}`;
+    const have = made.get(key);
     if (have) {
         done(have);
         return;
     }
-    waiting.push({ name, done });
+    waiting.push({ name, key, style, scale, done });
     void next();
 }
 
@@ -37,11 +45,11 @@ async function next(): Promise<void> {
     if (!job) return;
     busy = true;
     try {
-        const have = made.get(job.name) ?? (await draw(job.name));
-        made.set(job.name, have);
+        const have = made.get(job.key) ?? (await draw(job.name, job.style, job.scale));
+        made.set(job.key, have);
         // (Anyone else waiting for the same one.)
         for (let k = waiting.length - 1; k >= 0; k--) {
-            if (waiting[k].name !== job.name) continue;
+            if (waiting[k].key !== job.key) continue;
             waiting[k].done(have);
             waiting.splice(k, 1);
         }
@@ -56,24 +64,34 @@ async function next(): Promise<void> {
     requestAnimationFrame(wait);
 }
 
-async function draw(name: string): Promise<PIXI.Texture> {
+async function draw(name: string, style: CarStyle | null = null, scale = 1): Promise<PIXI.Texture> {
+    const width = Math.round(THUMB.width * scale);
+    const height = Math.round(THUMB.height * scale);
     const model = await ModelLoaderManager.instance.loadModel(`${MODELS}${name}.glb`);
+    // (In a look: the painted car (clean, its colour and stripes on), turned as the kit's model faces.)
+    let painted: DirtyCar | null = null;
+    if (style) {
+        painted = new DirtyCar(model.clone(true), 0.3);
+        painted.cleanOut(['dirt', 'caked', 'grime', 'bare', 'coat']);
+        painted.importStyle(style);
+        painted.group.rotation.y = -Math.PI / 2;
+    }
     const renderer = SetupThree.renderer;
     const scene = new THREE.Scene();
     scene.add(new THREE.HemisphereLight(0xeaf2ff, 0x3a3f4a, 2.4));
     const sun = new THREE.DirectionalLight(0xffffff, 2.6);
     sun.position.set(4, 8, 5);
     scene.add(sun);
-    const object = model.clone(true);
+    const object = painted?.group ?? model.clone(true);
     scene.add(object);
     const box = new THREE.Box3().setFromObject(object);
     const centre = box.getCenter(new THREE.Vector3());
     const radius = box.getSize(new THREE.Vector3()).length() / 2;
-    const camera = new THREE.PerspectiveCamera(28, THUMB.width / THUMB.height, 0.1, 200);
+    const camera = new THREE.PerspectiveCamera(28, width / height, 0.1, 200);
     const distance = (radius / Math.sin(THREE.MathUtils.degToRad(14))) * 0.78;
     camera.position.copy(centre).add(new THREE.Vector3(1.15, 0.55, 1).normalize().multiplyScalar(distance));
     camera.lookAt(centre);
-    const target = new THREE.WebGLRenderTarget(THUMB.width, THUMB.height, { samples: 4 });
+    const target = new THREE.WebGLRenderTarget(width, height, { samples: 4 });
     target.texture.colorSpace = THREE.SRGBColorSpace;
     const before = renderer.getRenderTarget();
     const clear = renderer.getClearAlpha();
@@ -81,19 +99,20 @@ async function draw(name: string): Promise<PIXI.Texture> {
     renderer.setClearAlpha(0);
     renderer.clear();
     renderer.render(scene, camera);
-    const pixels = new Uint8Array(THUMB.width * THUMB.height * 4);
-    renderer.readRenderTargetPixels(target, 0, 0, THUMB.width, THUMB.height, pixels);
+    const pixels = new Uint8Array(width * height * 4);
+    renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels);
     renderer.setRenderTarget(before);
     renderer.setClearAlpha(clear);
     target.dispose();
+    painted?.dispose();
     // (Read bottom up: turned the right way up, onto a canvas the UI can take.)
     const canvas = document.createElement('canvas');
-    canvas.width = THUMB.width;
-    canvas.height = THUMB.height;
+    canvas.width = width;
+    canvas.height = height;
     const g = canvas.getContext('2d')!;
-    const image = g.createImageData(THUMB.width, THUMB.height);
-    const row = THUMB.width * 4;
-    for (let y = 0; y < THUMB.height; y++) image.data.set(pixels.subarray((THUMB.height - 1 - y) * row, (THUMB.height - y) * row), y * row);
+    const image = g.createImageData(width, height);
+    const row = width * 4;
+    for (let y = 0; y < height; y++) image.data.set(pixels.subarray((height - 1 - y) * row, (height - y) * row), y * row);
     g.putImageData(image, 0, 0);
     return PIXI.Texture.from(canvas);
 }

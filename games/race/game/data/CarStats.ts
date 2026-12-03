@@ -47,6 +47,19 @@ export const STAT_PHYSICS = {
 /** The upgrades: levels a rating has, how much each adds, what each level costs (coins). */
 export const UPGRADE = { levels: 5, step: 0.6, cost: [60, 120, 220, 360, 550] };
 
+/**
+ * The upgrade cards' levels: past the garage's 5 they go on, 15 in all, in three tiers of 5 (orange, purple, red); each
+ * tier's level a smaller step up the rating (it's clamped at the top too).
+ */
+export const UPGRADE_TIERS = { per: 5, most: 15, steps: [0.6, 0.4, 0.3] };
+
+/** What `level` upgrade levels add to a rating (each tier's levels its own step). */
+export function upgradeBonus(level: number): number {
+    let bonus = 0;
+    for (let k = 0; k < level; k++) bonus += UPGRADE_TIERS.steps[Math.min(UPGRADE_TIERS.steps.length - 1, Math.floor(k / UPGRADE_TIERS.per))];
+    return bonus;
+}
+
 /** The cars' ratings (their sizes, length x width x height, after: what they came from). */
 export const CAR_STATS: Record<string, Measured> = {
     'car-01': { speed: 3.5, accel: 2.5, handling: 3, weight: 7 }, // 5.91 x 2.53 x 2.36
@@ -127,7 +140,7 @@ export function baseStats(vehicle: string): CarStats {
 /** A car's ratings with its upgrade levels on them (never past the top). */
 export function statsWith(vehicle: string, levels: Partial<CarStats>): CarStats {
     const stats = baseStats(vehicle);
-    for (const key of STAT_KEYS) stats[key] = Math.min(STAT_RANGE.max, stats[key] + (levels[key] ?? 0) * UPGRADE.step);
+    for (const key of STAT_KEYS) stats[key] = Math.min(STAT_RANGE.max, stats[key] + upgradeBonus(levels[key] ?? 0));
     return stats;
 }
 

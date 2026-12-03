@@ -85,6 +85,7 @@ export const CleanAudio = {
 
     initialize(folder: string): void {
         path = `./${folder}/audio/`;
+        SynthAudio.setFolder(path);
         musicOff = SaveStorage.getItem(MUSIC_KEY) === 'off';
         sfxOff = SaveStorage.getItem(SFX_KEY) === 'off';
         SynthAudio.setSfxMuted(sfxOff);

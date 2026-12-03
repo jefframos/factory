@@ -8,7 +8,14 @@ import PlatformHandler from 'core/platforms/PlatformHandler';
 import { WallAudio } from '../audio/WallAudio';
 import { WallProgress } from '../data/WallProgress';
 
-type Block = 'wardrobe' | 'rewind' | 'relics' | 'shop' | 'settings' | 'crew' | 'ad';
+type Block = 'wardrobe' | 'rewind' | 'relics' | 'shop' | 'settings' | 'crew' | 'wheel' | 'ad';
+
+/**
+ * The interstitials: as a window over the wall is closed (its OK, its X; never as one opens: an ad over a window looks like
+ * it cut into play, which YouTube doesn't allow), and at the natural breaks (a boss beaten, a rewind done). No cooldown of
+ * the game's own: the platform decides how often one really plays.
+ */
+export const INTERSTITIALS = { onClose: true, onBoss: true };
 
 const blocks = new Set<Block>();
 let begun = false;
@@ -63,6 +70,8 @@ export const Gameplay = {
 
     /** Something's open over the wall, or not any more. */
     setBlocked(what: Block, on: boolean): void {
+        // (A window closed: a break, asked before it's let go, so play isn't started only to be stopped.)
+        if (!on && what !== 'ad' && blocks.has(what) && INTERSTITIALS.onClose) void Gameplay.commercialBreak();
         if (on) blocks.add(what);
         else blocks.delete(what);
         refresh();

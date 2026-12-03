@@ -123,6 +123,8 @@ interface SaveData {
     skinsUnlocked?: string[];
     /** Locked chests found and not opened yet (the farm test): what each holds. */
     lockedChests?: { id: string; reward: number }[];
+    /** When the wheel of fortune's next free spin comes (ms since 1970); none: one's there now. */
+    wheelFreeAt?: number;
     treasuresClaimed: string[];
     /** Secret patches mowed through (ids): their chest found and paid. */
     secretsFound: string[];
@@ -419,6 +421,25 @@ export const MowProgress = {
         state.toolLevel++;
         this.changed();
         return true;
+    },
+
+    /** An upgrade's next level for nothing (a rewarded video, the wheel's prize): false at its top. */
+    freeUpgrade(upgrade: UpgradeDef): boolean {
+        if (this.upgradePrice(upgrade) === undefined) return false;
+        state.upgrades[upgrade.id] = this.upgradeLevel(upgrade.id) + 1;
+        this.changed();
+        return true;
+    },
+
+    /** Seconds until the wheel's next free spin (0: there's one now). */
+    get wheelFreeIn(): number {
+        return Math.max(0, ((state.wheelFreeAt ?? 0) - Date.now()) / 1000);
+    },
+
+    /** The wheel's free spin used: the next one in `wait` seconds. */
+    useWheelFree(wait: number): void {
+        state.wheelFreeAt = Date.now() + wait * 1000;
+        this.changed();
     },
 
     buyUpgrade(upgrade: UpgradeDef): boolean {

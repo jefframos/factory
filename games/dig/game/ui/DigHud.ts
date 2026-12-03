@@ -707,6 +707,11 @@ export class DigHud extends PIXI.Container {
      * A sale just happened (already in DigProgress): keep showing the money as unearned and the items
      * as carried until releaseSale() hands them over piece by piece, as the items land on the pad.
      */
+    /** Where the money's icon is on screen (global; coins fly there), or null. */
+    public moneyPoint(): PIXI.Point | null {
+        return this.moneyIcon && !this.moneyIcon.destroyed ? this.moneyIcon.getGlobalPosition() : null;
+    }
+
     public holdSale(money: number, items: number): void {
         this.heldMoney += money;
         this.heldItems += items;

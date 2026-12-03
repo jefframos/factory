@@ -18,6 +18,8 @@
 //   normals, 14-bit UVs: no visible change, nothing simplified) and meshopt-compressed (EXT_meshopt_compression).
 //   The game's loaders decode it (core/three/GLTFLoaders.ts; the editors' gltf.js). A file already compressed
 //   is left alone, so re-running the step changes nothing. (.gltf models stay as they are.)
+//   `meshoptLossless: true` with it: no quantising and no lossy filters, the vertices exactly as they were (only
+//   packed): for a game that works on its meshes' vertices (the race paints its cars over theirs).
 
 import fs from 'fs';
 import path from 'path';
@@ -32,7 +34,7 @@ await MeshoptDecoder.ready;
 await MeshoptEncoder.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder, 'meshopt.encoder': MeshoptEncoder });
 
-const DEFAULTS = { maxTextureSize: 512, jpegQuality: 85, fbxToGlb: false, fbxDropAttributes: ['color'], meshopt: false };
+const DEFAULTS = { maxTextureSize: 512, jpegQuality: 85, fbxToGlb: false, fbxDropAttributes: ['color'], meshopt: false, meshoptLossless: false };
 /** Gentle quantisation (bits per component): well under what the eye or the world bend could show. */
 const QUANTIZE = { quantizePosition: 16, quantizeNormal: 12, quantizeTexcoord: 14, quantizeColor: 8, quantizeWeight: 8, quantizeGeneric: 12 };
 
@@ -78,8 +80,11 @@ export async function shrinkGlb(file, options) {
         changed = true;
     }
     if (options.meshopt && !document.getRoot().listExtensionsUsed().some((e) => e.extensionName === EXTMeshoptCompression.EXTENSION_NAME)) {
-        await document.transform(quantize(QUANTIZE));
-        document.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.FILTER });
+        // (meshoptLossless: the geometry kept exactly as it is, only packed: for a game that reads its meshes, e.g. the
+        // race's cars, painted over their own vertices.)
+        if (!options.meshoptLossless) await document.transform(quantize(QUANTIZE));
+        const method = options.meshoptLossless ? EXTMeshoptCompression.EncoderMethod.QUANTIZE : EXTMeshoptCompression.EncoderMethod.FILTER;
+        document.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method });
         changed = true;
     }
     if (!changed) return 0;

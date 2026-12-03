@@ -1,0 +1,7 @@
+{
+    "$comment": "npm run models publishes compressed models; raw assets untouched (tools/models/shrink-textures.mjs). meshopt + meshoptLossless: packed with no quantising or filters, so every vertex stays exactly as it was (the cars are painted over their own vertices: DirtyCar). Decoded by core/three/GLTFLoaders.ts.",
+    "maxTextureSize": 512,
+    "jpegQuality": 85,
+    "meshopt": true,
+    "meshoptLossless": true
+}

@@ -29,6 +29,7 @@ import { WallProgress } from '../data/WallProgress';
 import { newLooks } from '../data/Looks';
 import { Wardrobe, WardrobeActions, dot } from './Wardrobe';
 import { fit, frame, ringSprite, sprite, text, write } from './parts';
+import { WallWheel } from './WallWheel';
 
 // (y: low enough that the wall's badge clears the cash pill's note over it.)
 const BAR = { width: 430, height: 42, y: 112, wideY: 44, color: 0xffb52e, low: 0xff5a3d };
@@ -137,7 +138,10 @@ export class WallHud extends PIXI.Container {
     private fightOn = false;
     private clock = 0;
 
-    public constructor(actions: TrayActions & { rewind(): void; flaunt(): void; retryBoss(): void; floater: FloaterActions }, looks: WardrobeActions) {
+    /** The wheel of fortune: its button (left, under the relics'), its window over everything. */
+    public readonly wheel: WallWheel;
+
+    public constructor(actions: TrayActions & { rewind(): void; flaunt(): void; retryBoss(): void; floater: FloaterActions; wheelBill(): number }, looks: WardrobeActions) {
         super();
         this.flash.tint = 0xfff0dc;
         this.flash.alpha = 0;
@@ -245,6 +249,13 @@ export class WallHud extends PIXI.Container {
         this.settingsPanel = new SettingsPanel((open) => (this.tray.visible = !open));
         this.sound = new SettingsButton(SETTINGS_SIZE, () => this.settingsPanel.setOpen(true));
         this.addChild(this.frenzy.glow, this.flash, this.floater, this.barBack, ...this.floats, this.timer, this.frenzy, this.combo, this.tap, this.retry, this.tray, this.hitPill, this.sound, this.wardrobeButton, this.rewindButton, this.relicButton, this.holdButton, this.shopButton, this.crewButton, ...this.powers, this.offer, this.banner, this.wardrobe, this.rewindPopup, this.relicPanel, this.shopPanel, this.crewPanel, this.settingsPanel, this.rewindShow);
+        this.wheel = new WallWheel({
+            bill: () => actions.wheelBill(),
+            cash: (amount, at) => this.gotCash(amount, at),
+            gems: (count, at) => this.flyGems(at, count),
+            frenzy: () => this.startFrenzy(),
+        }, 'Baloo2-ExtraBold');
+        this.addChild(this.wheel);
         [this.barBack, this.combo, this.banner, this.tap].forEach((child) => (child.eventMode = 'none'));
         this.reposition();
     }
@@ -460,7 +471,7 @@ export class WallHud extends PIXI.Container {
 
     /** Something's open over the wall. */
     public get busy(): boolean {
-        return this.wardrobe.isOpen || this.rewindPopup.isOpen || this.relicPanel.isOpen || this.shopPanel.isOpen || this.crewPanel.isOpen || this.settingsPanel.isOpen || this.rewindShow.visible;
+        return this.wardrobe.isOpen || this.rewindPopup.isOpen || this.relicPanel.isOpen || this.shopPanel.isOpen || this.crewPanel.isOpen || this.settingsPanel.isOpen || this.rewindShow.visible || !!this.wheel?.open;
     }
 
     /** How many new things there are to wear, on the wardrobe's button. */
@@ -512,6 +523,7 @@ export class WallHud extends PIXI.Container {
         if (this.holdButton.visible) WallAnalytics.buttonShown('hold');
         this.holdButton.latching = WallProgress.autoHold;
         this.settingsPanel.update(delta);
+        this.wheel.update(delta, this.busy || !this.playing);
         this.holdButton.update(delta, WallProgress.holdRate);
         // (The shop: only where the platform has purchases.)
         this.shopButton.visible = this.shopThere && !this.busy;
@@ -591,6 +603,9 @@ export class WallHud extends PIXI.Container {
         // (Under the rewind's, past its strip; on a wide screen, beside it.)
         this.relicButton.position.set(this.rewindButton.x + (wide ? 150 : 0), this.rewindButton.y + (wide ? 0 : 248));
         this.relicPanel.reposition();
+        // (The wheel's button under the relics' (on a wide screen, beside it); its window over all of it.)
+        this.wheel.button.position.set(this.relicButton.x + (wide ? 150 : 0), this.relicButton.y + (wide ? 0 : 200));
+        this.wheel.reposition({ x: full.topLeft.x, y: full.topLeft.y, width: full.width, height: full.height });
         // (Hold to punch: low on the right, where the thumb is, over the cards.)
         const holdBottom = topLeft.y + screen.height - (wide ? 24 : TRAY_TOP + 16) - HOLD_BUTTON.size / 2;
         this.holdButton.position.set(wide ? screen.center.x + 260 : topLeft.x + screen.width - 18 - HOLD_BUTTON.size / 2, holdBottom);

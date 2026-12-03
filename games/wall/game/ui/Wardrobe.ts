@@ -112,8 +112,7 @@ export class Wardrobe extends PIXI.Container {
         if (open === this.isOpen) return;
         this.isOpen = open;
         this.visible = open;
-        // (A break as it closes too: before it's let go, so play isn't started only to be stopped.)
-        if (!open) void Gameplay.commercialBreak();
+        // (Its closing's break: Gameplay.setBlocked's, as every window's.)
         Gameplay.setBlocked('wardrobe', open);
         this.actions.show(open);
         this.onToggle(open);
@@ -124,7 +123,6 @@ export class Wardrobe extends PIXI.Container {
             this.pictures.clear();
             return;
         }
-        void Gameplay.commercialBreak();
         // The first tab with something new.
         this.tab = LOOK_TABS.find(({ id }) => newLooks(id) > 0)?.id ?? this.tab;
         this.reposition();

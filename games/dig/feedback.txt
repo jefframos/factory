@@ -1,0 +1,5 @@
+Ad slots
+1. Let’s add some rewards to the game—for instance, a "wheel of fortune" that remains visible to the player at all times, allowing them to use it whenever they like. We could also include options to earn extra in-game currency by watching ads, or offer skins and power-ups that can be used during gameplay.
+We highly recommend adding more rewarded ads to the game—this is the most valuable type of advertising, and it accounts for the majority of the game's revenue.
+
+2. We also recommend adding more interstitials—for example, when closing modal windows (without a cooldown), during natural pauses, upon the completion of tasks, etc.

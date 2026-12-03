@@ -109,7 +109,8 @@ class Switch extends PIXI.Container {
 /** The race paused (the settings opened as its pause menu): what its buttons do. */
 export interface PauseActions {
     resume: () => void;
-    garage: () => void;
+    /** None: no garage button (resume alone). */
+    garage?: () => void;
 }
 
 /** The pause menu's buttons (side by side under the switches): their size. */
@@ -237,11 +238,12 @@ export class SettingsPanel extends PIXI.Container {
                 this.body.addChild(root);
             };
             const apart = PAUSE.width / 2 + PAUSE.gap / 2;
-            button(false, glyph('PictoIcon_Home', 46), 'GARAGE', -apart, () => {
+            const garage = pause.garage;
+            if (garage) button(false, glyph('PictoIcon_Home', 46), 'GARAGE', -apart, () => {
                 this.setOpen(false);
-                pause.garage();
+                garage();
             });
-            button(true, playSign(34), 'RESUME', apart, () => this.close());
+            button(true, playSign(34), 'RESUME', garage ? apart : 0, () => this.close());
         }
     }
 

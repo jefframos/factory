@@ -4,7 +4,7 @@
 // upgrade levels; in the platform's storage (SaveStorage: YouTube's and
 // CrazyGames' saves too).
 
-import { STARTER_CAR, variationOf } from './RaceCars';
+import { STARTER_CAR, firstLook, variationOf } from './RaceCars';
 
 /** A car's model (its id's first part: `car-07~v1abc` is car-07's variation v1abc). */
 export const modelOf = (id: string): string => id.split('~')[0];
@@ -15,7 +15,7 @@ const variationStyle = (id: string): CarStyle | null => {
 };
 import { SaveStorage } from 'core/platforms/SaveStorage';
 import type { CarStyle } from '../car/DirtyCar';
-import { STAT_KEYS, UPGRADE, statsWith, upgradeCost, type CarStats, type StatKey } from './CarStats';
+import { STAT_KEYS, UPGRADE_TIERS, statsWith, upgradeCost, type CarStats, type StatKey } from './CarStats';
 
 /** The car the player starts with. */
 /** A new player's car: the editor's starter car (data/cars.json). */
@@ -42,9 +42,29 @@ interface SaveData {
     cars: string[];
     looks: Record<string, CarStyle>;
     car?: string;
+    /** Each car's steps done (CarJourney: its paint, stripes; by its id; none: 0). */
+    stages?: Record<string, number>;
+    /** What each car's won (by its id): its body colours, racing stripes' and side stripe's colours to choose from. */
+    unlocks?: Record<string, CarUnlocks>;
+    /** The level being raced (from 0: Levels.ts): up one for a win in 1st, the same again otherwise. */
+    level?: number;
 }
 
-const fresh = (): SaveData => ({ version: VERSION, races: 0, wins: 0, coins: 0, vehicle: START_CAR, style: null, upgrades: {}, owned: [], cars: [START_CAR], looks: {} });
+/** A car's colours won: for its body, its racing stripes, its side stripe. */
+export interface CarUnlocks {
+    body: number[];
+    racing: number[];
+    side: number[];
+}
+
+/** A new player: the starter car in one of the first colours (white, yellow, blue, red), that colour its own. */
+const fresh = (): SaveData => {
+    const style = firstLook();
+    return {
+        version: VERSION, races: 0, wins: 0, coins: 0, vehicle: START_CAR, style, upgrades: {}, owned: [], cars: [START_CAR], looks: { [START_CAR]: style },
+        unlocks: { [START_CAR]: { body: [style.body!], racing: [], side: [] } },
+    };
+};
 let state = fresh();
 const save = () => SaveStorage.setItem(KEY, JSON.stringify(state));
 
@@ -64,6 +84,23 @@ export const RaceProgress = {
     /** Races run (the next one's number, from 0). */
     get races(): number {
         return state.races;
+    },
+
+    /** The level to race (from 0); an older save: as far as its races. */
+    get level(): number {
+        return state.level ?? state.races;
+    },
+
+    /** Won in 1st: on to the next level. */
+    levelUp(): void {
+        state.level = this.level + 1;
+        save();
+    },
+
+    /** Debug: this level next. */
+    setLevel(level: number): void {
+        state.level = Math.max(0, Math.floor(level));
+        save();
     },
 
     get wins(): number {
@@ -97,6 +134,38 @@ export const RaceProgress = {
         if (style) state.looks = { ...state.looks, [id]: style };
         if (!state.cars.includes(id)) state.cars = [...state.cars, id];
         save();
+    },
+
+    /** A car's steps done (CarJourney). */
+    stageOf(id?: string): number {
+        return state.stages?.[id ?? this.car] ?? 0;
+    },
+
+    /** The car driven: its steps done now. */
+    setStage(stage: number): void {
+        state.stages = { ...state.stages, [this.car]: stage };
+        save();
+    },
+
+    /** What this car's won (its colours, its stripes'), its look now's among them. */
+    unlocksOf(id: string): CarUnlocks {
+        const had = state.unlocks?.[id] ?? { body: [], racing: [], side: [] };
+        const look = this.lookOf(id);
+        const add = (list: number[], colour: number | null | undefined) => (colour === null || colour === undefined || list.includes(colour) ? list : [...list, colour]);
+        return { body: add(had.body, look?.body), racing: add(had.racing, look?.racing), side: add(had.side, look?.side) };
+    },
+
+    /** This look's colours kept as this car's (won). */
+    unlock(id: string, style: CarStyle): void {
+        const now = this.unlocksOf(id);
+        const add = (list: number[], colour: number | null | undefined) => (colour === null || colour === undefined || list.includes(colour) ? list : [...list, colour]);
+        state.unlocks = { ...state.unlocks, [id]: { body: add(now.body, style.body), racing: add(now.racing, style.racing), side: add(now.side, style.side) } };
+        save();
+    },
+
+    /** The player's cars (their ids: the starter first). */
+    ownedCars(): string[] {
+        return [START_CAR, ...state.cars.filter((id) => id !== START_CAR)];
     },
 
     /** Whether the player has this car (its id; the starter, or one bought). */
@@ -141,13 +210,17 @@ export const RaceProgress = {
         return statsWith(vehicle, this.levels(vehicle));
     },
 
-    /** A rating of the player's car a level up, if there's one and the coins for it: what it cost (undefined: not done). */
+    /**
+     * A rating of the player's car a level up, if there's one and the coins for it: what it cost (undefined: not done).
+     * Free (an upgrade card): up to UPGRADE_TIERS.most; bought (the garage): up to its last cost.
+     */
     upgrade(key: StatKey, vehicle: string = state.vehicle, free = false): number | undefined {
         const level = this.levels(vehicle)[key];
-        const cost = upgradeCost(level);
-        if (cost === undefined || (!free && state.coins < cost)) return undefined;
-        if (!free) state.coins -= cost;
-        state.upgrades[vehicle] = { ...state.upgrades[vehicle], [key]: Math.min(UPGRADE.levels, level + 1) };
+        if (free ? level >= UPGRADE_TIERS.most : upgradeCost(level) === undefined) return undefined;
+        const cost = free ? 0 : upgradeCost(level)!;
+        if (state.coins < cost) return undefined;
+        state.coins -= cost;
+        state.upgrades[vehicle] = { ...state.upgrades[vehicle], [key]: Math.min(UPGRADE_TIERS.most, level + 1) };
         save();
         return free ? 0 : cost;
     },

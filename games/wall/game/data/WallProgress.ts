@@ -67,6 +67,8 @@ interface SaveData {
     buyMode: BuyMode;
     /** The ranks are levels (1 to RANKS.max), not hats (1 to 3) as they were: old saves are moved over once. */
     rankLevels: boolean;
+    /** When the wheel of fortune's next free spin comes (ms since 1970); none: one's there now. */
+    wheelFreeAt?: number;
 }
 
 /** How many of the crew a tap hires: 1, 10, or 0 for MAX (as many as the cash buys). */
@@ -686,6 +688,15 @@ export const WallProgress = {
     /** A kind's rank level: 0 to MAX_RANK. */
     rankLevel(id: string): number {
         return state.ranks[id] ?? 0;
+    },
+    /** Seconds until the wheel's next free spin (0: there's one now). */
+    get wheelFreeIn(): number {
+        return Math.max(0, ((state.wheelFreeAt ?? 0) - Date.now()) / 1000);
+    },
+    /** The wheel's free spin used: the next one in `wait` seconds. */
+    useWheelFree(wait: number): void {
+        state.wheelFreeAt = Date.now() + wait * 1000;
+        changed();
     },
     /** Gems got (a fight beaten): kept for good. */
     addGems(gems: number): void {

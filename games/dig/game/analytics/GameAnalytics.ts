@@ -339,6 +339,23 @@ export const GameAnalytics = {
         send('travel', `mine-${DigProgress.currentMine + 1}`, 'complete');
     },
 
+    /** An interstitial asked for at a pause (a window closed: which; a level). */
+    interstitial(pause: string, what: string): void {
+        send('interstitial', `${pause}-${what}`, 'start');
+    },
+
+    /** The wheel of fortune: its button seen, opened; a spin (free or a video's; no-video: not watched); its prize. */
+    wheel(what: 'visible' | 'open' | 'free' | 'video' | 'no-video'): void {
+        send('wheel', what, what === 'visible' ? 'visible' : 'interact');
+    },
+    /** The rewarded chest: opened for a video, or not watched. */
+    rewardChest(what: 'video' | 'no-video'): void {
+        send('reward-chest', what, 'interact');
+    },
+    wheelPrize(prize: string): void {
+        send('wheel-prize', prize, 'reached');
+    },
+
     adBreak(action: 'start' | 'complete'): void {
         send('ad', 'commercial-break', action);
     },

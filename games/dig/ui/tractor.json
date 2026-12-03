@@ -27,23 +27,37 @@
     {"id": "bee", "name": "Bumble Bee", "price": 60, "scale": 0.5},
     {"id": "racing", "name": "Racing Stripes", "price": 100, "scale": 0.9},
     {"id": "ladybug", "name": "Ladybug", "price": 0, "video": true, "scale": 0.62},
+    {"id": "mint", "name": "Mint Stripes", "price": 150, "scale": 0.6},
     {"id": "dots", "name": "Polka Dots", "price": 200, "scale": 0.3},
     {"id": "cow", "name": "Moo Cow", "price": 300, "scale": 0.9},
     {"id": "flames", "name": "Flames", "price": 0, "free": true, "scale": 1.05},
+    {"id": "grape", "name": "Grape Soda", "price": 0, "scale": 0.45, "video": true},
     {"id": "checks", "name": "Checkers", "price": 600, "scale": 0.3},
+    {"id": "police", "name": "Police", "price": 750, "scale": 0.9},
     {"id": "strawberry", "name": "Strawberry", "price": 900, "scale": 0.24},
     {"id": "tiger", "name": "Tiger", "price": 0, "video": true, "scale": 0.75},
+    {"id": "pizza", "name": "Pizza", "price": 1200, "scale": 0.55},
     {"id": "hearts", "name": "Hearts", "price": 1500, "scale": 0.5},
+    {"id": "diamonds", "name": "Harlequin", "price": 0, "scale": 0.5, "video": true},
     {"id": "zebra", "name": "Zebra", "price": 2500, "scale": 0.75},
     {"id": "rainbow", "name": "Rainbow", "price": 0, "video": true, "scale": 0.9},
+    {"id": "ocean", "name": "Ocean Waves", "price": 3200, "scale": 0.7},
     {"id": "camo", "name": "Camo", "price": 4000, "scale": 0.9},
+    {"id": "zigzag", "name": "Zigzag", "price": 5000, "scale": 0.6},
     {"id": "melon", "name": "Watermelon", "price": 6000, "scale": 0.28},
     {"id": "galaxy", "name": "Galaxy", "price": 0, "video": true, "scale": 0.9},
+    {"id": "leopard", "name": "Leopard", "price": 0, "scale": 0.8, "video": true},
     {"id": "clouds", "name": "Clouds", "price": 10000, "scale": 0.6},
+    {"id": "plaid", "name": "Tartan", "price": 15000, "scale": 0.7},
     {"id": "candy", "name": "Candy Cane", "price": 20000, "scale": 0.5},
+    {"id": "mushroom", "name": "Toadstool", "price": 0, "scale": 0.6, "video": true},
     {"id": "giraffe", "name": "Giraffe", "price": 40000, "scale": 0.8},
+    {"id": "snow", "name": "Snowflakes", "price": 60000, "scale": 0.7},
     {"id": "stars", "name": "Starry Night", "price": 80000, "scale": 0.5},
     {"id": "lava", "name": "Lava", "price": 0, "video": true, "scale": 0.75},
+    {"id": "carbon", "name": "Carbon Fibre", "price": 120000, "scale": 0.4},
+    {"id": "neon", "name": "Neon Grid", "price": 0, "scale": 0.6, "video": true},
+    {"id": "sunset", "name": "Sunset", "price": 350000, "scale": 0.9},
     {"id": "gold", "name": "Solid Gold", "price": 500000, "scale": 0.9}
   ],
   "parts": [
@@ -63,6 +77,13 @@
       {"name": "capsule", "shape": "capsule", "color": "#f3e6c8", "x": -0.44, "y": 0.92, "z": 0.74, "rx": 0, "ry": 0, "rz": 1.05, "sx": 0.34, "sy": 0.42, "sz": 0.34},
       {"name": "cone", "shape": "cone", "color": "#fff8e6", "x": -0.63, "y": 1.18, "z": 0.74, "rx": 0, "ry": 0, "rz": -0.08, "sx": 0.2, "sy": 0.5, "sz": 0.2}
     ] },
+    { "id": "partyhat", "name": "Party Hat", "price": 350, "pieces": [
+      {"name": "cone", "shape": "cone", "color": "#ff4fa3", "x": 0.0, "y": 1.37, "z": 0.56, "rx": 0, "ry": 0, "rz": 0, "sx": 0.42, "sy": 0.62, "sz": 0.42},
+      {"name": "torus", "shape": "torus", "color": "#ffd23a", "x": 0.0, "y": 1.22, "z": 0.56, "rx": 1.571, "ry": 0, "rz": 0, "sx": 0.305, "sy": 0.305, "sz": 0.08},
+      {"name": "torus", "shape": "torus", "color": "#3aa9ff", "x": 0.0, "y": 1.38, "z": 0.56, "rx": 1.571, "ry": 0, "rz": 0, "sx": 0.199, "sy": 0.199, "sz": 0.08},
+      {"name": "torus", "shape": "torus", "color": "#4fd65a", "x": 0.0, "y": 1.54, "z": 0.56, "rx": 1.571, "ry": 0, "rz": 0, "sx": 0.093, "sy": 0.093, "sz": 0.08},
+      {"name": "sphere", "shape": "sphere", "color": "#ffffff", "x": 0.0, "y": 1.71, "z": 0.56, "rx": 0, "ry": 0, "rz": 0, "sx": 0.16, "sy": 0.16, "sz": 0.16}
+    ] },
     { "id": "cat", "name": "Cat Ears", "price": 400, "pieces": [
       {"name": "cone", "shape": "cone", "color": "#3a3440", "x": 0.19, "y": 1.1, "z": 0.5, "rx": 0, "ry": 0, "rz": -0.14, "sx": 0.34, "sy": 0.46, "sz": 0.18},
       {"name": "cone", "shape": "cone", "color": "#ff8fb4", "x": 0.19, "y": 1.075, "z": 0.555, "rx": 0, "ry": 0, "rz": -0.14, "sx": 0.21, "sy": 0.32, "sz": 0.12},
@@ -75,6 +96,13 @@
       {"name": "box", "shape": "box", "color": "#ffffff", "x": -0.36, "y": 0.71, "z": 1.0, "rx": 0, "ry": -0.25, "rz": 0.11, "sx": 0.36, "sy": 0.022, "sz": 0.022},
       {"name": "box", "shape": "box", "color": "#ffffff", "x": -0.36, "y": 0.78, "z": 1.0, "rx": 0, "ry": -0.25, "rz": -0.05, "sx": 0.36, "sy": 0.022, "sz": 0.022},
       {"name": "box", "shape": "box", "color": "#ffffff", "x": -0.36, "y": 0.85, "z": 1.0, "rx": 0, "ry": -0.25, "rz": -0.21, "sx": 0.36, "sy": 0.022, "sz": 0.022}
+    ] },
+    { "id": "bow", "name": "Gift Bow", "price": 0, "video": true, "pieces": [
+      {"name": "sphere", "shape": "sphere", "color": "#ff5ab0", "x": 0.22, "y": 1.17, "z": 0.56, "rx": 0, "ry": 0, "rz": 0.35, "sx": 0.36, "sy": 0.24, "sz": 0.12},
+      {"name": "sphere", "shape": "sphere", "color": "#ff5ab0", "x": -0.22, "y": 1.17, "z": 0.56, "rx": 0, "ry": 0, "rz": -0.35, "sx": 0.36, "sy": 0.24, "sz": 0.12},
+      {"name": "sphere", "shape": "sphere", "color": "#e23a8e", "x": 0.0, "y": 1.17, "z": 0.56, "rx": 0, "ry": 0, "rz": 0, "sx": 0.16, "sy": 0.16, "sz": 0.16},
+      {"name": "box", "shape": "box", "color": "#ff5ab0", "x": 0.12, "y": 1.03, "z": 0.58, "rx": 0, "ry": 0, "rz": 0.5, "sx": 0.08, "sy": 0.26, "sz": 0.04},
+      {"name": "box", "shape": "box", "color": "#ff5ab0", "x": -0.12, "y": 1.03, "z": 0.58, "rx": 0, "ry": 0, "rz": -0.5, "sx": 0.08, "sy": 0.26, "sz": 0.04}
     ] },
     { "id": "flowers", "name": "Flower Garden", "price": 700, "pieces": [
       {"name": "sphere", "shape": "sphere", "color": "#ff5fa8", "x": -0.131, "y": 1.003, "z": 0.861, "rx": 0, "ry": 0, "rz": 0, "sx": 0.116, "sy": 0.063, "sz": 0.116},
@@ -118,11 +146,23 @@
       {"name": "sphere", "shape": "sphere", "color": "#17151c", "x": -0.112, "y": 1.515, "z": 0.833, "rx": 0, "ry": 0, "rz": 0, "sx": 0.069, "sy": 0.069, "sz": 0.069},
       {"name": "sphere", "shape": "sphere", "color": "#f5b81f", "x": -0.25, "y": 1.165, "z": 0.508, "rx": 0, "ry": 0, "rz": 0, "sx": 0.125, "sy": 0.25, "sz": 0.4}
     ] },
+    { "id": "headlights", "name": "Headlights", "price": 900, "pieces": [
+      {"name": "cylinder", "shape": "cylinder", "color": "#2a2d36", "x": -0.3, "y": 0.78, "z": 1.02, "rx": 1.571, "ry": 0, "rz": 0, "sx": 0.22, "sy": 0.1, "sz": 0.22},
+      {"name": "cylinder", "shape": "cylinder", "color": "#fff3a0", "x": -0.3, "y": 0.78, "z": 1.08, "rx": 1.571, "ry": 0, "rz": 0, "sx": 0.17, "sy": 0.03, "sz": 0.17, "glow": 1},
+      {"name": "cylinder", "shape": "cylinder", "color": "#2a2d36", "x": 0.3, "y": 0.78, "z": 1.02, "rx": 1.571, "ry": 0, "rz": 0, "sx": 0.22, "sy": 0.1, "sz": 0.22},
+      {"name": "cylinder", "shape": "cylinder", "color": "#fff3a0", "x": 0.3, "y": 0.78, "z": 1.08, "rx": 1.571, "ry": 0, "rz": 0, "sx": 0.17, "sy": 0.03, "sz": 0.17, "glow": 1}
+    ] },
     { "id": "bunny", "name": "Bunny Ears", "price": 1200, "pieces": [
       {"name": "capsule", "shape": "capsule", "color": "#ffffff", "x": 0.217, "y": 1.361, "z": 0.446, "rx": -0.12, "ry": 0, "rz": -0.16, "sx": 0.435, "sy": 0.899, "sz": 0.232},
       {"name": "capsule", "shape": "capsule", "color": "#ffb3cc", "x": 0.217, "y": 1.361, "z": 0.497, "rx": -0.12, "ry": 0, "rz": -0.16, "sx": 0.232, "sy": 0.638, "sz": 0.189},
       {"name": "capsule", "shape": "capsule", "color": "#ffffff", "x": -0.217, "y": 1.361, "z": 0.446, "rx": -0.12, "ry": 0, "rz": 0.16, "sx": 0.435, "sy": 0.899, "sz": 0.232},
       {"name": "capsule", "shape": "capsule", "color": "#ffb3cc", "x": -0.217, "y": 1.361, "z": 0.497, "rx": -0.12, "ry": 0, "rz": 0.16, "sx": 0.232, "sy": 0.638, "sz": 0.189}
+    ] },
+    { "id": "cone", "name": "Traffic Cone", "price": 1800, "pieces": [
+      {"name": "box", "shape": "box", "color": "#1c1b22", "x": 0.0, "y": 1.08, "z": 0.56, "rx": 0, "ry": 0, "rz": 0, "sx": 0.56, "sy": 0.06, "sz": 0.56},
+      {"name": "cone", "shape": "cone", "color": "#ff6a1a", "x": 0.0, "y": 1.41, "z": 0.56, "rx": 0, "ry": 0, "rz": 0, "sx": 0.4, "sy": 0.66, "sz": 0.4},
+      {"name": "cylinder", "shape": "cylinder", "color": "#ffffff", "x": 0.0, "y": 1.35, "z": 0.56, "rx": 0, "ry": 0, "rz": 0, "sx": 0.29, "sy": 0.08, "sz": 0.29},
+      {"name": "cylinder", "shape": "cylinder", "color": "#ffffff", "x": 0.0, "y": 1.53, "z": 0.56, "rx": 0, "ry": 0, "rz": 0, "sx": 0.19, "sy": 0.06, "sz": 0.19}
     ] },
     { "id": "spikes", "name": "Dino Spikes", "price": 2500, "pieces": [
       {"name": "cone", "shape": "cone", "color": "#ff8a3c", "x": 0, "y": 0.992, "z": 0.88, "rx": -0.25, "ry": 0, "rz": 0, "sx": 0.16, "sy": 0.344, "sz": 0.26},
@@ -147,12 +187,29 @@
       {"name": "sphere", "shape": "sphere", "color": "#6fe08a", "x": 0.0, "y": 1.088, "z": 0.191, "rx": 0, "ry": 0, "rz": 0, "sx": 0.234, "sy": 0.286, "sz": 0.26},
       {"name": "sphere", "shape": "sphere", "color": "#5bb8ff", "x": 0.0, "y": 1.053, "z": 0.048, "rx": 0, "ry": 0, "rz": 0, "sx": 0.234, "sy": 0.286, "sz": 0.26}
     ] },
+    { "id": "siren", "name": "Siren", "price": 0, "video": true, "pieces": [
+      {"name": "box", "shape": "box", "color": "#2a2d36", "x": 0.0, "y": 1.11, "z": 0.56, "rx": 0, "ry": 0, "rz": 0, "sx": 0.62, "sy": 0.1, "sz": 0.26},
+      {"name": "sphere", "shape": "sphere", "color": "#ff2a3a", "x": 0.17, "y": 1.25, "z": 0.56, "rx": 0, "ry": 0, "rz": 0, "sx": 0.24, "sy": 0.2, "sz": 0.24, "glow": 1},
+      {"name": "sphere", "shape": "sphere", "color": "#2a6bff", "x": -0.17, "y": 1.25, "z": 0.56, "rx": 0, "ry": 0, "rz": 0, "sx": 0.24, "sy": 0.2, "sz": 0.24, "glow": 1},
+      {"name": "box", "shape": "box", "color": "#dfe3ea", "x": 0.0, "y": 1.22, "z": 0.56, "rx": 0, "ry": 0, "rz": 0, "sx": 0.06, "sy": 0.16, "sz": 0.2}
+    ] },
     { "id": "propeller", "name": "Propeller", "price": 5000, "pieces": [
       {"name": "cylinder", "shape": "cylinder", "color": "#8a5a2e", "x": 0.0, "y": 1.096, "z": 0.572, "rx": 0, "ry": 0, "rz": 0, "sx": 0.12, "sy": 0.288, "sz": 0.12},
       {"name": "sphere", "shape": "sphere", "color": "#e0322b", "x": 0.0, "y": 1.264, "z": 0.572, "rx": 0, "ry": 0, "rz": 0, "sx": 0.168, "sy": 0.168, "sz": 0.168},
       {"name": "box", "shape": "box", "color": "#ffd23a", "x": 0.161, "y": 1.264, "z": 0.867, "rx": 0, "ry": 0.5, "rz": 0.3, "sx": 0.168, "sy": 0.036, "sz": 0.6},
       {"name": "box", "shape": "box", "color": "#3aa9ff", "x": 0.175, "y": 1.264, "z": 0.285, "rx": 0, "ry": 2.594, "rz": 0.3, "sx": 0.168, "sy": 0.036, "sz": 0.6},
       {"name": "box", "shape": "box", "color": "#4fd65a", "x": -0.336, "y": 1.264, "z": 0.564, "rx": 0, "ry": 4.689, "rz": 0.3, "sx": 0.168, "sy": 0.036, "sz": 0.6}
+    ] },
+    { "id": "chef", "name": "Chef Hat", "price": 7000, "pieces": [
+      {"name": "cylinder", "shape": "cylinder", "color": "#ffffff", "x": 0.0, "y": 1.23, "z": 0.56, "rx": 0, "ry": 0, "rz": 0, "sx": 0.44, "sy": 0.34, "sz": 0.44},
+      {"name": "sphere", "shape": "sphere", "color": "#ffffff", "x": 0.16, "y": 1.49, "z": 0.56, "rx": 0, "ry": 0, "rz": 0, "sx": 0.3, "sy": 0.26, "sz": 0.3},
+      {"name": "sphere", "shape": "sphere", "color": "#ffffff", "x": 0.08, "y": 1.49, "z": 0.699, "rx": 0, "ry": 0, "rz": 0, "sx": 0.3, "sy": 0.26, "sz": 0.3},
+      {"name": "sphere", "shape": "sphere", "color": "#ffffff", "x": -0.08, "y": 1.49, "z": 0.699, "rx": 0, "ry": 0, "rz": 0, "sx": 0.3, "sy": 0.26, "sz": 0.3},
+      {"name": "sphere", "shape": "sphere", "color": "#ffffff", "x": -0.16, "y": 1.49, "z": 0.56, "rx": 0, "ry": 0, "rz": 0, "sx": 0.3, "sy": 0.26, "sz": 0.3},
+      {"name": "sphere", "shape": "sphere", "color": "#ffffff", "x": -0.08, "y": 1.49, "z": 0.421, "rx": 0, "ry": 0, "rz": 0, "sx": 0.3, "sy": 0.26, "sz": 0.3},
+      {"name": "sphere", "shape": "sphere", "color": "#ffffff", "x": 0.08, "y": 1.49, "z": 0.421, "rx": 0, "ry": 0, "rz": 0, "sx": 0.3, "sy": 0.26, "sz": 0.3},
+      {"name": "sphere", "shape": "sphere", "color": "#ffffff", "x": 0.0, "y": 1.57, "z": 0.56, "rx": 0, "ry": 0, "rz": 0, "sx": 0.34, "sy": 0.3, "sz": 0.34},
+      {"name": "cylinder", "shape": "cylinder", "color": "#e8e8ee", "x": 0.0, "y": 1.09, "z": 0.56, "rx": 0, "ry": 0, "rz": 0, "sx": 0.46, "sy": 0.06, "sz": 0.46}
     ] },
     { "id": "flag", "name": "Pirate Flag", "price": 10000, "at": {"x": 0, "y": 0.1, "z": -0.02}, "pieces": [
       {"name": "cylinder", "shape": "cylinder", "color": "#8a5a2e", "x": 0.42, "y": 1.22, "z": -0.95, "rx": 0, "ry": 0, "rz": 0, "sx": 0.05, "sy": 1.3, "sz": 0.05},
@@ -180,6 +237,12 @@
       {"name": "cone", "shape": "cone", "color": "#ffffff", "x": 0.12, "y": 0.5, "z": 1.02, "rx": 3.142, "ry": 0, "rz": 0, "sx": 0.1, "sy": 0.16, "sz": 0.07},
       {"name": "cone", "shape": "cone", "color": "#ffffff", "x": 0.24, "y": 0.5, "z": 1.02, "rx": 3.142, "ry": 0, "rz": 0, "sx": 0.1, "sy": 0.16, "sz": 0.07}
     ] },
+    { "id": "tophat", "name": "Top Hat", "price": 15000, "pieces": [
+      {"name": "cylinder", "shape": "cylinder", "color": "#1c1b22", "x": 0.0, "y": 1.08, "z": 0.56, "rx": 0, "ry": 0, "rz": 0, "sx": 0.78, "sy": 0.05, "sz": 0.78},
+      {"name": "cylinder", "shape": "cylinder", "color": "#1c1b22", "x": 0.0, "y": 1.35, "z": 0.56, "rx": 0, "ry": 0, "rz": 0, "sx": 0.46, "sy": 0.52, "sz": 0.46},
+      {"name": "cylinder", "shape": "cylinder", "color": "#d8263a", "x": 0.0, "y": 1.15, "z": 0.56, "rx": 0, "ry": 0, "rz": 0, "sx": 0.47, "sy": 0.1, "sz": 0.47},
+      {"name": "cylinder", "shape": "cylinder", "color": "#2a2932", "x": 0.0, "y": 1.62, "z": 0.56, "rx": 0, "ry": 0, "rz": 0, "sx": 0.47, "sy": 0.03, "sz": 0.47}
+    ] },
     { "id": "cake", "name": "Birthday Cake", "price": 20000, "pieces": [
       {"name": "cylinder", "shape": "cylinder", "color": "#ff9cc4", "x": 0.0, "y": 1.083, "z": 0.554, "rx": 0, "ry": 0, "rz": 0, "sx": 0.594, "sy": 0.22, "sz": 0.594},
       {"name": "cylinder", "shape": "cylinder", "color": "#fff3f7", "x": 0.0, "y": 1.193, "z": 0.554, "rx": 0, "ry": 0, "rz": 0, "sx": 0.616, "sy": 0.055, "sz": 0.616},
@@ -202,6 +265,13 @@
       {"name": "sphere", "shape": "sphere", "color": "#ff3f5c", "x": -0.179, "y": 1.237, "z": 0.375, "rx": 0, "ry": 0, "rz": 0, "sx": 0.088, "sy": 0.088, "sz": 0.088},
       {"name": "sphere", "shape": "sphere", "color": "#ff3f5c", "x": -0.253, "y": 1.237, "z": 0.554, "rx": 0, "ry": 0, "rz": 0, "sx": 0.088, "sy": 0.088, "sz": 0.088},
       {"name": "sphere", "shape": "sphere", "color": "#ff3f5c", "x": -0.179, "y": 1.237, "z": 0.733, "rx": 0, "ry": 0, "rz": 0, "sx": 0.088, "sy": 0.088, "sz": 0.088}
+    ] },
+    { "id": "mohawk", "name": "Mohawk", "price": 0, "video": true, "pieces": [
+      {"name": "cone", "shape": "cone", "color": "#ff3fa0", "x": 0.0, "y": 1.25, "z": 0.92, "rx": -0.35, "ry": 0, "rz": 0, "sx": 0.12, "sy": 0.38, "sz": 0.22},
+      {"name": "cone", "shape": "cone", "color": "#ff7a2a", "x": 0.0, "y": 1.25, "z": 0.74, "rx": -0.35, "ry": 0, "rz": 0, "sx": 0.12, "sy": 0.44, "sz": 0.22},
+      {"name": "cone", "shape": "cone", "color": "#ffd23a", "x": 0.0, "y": 1.25, "z": 0.56, "rx": -0.35, "ry": 0, "rz": 0, "sx": 0.12, "sy": 0.5, "sz": 0.22},
+      {"name": "cone", "shape": "cone", "color": "#4fd65a", "x": 0.0, "y": 1.25, "z": 0.38, "rx": -0.35, "ry": 0, "rz": 0, "sx": 0.12, "sy": 0.44, "sz": 0.22},
+      {"name": "cone", "shape": "cone", "color": "#3aa9ff", "x": 0.0, "y": 1.25, "z": 0.2, "rx": -0.35, "ry": 0, "rz": 0, "sx": 0.12, "sy": 0.38, "sz": 0.22}
     ] },
     { "id": "pipes", "name": "Hot Rod Pipes", "price": 50000, "pieces": [
       {"name": "cylinder", "shape": "cylinder", "color": "#cfd6e0", "x": 0.36, "y": 0.82, "z": 0.78, "rx": 0, "ry": 0, "rz": -0.95, "sx": 0.13, "sy": 0.3, "sz": 0.13},
@@ -230,6 +300,20 @@
       {"name": "sphere", "shape": "sphere", "color": "#ffffff", "x": -0.7, "y": 1.0, "z": -0.45, "rx": 0, "ry": -0.3, "rz": -0.6, "sx": 0.95, "sy": 0.26, "sz": 0.14, "glow": 0.1},
       {"name": "sphere", "shape": "sphere", "color": "#f3f7ff", "x": -0.68, "y": 0.86, "z": -0.5, "rx": 0, "ry": -0.3, "rz": -0.32, "sx": 0.78, "sy": 0.22, "sz": 0.12, "glow": 0.1},
       {"name": "sphere", "shape": "sphere", "color": "#e6eeff", "x": -0.62, "y": 0.74, "z": -0.54, "rx": 0, "ry": -0.3, "rz": -0.05, "sx": 0.58, "sy": 0.18, "sz": 0.1, "glow": 0.1}
+    ] },
+    { "id": "antlers", "name": "Antlers", "price": 70000, "pieces": [
+      {"name": "sphere", "shape": "sphere", "color": "#ff2a3a", "x": 0.0, "y": 0.8, "z": 1.06, "rx": 0, "ry": 0, "rz": 0, "sx": 0.16, "sy": 0.16, "sz": 0.16, "glow": 0.8},
+      {"name": "cylinder", "shape": "cylinder", "color": "#7a4a24", "x": -0.22, "y": 1.27, "z": 0.66, "rx": 0, "ry": 0, "rz": 0.35, "sx": 0.06, "sy": 0.5, "sz": 0.06},
+      {"name": "cylinder", "shape": "cylinder", "color": "#7a4a24", "x": -0.34, "y": 1.43, "z": 0.66, "rx": 0, "ry": 0, "rz": 1.0, "sx": 0.05, "sy": 0.3, "sz": 0.05},
+      {"name": "cylinder", "shape": "cylinder", "color": "#7a4a24", "x": -0.28, "y": 1.55, "z": 0.66, "rx": 0, "ry": 0, "rz": -0.3, "sx": 0.05, "sy": 0.26, "sz": 0.05},
+      {"name": "cylinder", "shape": "cylinder", "color": "#7a4a24", "x": 0.22, "y": 1.27, "z": 0.66, "rx": 0, "ry": 0, "rz": -0.35, "sx": 0.06, "sy": 0.5, "sz": 0.06},
+      {"name": "cylinder", "shape": "cylinder", "color": "#7a4a24", "x": 0.34, "y": 1.43, "z": 0.66, "rx": 0, "ry": 0, "rz": -1.0, "sx": 0.05, "sy": 0.3, "sz": 0.05},
+      {"name": "cylinder", "shape": "cylinder", "color": "#7a4a24", "x": 0.28, "y": 1.55, "z": 0.66, "rx": 0, "ry": 0, "rz": 0.3, "sx": 0.05, "sy": 0.26, "sz": 0.05}
+    ] },
+    { "id": "antenna", "name": "Antenna", "price": 90000, "pieces": [
+      {"name": "cylinder", "shape": "cylinder", "color": "#c9ced8", "x": 0.42, "y": 1.55, "z": -0.95, "rx": 0, "ry": 0, "rz": 0, "sx": 0.04, "sy": 1.4, "sz": 0.04},
+      {"name": "sphere", "shape": "sphere", "color": "#ff4fd8", "x": 0.42, "y": 2.28, "z": -0.95, "rx": 0, "ry": 0, "rz": 0, "sx": 0.16, "sy": 0.16, "sz": 0.16, "glow": 1},
+      {"name": "cylinder", "shape": "cylinder", "color": "#2a2d36", "x": 0.42, "y": 0.9, "z": -0.95, "rx": 0, "ry": 0, "rz": 0, "sx": 0.12, "sy": 0.1, "sz": 0.12}
     ] },
     { "id": "engine", "name": "Mega Engine", "price": 120000, "pieces": [
       {"name": "box", "shape": "box", "color": "#4a4f5c", "x": 0, "y": 1.0, "z": 0.58, "rx": 0, "ry": 0, "rz": 0, "sx": 0.42, "sy": 0.16, "sz": 0.56},
@@ -264,6 +348,18 @@
       {"name": "cylinder", "shape": "cylinder", "color": "#4a4f5c", "x": -0.56, "y": 0.82, "z": -0.95, "rx": 1.571, "ry": 0, "rz": 0, "sx": 0.2, "sy": 0.1, "sz": 0.2},
       {"name": "cone", "shape": "cone", "color": "#ffb02a", "x": -0.56, "y": 0.82, "z": -1.12, "rx": -1.571, "ry": 0, "rz": 0, "sx": 0.18, "sy": 0.3, "sz": 0.18, "glow": 0.9},
       {"name": "cone", "shape": "cone", "color": "#fff3a0", "x": -0.56, "y": 0.82, "z": -1.07, "rx": -1.571, "ry": 0, "rz": 0, "sx": 0.1, "sy": 0.2, "sz": 0.1, "glow": 1}
+    ] },
+    { "id": "stacks", "name": "Exhaust Stacks", "price": 200000, "pieces": [
+      {"name": "cylinder", "shape": "cylinder", "color": "#d9dee8", "x": -0.46, "y": 1.3, "z": -0.72, "rx": 0, "ry": 0, "rz": 0, "sx": 0.12, "sy": 0.95, "sz": 0.12, "glow": 0.05},
+      {"name": "cylinder", "shape": "cylinder", "color": "#2a2d36", "x": -0.46, "y": 1.8, "z": -0.72, "rx": 0, "ry": 0, "rz": 0, "sx": 0.15, "sy": 0.08, "sz": 0.15},
+      {"name": "sphere", "shape": "sphere", "color": "#ff8a2a", "x": -0.46, "y": 1.86, "z": -0.72, "rx": 0, "ry": 0, "rz": 0, "sx": 0.1, "sy": 0.06, "sz": 0.1, "glow": 1},
+      {"name": "cylinder", "shape": "cylinder", "color": "#d9dee8", "x": 0.46, "y": 1.3, "z": -0.72, "rx": 0, "ry": 0, "rz": 0, "sx": 0.12, "sy": 0.95, "sz": 0.12, "glow": 0.05},
+      {"name": "cylinder", "shape": "cylinder", "color": "#2a2d36", "x": 0.46, "y": 1.8, "z": -0.72, "rx": 0, "ry": 0, "rz": 0, "sx": 0.15, "sy": 0.08, "sz": 0.15},
+      {"name": "sphere", "shape": "sphere", "color": "#ff8a2a", "x": 0.46, "y": 1.86, "z": -0.72, "rx": 0, "ry": 0, "rz": 0, "sx": 0.1, "sy": 0.06, "sz": 0.1, "glow": 1}
+    ] },
+    { "id": "halo", "name": "Halo", "price": 0, "video": true, "pieces": [
+      {"name": "torus", "shape": "torus", "color": "#ffe27a", "x": 0.0, "y": 1.67, "z": 0.46, "rx": 1.571, "ry": 0, "rz": 0, "sx": 0.62, "sy": 0.62, "sz": 0.14, "glow": 0.9},
+      {"name": "cylinder", "shape": "cylinder", "color": "#fff2b0", "x": 0.0, "y": 1.37, "z": 0.46, "rx": 0, "ry": 0, "rz": 0, "sx": 0.025, "sy": 0.55, "sz": 0.025, "glow": 0.4}
     ] },
     { "id": "crown", "name": "Royal Crown", "price": 400000, "pieces": [
       {"name": "cylinder", "shape": "cylinder", "color": "#ffc928", "x": 0.0, "y": 1.055, "z": 0.574, "rx": 0, "ry": 0, "rz": 0, "sx": 0.529, "sy": 0.184, "sz": 0.529, "glow": 0.12},

@@ -45,6 +45,10 @@ import { LOCALE_FLAG_CODE } from '../i18n/config';
 import { MowAudio } from '../audio/MowAudio';
 import { GameAnalytics } from '../analytics/GameAnalytics';
 import { Gameplay } from '../data/Gameplay';
+import { watchRewardedVideo } from '../ads/RewardedVideo';
+
+/** A boost's next level for a rewarded video, on its shop row, when the cash isn't there (off: the grey price as before). */
+export const REWARDED_LEVELS = { on: true };
 
 const PILL_WIDTH = 210;
 const PILL_HEIGHT = 46;
@@ -73,7 +77,7 @@ const BOOST_ROW = { firstY: -116, step: 90, height: 82 };
 /** The farm test's POWER-UPS panel (the shop's frame, no tabs): its rows, the button opening it. */
 const POWER_ROW = { firstY: -SHOP.height / 2 + 112, step: 92, height: 86 };
 /** What the POWER-UPS panel offers, in order (the blades are a station on the farm, so not here). */
-const POWER_UPS: readonly UpgradeId[] = ['speed', 'money', 'grass', 'bag', 'width', 'chew', 'farm'];
+export const POWER_UPS: readonly UpgradeId[] = ['speed', 'money', 'grass', 'bag', 'width', 'chew', 'farm'];
 const POWER_BUTTON_SIZE = 84;
 /** The tractor's button comes this long after the wardrobe's (seconds). */
 const TRACTOR_BUTTON_DELAY = 1.5;
@@ -85,7 +89,7 @@ const nextMilestone = (boost: UpgradeDef, level: number): string => {
     return next ? `  ·  x2 at ${next}` : '';
 };
 /** POWER-UPS comes with this player level (the one after the chicken den's: its money's coming in). */
-const POWER_UPS_LEVEL = 7;
+export const POWER_UPS_LEVEL = 7;
 const FOOTER_Y = 238;
 /** The mower timeline: node sizes (the goal bigger), its width, line colours. */
 const TIMELINE = { node: 60, goal: 78, width: 680 };
@@ -1053,6 +1057,19 @@ export class MowHud extends PIXI.Container {
         return this.tractorButton.visible;
     }
 
+    /** Which window's open over the game (the first of them), or null. */
+    public get openPanel(): string | null {
+        if (this.mapPanel.visible) return 'map';
+        if (this.trophies.visible) return 'trophies';
+        if (this.language.visible) return 'language';
+        if (this.cities.visible) return 'cities';
+        if (this.powerOpen) return 'powerups';
+        if (this.wardrobeOpen) return 'wardrobe';
+        if (this.tractorOpen) return 'tractor';
+        if (this.shopOpen) return 'shop';
+        return null;
+    }
+
     /** A panel's open over the game (nothing else should come up meanwhile). */
     public get panelOpen(): boolean {
         return this.playStopped || this.wardrobeOpen || this.tractorOpen || this.shopOpen;
@@ -1371,6 +1388,11 @@ export class MowHud extends PIXI.Container {
             undefined,
             height,
             6,
+            async () => {
+                const watched = await watchRewardedVideo(`level ${boost.id}`);
+                GameAnalytics.rewardedLevel(boost.id, watched ? 'video' : 'no-video');
+                return watched && MowProgress.freeUpgrade(boost);
+            },
         );
         // Its levels, like the bag's: owned green, the next gold.
         row.addChild(this.levelBar(level, boost.maxLevel, 27, boost.milestones));
@@ -1379,7 +1401,7 @@ export class MowHud extends PIXI.Container {
 
     /** An offer row: its art in a frame, the name and detail (raised by `lift` to leave room under them), and the buy button (MAX when there's nothing left). */
     private offer(y: number, symbol: PIXI.Container, title: string, detail: string, price: number | undefined, buy: () => boolean,
-        pointed: boolean, frameId = 'itemFrame', height = 104, lift = 0): PIXI.Container {
+        pointed: boolean, frameId = 'itemFrame', height = 104, lift = 0, video?: () => Promise<boolean>): PIXI.Container {
         const row = new PIXI.Container();
         row.y = y;
         row.addChild(UiKit.image('upgrades', 'rowBack', ROW.width, height));
@@ -1402,6 +1424,32 @@ export class MowHud extends PIXI.Container {
             return row;
         }
         const affordable = MowProgress.money >= price;
+        if (!affordable && video && REWARDED_LEVELS.on) {
+            // (Not the cash for it: the level for a rewarded video instead, a green FREE with the video's icon.)
+            const play = PIXI.Sprite.from('ItemIcon_Video');
+            play.anchor.set(0.5);
+            play.scale.set(40 / Math.max(1, play.texture.width, play.texture.height));
+            play.x = -ROW.buttonWidth / 2 + 30;
+            const words = UiKit.fit(UiKit.text('upgrades', 'buyLabel', { price: 'FREE' }), ROW.buttonWidth - 70);
+            words.x = 18;
+            button.addChild(UiKit.image('upgrades', 'buyButton', ROW.buttonWidth, 60), play, words);
+            UiAnim.pulse(button, 0.05, 0.6);
+            let busy = false;
+            this.tappable(button, () => {
+                if (busy) return;
+                busy = true;
+                void video().then((given) => {
+                    busy = false;
+                    if (this.destroyed) return;
+                    if (given) {
+                        this.say(t('upgraded'), 0x9cff9c);
+                        MowAudio.play('buyFanfare');
+                        this.onBuy();
+                    } else this.say('NO VIDEO RIGHT NOW', 0xff9a8a);
+                });
+            });
+            return row;
+        }
         button.addChild(UiKit.image('upgrades', affordable ? 'buyButton' : 'lockedButton', ROW.buttonWidth, 60),
             UiKit.fit(UiKit.text('upgrades', 'buyLabel', { price: shortMoney(price).slice(1) }), ROW.buttonWidth - 20));
         if (affordable) UiAnim.pulse(button, 0.05, 0.6);
@@ -1462,6 +1510,11 @@ export class MowHud extends PIXI.Container {
     private unlocked: { map?: boolean; trophy?: boolean } = {};
 
     /** A sale just happened: hold its money back until the clippings land (releaseSale). */
+    /** Where the money's icon is on screen (global; coins fly there), or null. */
+    public moneyPoint(): PIXI.Point | null {
+        return this.moneyIcon && !this.moneyIcon.destroyed ? this.moneyIcon.getGlobalPosition() : null;
+    }
+
     public holdSale(money: number): void {
         this.heldMoney += money;
         this.refresh();

@@ -25,6 +25,10 @@
 // links: a loop (the car stays on its track all the way round; the camera turns over with it), a wind tunnel (no road:
 // every car floats through it faster), a bridge. Off a road's land the steering's kept between the walls.
 
+import { SHUFFLE } from '../ui/OfferCards';
+import { UPGRADE_TIERS } from '../data/CarStats';
+import { START_WORDS } from '../ui/RaceHud';
+import { RESULT } from '../ui/RaceResult';
 import * as PIXI from 'pixi.js';
 import * as THREE from 'three';
 import gsap from 'gsap';
@@ -43,15 +47,17 @@ import { MY_CARS, MyCars } from '../data/MyCars';
 import { CleanAudio } from '../audio/CleanAudio';
 import { SettingsPanel } from '../ui/Settings';
 import { RaceAnalytics } from '../analytics/RaceAnalytics';
+import { JOURNEY, journeyNext, takeOffer, type CarOffer } from '../data/CarJourney';
+import { LEVELS, levelPlan, levelSeed, themedMap, type LevelPlan } from '../data/Levels';
 import { Gameplay } from '../data/Gameplay';
 import { SYNTH, SynthAudio } from '../audio/SynthAudio';
 import SetupThree from 'core/scene/SetupThree';
 import { CAR, CAR_LOOK, DirtyCar, applyCarLook, carLookOn, type CarStyle } from '../car/DirtyCar';
 import { DOOR_FX } from '../ui/DoorTransition';
-import { PICKUP_UI } from '../ui/RaceHud';
+import { NITRO_CALL, PICKUP_UI } from '../ui/RaceHud';
 import { SPARKLES, Sparkles } from '../fx/Sparkles';
 import { CAR_FX, SkidMarks, SpeedLines, WheelTrails } from '../fx/CarFx';
-import { LISTED_CARS, RIVAL_GRADES, gradeOf, looksOf, pickRivals, rivalAim } from '../data/RaceCars';
+import { LISTED_CARS, MADE_LOOKS, NICE, RIVAL_GRADES, gradeOf, looksOf, pickRivals, rivalAim } from '../data/RaceCars';
 import { STAT_KEYS, STAT_PHYSICS, UPGRADE, baseStats, handlingOf, type CarStats, type Handling } from '../data/CarStats';
 
 const MODELS = './race/models/';
@@ -123,12 +129,34 @@ export const FUEL = { on: true, canEvery: 260, row: 4, gap: 3.2, perCan: 0.14, n
 export const SOUND = { lowFuel: 0.22 };
 export const PAD = { boost: 1.45, seconds: 1.1, fov: 8, back: '#0fae55', chevron: '#9dffc0' };
 /**
+ * Ramps (a debug switch: on, next race): one every so far, a lane wide, this long, this high at its lip; the jump after
+ * it (along the road: how far, how high over the lip at its top); a burst of speed on it (s: the pad's); the car can't
+ * steer from the ramp till it lands; leaning nose up and down with the arc (times its slope). In the air, along the
+ * arc: coins (how many, bigger: easy to see) with a nitro can at the top, taken only in the air (how near in height).
+ * Its look: the top magenta with cyan chevrons, its sides dark.
+ */
+export const RAMP = {
+    on: true, every: 320, width: 3.4, length: 7, height: 1.4, flight: 34, peak: 3.2, seconds: 1.4, lockSteer: true, tilt: 0.55,
+    coins: 6, can: true, airSize: 1.35, catch: 1.6,
+    top: '#ff2ec7', chevron: '#8df3ff', side: 0x2a0d45,
+};
+
+/** How high over the road a car is, `x` along from a ramp's foot: up the ramp, then the arc down to the road (0 off it). */
+function rampLift(x: number): number {
+    const { length, height, flight, peak } = RAMP;
+    if (x <= 0) return 0;
+    if (x <= length) return (height * x) / length;
+    const t = (x - length) / flight;
+    if (t >= 1) return 0;
+    return height * (1 - t) + 4 * peak * t * (1 - t);
+}
+/**
  * What's on the road: on, from how far into a race, a nitro can every so far, a row of coins every so far (how many, how
  * far apart, each worth), a boost pad every so far; how near counts as picked up (along, across). The can and the coin are
  * the energy and coin icons made thick (tools/models/icon-to-mesh.mjs): their size, how high they float, how fast they spin.
  */
 export const ITEMS = {
-    on: true, firstAt: 70, canEvery: 120, coinEvery: 150, coinRow: 5, coinGap: 3.2, coinWorth: 2, padEvery: 200, magnetEvery: 380,
+    on: true, firstAt: 70, canEvery: 120, coinEvery: 95, coinRow: 7, coinGap: 3.2, coinWorth: 2, padEvery: 200, magnetEvery: 1500,
     reach: 1.7, side: 1.3, padLength: 5, padWidth: 3.2,
     canSize: 1.5, coinSize: 1.2, float: 1.1, spin: 2.5,
 };
@@ -139,6 +167,8 @@ export const ITEMS = {
 /** Things on the road kept apart: the gap along a lane between two (units), the shifts along tried when every lane is taken. */
 /** The tap to start: on (off: a race goes at once). */
 export const START_TAP = { on: true };
+/** Every map's lights times this (a debug switch on how bright the game is; 1: the map's own). */
+export const LIGHT = { times: 1 };
 export const ITEMS_APART = { along: 3, shifts: [0, 14, -14, 28] };
 /**
  * The finish kept clear of the rest of the road (a bend coming back by it): no other stretch of road this near (units),
@@ -152,9 +182,10 @@ export const PICKUP_FX = { on: true, sparkles: true, withCar: true, coinColor: 0
  */
 export const RIVAL_LOOKS = { on: true, variationsOnly: false, testFrom: -1 };
 /** The marker over the car in first place (while it's ahead of the player): on, how high over it, its size. */
-export const LEADER = { on: true, height: 2.4, size: 0.9, within: 70 };
+export const LEADER = { on: true, height: 2.4, size: 0.9, within: 70, behind: 0, you: false, after: 4 };
 /** The leader's badge picture: its width over its height. */
-const LEADER_BADGE = { aspect: 256 / 300 };
+const PLACE_BUBBLE = { width: 300, height: 240 };
+const LEADER_BADGE = { aspect: PLACE_BUBBLE.width / PLACE_BUBBLE.height };
 /** How much track is kept made: ahead of the car (units: the fog hides where it ends) and behind. */
 const VIEW = { ahead: 360, behind: 40 };
 /** The scenery each chunk (how many: the map's, times these): trees and lamps, how far out they stand from the road's edge (units); palms, how far out, their size. */
@@ -168,7 +199,7 @@ const SCENERY = { trees: 1, lamps: 1, near: 3, far: 26, palms: 1, palmNear: 1.2,
  */
 export const RACE = {
     length: 900, longer: 40, longest: 1800, startAt: 20, rivals: 5, firstAhead: 18, gap: 16, rolling: 0.6,
-    unlosable: 5, sureWin: 3, holdBack: 12, easeFrom: 0.55, easy: [0.74, 0.88], hard: [0.88, 1.02], faster: 0.004, pay: [100, 70, 50, 35, 25, 15],
+    unlosable: 6, sureWin: 6, holdBack: 12, easeFrom: 0.55, easy: [0.74, 0.88], hard: [0.88, 1.02], faster: 0.004, pay: [100, 70, 50, 35, 25, 15],
     perPass: 5,
 };
 /** A car's size on the road (for bumping): its length and width (units). */
@@ -191,9 +222,11 @@ export const TRAFFIC = { floor: 0.55, easeGap: 15, lookAhead: 14, laneCheck: 0.3
 export const BUMP = { bounce: 0.9, shove: 1.6, sideKeep: 0.97, rearPush: 0.25, rearKeep: 0.9, weight: 1, separate: 10, slide: 4, brake: 12 };
 
 interface Item {
-    kind: 'can' | 'coin' | 'pad' | 'magnet' | 'fuel';
+    kind: 'can' | 'coin' | 'pad' | 'magnet' | 'fuel' | 'ramp';
     s: number;
     across: number;
+    /** How high over the road (a coin in a ramp's jump: taken only in the air). */
+    lift: number;
     group: THREE.Group;
     /** What spins (a can, a coin). */
     spin: THREE.Object3D | null;
@@ -216,6 +249,9 @@ interface Rival {
     aim: number;
     speed: number;
     base: number;
+    /** Jumping off a ramp: its foot (along), or null; how high it is now. */
+    jumpFrom?: number | null;
+    lift?: number;
     laneAt: number;
     group: THREE.Group;
 }
@@ -266,7 +302,10 @@ export default class RaceScene extends ThreeScene {
     private camFov = CAM.fov;
     private readonly camFrame: Sample = { pos: new THREE.Vector3(), ahead: new THREE.Vector3(), right: new THREE.Vector3(), up: new THREE.Vector3(), turn: 0, kind: 'road' };
     /** The leader's badge: 1ST on gold, a magenta glow, pointing down at the car; facing the camera, over everything. */
-    private readonly leader = new THREE.Sprite(new THREE.SpriteMaterial({ map: leaderBadge(), fog: false, depthTest: false, depthWrite: false, transparent: true }));
+    /** The place bubbles: one over each car (the rivals', then the player's: the last); their pictures by place. */
+    private readonly bubbles: THREE.Sprite[] = [];
+    private readonly bubbleLooks = new Map<string, THREE.CanvasTexture>();
+    private readonly bubbleGroup = new THREE.Group();
     /** The player's car: its vehicle (car-17) and the car wash's car, its look on it. */
     private playerVehicle = '';
     private playerCar: DirtyCar | null = null;
@@ -293,6 +332,8 @@ export default class RaceScene extends ThreeScene {
     private burning = false;
     /** Paused: its menu (the settings, resume, the garage). */
     private paused = false;
+    /** What the end screen's card got (said at the next start), or null. */
+    private reward: string | null = null;
     /** This race can't be lost to a rival (the first RACE.sureWin): the player wins it. */
     private sureWin = false;
     /** This race's number (the player's nth) and when it got under way (its time measured). */
@@ -304,6 +345,15 @@ export default class RaceScene extends ThreeScene {
     /** In a wind tunnel last frame (its gust as it's entered). */
     private wasInTube = false;
     private padUntil = -1;
+    /** The end screen had cards (a NEXT with none taken: measured as skipped). */
+    private cardsShown = false;
+    /** This level's plan (what it has: Levels.ts). */
+    private plan: LevelPlan = levelPlan(0);
+    /** The last race won: the next starts a new level (held at its start, its name shown). */
+    private newLevel = false;
+    /** Jumping off a ramp: its foot (along the road), or null; how high the car is now (over the road). */
+    private jumpFrom: number | null = null;
+    private lift = 0;
     private roadCoins = 0;
     private fovBoost = 0;
     private readonly shapes = makeItemShapes();
@@ -348,8 +398,8 @@ export default class RaceScene extends ThreeScene {
         this.threeScene.fog = new THREE.Fog(0xffffff, 100, 300);
         this.threeCamera.near = 0.3;
         this.sunLight.position.set(0.4, 1, 0.3);
-        this.applyMap(mapFor(RaceProgress.races));
-        this.threeScene.add(this.hemi, this.sunLight, this.mesh.group, this.car, this.ground, this.leader, this.mountains, this.sparkles.group, this.trails.group, this.skids.mesh, this.speedLines.group);
+        this.applyMap(themedMap(mapFor(RaceProgress.level), RaceProgress.level));
+        this.threeScene.add(this.hemi, this.sunLight, this.mesh.group, this.car, this.ground, this.bubbleGroup, this.mountains, this.sparkles.group, this.trails.group, this.skids.mesh, this.speedLines.group);
         this.car.add(this.carBody);
         // Input: drag anywhere; the keys.
         this.zone.eventMode = 'static';
@@ -373,8 +423,22 @@ export default class RaceScene extends ThreeScene {
             this.starting = true;
             void Gameplay.commercialBreak().then(() => {
                 this.starting = false;
-                this.hud.flashOver(() => void this.startRace(false));
+                // (A card taken: the race held for the tap, what it got said over TAP TO START.)
+                const reward = this.reward;
+                this.reward = null;
+                if (this.cardsShown && !reward) RaceAnalytics.cardsSkipped();
+                this.cardsShown = false;
+                if (reward) CleanAudio.play('sparkle', 0.8, 1.2);
+                // (A new level: held at the start too, its name (and what it brings) over TAP TO START.)
+                const fresh = this.newLevel;
+                this.newLevel = false;
+                this.hud.flashOver(() => void this.startRace(!!reward || fresh, reward));
             });
+        };
+        // (MY CARS: another car driven, or its colours changed: the player's car as it is now.)
+        this.hud.myCars.onChange = () => {
+            RaceAnalytics.myCars('change');
+            void this.setPlayerCar(RaceProgress.vehicle, RaceProgress.style);
         };
         this.hud.onNitro = () => this.fireNitro();
         // (The magnet taken at the start: the whole race, and no magnets on the road.)
@@ -402,11 +466,13 @@ export default class RaceScene extends ThreeScene {
 
     private async load(): Promise<void> {
         const load = (path: string) => ModelLoaderManager.instance.loadModel(`${MODELS}${path}.glb`);
+        // (The player's car made while the rest loads: one wait, not two, before the first race.)
+        const car = this.setPlayerCar(RaceProgress.vehicle, RaceProgress.style);
         const [tree, lamp, nitro, coin, magnet, gascan, ...palms] = await Promise.all([
             load('world/tree'), load('world/lamp'), load('items/energy'), load('items/coin'), load('items/magnet'), load('items/gascan'),
             load('world/palm-1'), load('world/palm-2'), load('world/palm-3'), load('world/palm-4'),
         ]);
-        await this.setPlayerCar(RaceProgress.vehicle, RaceProgress.style);
+        await car;
         this.shapes.setModels(nitro, coin, magnet, gascan);
         this.palms = palms;
         this.palmLooks = [];
@@ -440,6 +506,40 @@ export default class RaceScene extends ThreeScene {
         this.playerVehicle = vehicle;
         this.stats = RaceProgress.stats(vehicle);
         this.carBody.add(car.group);
+    }
+
+    /**
+     * The end screen's car cards (CarJourney): a new car and a change on the player's own. One taken: it's done now (the
+     * car changed under the end screen), what it got said at the next start (held for the tap); none: RACE goes on.
+     */
+    private offerCards(): { offers: CarOffer[]; pick: (offer: CarOffer) => boolean; shuffle: () => CarOffer[] } {
+        const next = journeyNext();
+        const number = RaceProgress.races + 1;
+        this.reward = null;
+        this.cardsShown = !!next?.offers.length;
+        if (!next) return { offers: [], pick: () => false, shuffle: () => [] };
+        RaceAnalytics.carChoice('visible');
+        return {
+            offers: next.offers,
+            // (The shuffle: a new deal of cards.)
+            shuffle: () => {
+                RaceAnalytics.shuffle();
+                return journeyNext()?.offers ?? [];
+            },
+            pick: (offer) => {
+                // (Its kind measured: the tier from the level it's going up to.)
+                const tier = offer.stat ? Math.min(3, Math.floor(RaceProgress.levels(RaceProgress.vehicle)[offer.stat] / UPGRADE_TIERS.per) + 1) : 0;
+                if (!takeOffer(offer)) return false;
+                RaceAnalytics.cardPick(offer.stat ? `upgrade-t${tier}` : offer.own ? (offer.step ?? 'look') : 'car');
+                this.hud.setCoins(RaceProgress.coins);
+                if (offer.own && offer.step) RaceAnalytics.look(number, offer.step);
+                if (offer.stat) RaceAnalytics.upgrade(offer.stat, RaceProgress.levels(RaceProgress.vehicle)[offer.stat]);
+                RaceAnalytics.carChoice('interact', offer.own ? undefined : offer.id);
+                this.reward = offer.stat ? `+ ${offer.words}!` : `${offer.words}!`;
+                void this.setPlayerCar(RaceProgress.vehicle, RaceProgress.style);
+                return true;
+            },
+        };
     }
 
     /** Back from the garage: the car with its new look, and the next race. */
@@ -628,12 +728,59 @@ export default class RaceScene extends ThreeScene {
         fuel.button('FILL THE TANK', () => (this.fuel = this.fuelMax));
         fuel.button('EMPTY THE TANK (see it run dry)', () => (this.fuel = 1));
         items.button('GIVE A MAGNET', () => (this.magnetUntil = this.time + MAGNET.seconds));
+        items.toggle(RAMP, 'on', { id: 'ramp-on', label: 'Ramps (next race)' });
+        items.number(RAMP, 'every', { id: 'ramp-every', label: 'Ramp every (next race)', min: 100, max: 1000, step: 10 });
+        items.number(RAMP, 'flight', { id: 'ramp-flight', label: 'Jump length (along)', min: 10, max: 80, step: 1 });
+        items.number(RAMP, 'peak', { id: 'ramp-peak', label: 'Jump height', min: 0.5, max: 10, step: 0.1 });
+        items.number(RAMP, 'tilt', { id: 'ramp-tilt', label: 'Car tilts with the jump (times)', min: 0, max: 1.5, step: 0.05 });
+        items.toggle(RAMP, 'lockSteer', { id: 'ramp-lock', label: 'No steering while jumping' });
+        items.toggle(RAMP, 'can', { id: 'ramp-can', label: 'Nitro can at the top of a jump (next race)' });
         items.number(ITEMS, 'magnetEvery', { id: 'items-magnet', label: 'Magnet every (next race)', min: 60, max: 2000, step: 10 });
         items.number(MAGNET, 'seconds', { id: 'magnet-seconds', label: 'Magnet pulls for (s)', min: 1, max: 30, step: 0.5 });
         items.number(MAGNET, 'reach', { id: 'magnet-reach', label: 'Magnet pulls from this far ahead', min: 5, max: 150, step: 1 });
         items.number(MAGNET, 'offerFor', { id: 'magnet-offer', label: 'Magnet offered at the start for (units)', min: 0, max: 400, step: 5 });
         items.number(MAGNET, 'size', { id: 'magnet-size', label: 'Magnet size (next race)', min: 0.4, max: 4, step: 0.05 });
+        panel.folder('Nitro button').toggle(NITRO_CALL, 'on', { id: 'nitro-call', label: 'Neon green button from half full (calls for a tap)' });
         panel.folder('Start').toggle(START_TAP, 'on', { id: 'start-tap', label: 'Tap to start (the hand showing how to steer)' });
+        const levels = panel.folder('Levels');
+        const levelPick = { level: 1 };
+        levels.toggle(LEVELS, 'on', { id: 'levels-on', label: 'Levels (one thing more each, their skies; next race)' });
+        levels.monitor('Level now', () => `${RaceProgress.level + 1}: ${levelPlan(RaceProgress.level).brings ?? 'everything'}`);
+        levels.number(levelPick, 'level', { id: 'levels-pick', label: 'Level to play', min: 1, max: 60, step: 1 });
+        levels.button('PLAY THAT LEVEL', () => {
+            RaceProgress.setLevel(levelPick.level - 1);
+            void this.startRace();
+        });
+        levels.button('NEXT LEVEL', () => {
+            RaceProgress.levelUp();
+            void this.startRace();
+        });
+        const journey = panel.folder('Car journey');
+        journey.toggle(SHUFFLE, 'on', { id: 'shuffle-on', label: 'Shuffle button under the cards' });
+        journey.number(SHUFFLE, 'uses', { id: 'shuffle-uses', label: 'Shuffles per end screen', min: 1, max: 5, step: 1 });
+        journey.number(RESULT, 'speed', { id: 'result-speed', label: 'End screen speed (1: slow, more: quicker)', min: 0.5, max: 3, step: 0.1 });
+        journey.button('UPGRADES: ALL TO 0', () => RaceProgress.clearUpgrades());
+        journey.toggle(NICE, 'on', { id: 'nice-on', label: 'Only nice cars (picks, rivals; next race)' });
+        journey.number(NICE, 'grade', { id: 'nice-grade', label: 'Nice: graded at least', min: 1, max: 5, step: 1 });
+        journey.toggle(MADE_LOOKS, 'on', { id: 'made-looks', label: 'Cars in made colours and stripes (rivals)' });
+        journey.toggle(JOURNEY, 'on', { id: 'journey-on', label: 'New car picks and free looks between races' });
+        journey.toggle(JOURNEY, 'garage', { id: 'journey-garage', label: 'Garage buttons (end screen, pause)', onChange: () => this.hud.showGarage(JOURNEY.garage) });
+        journey.monitor('Car, steps done', () => `${RaceProgress.car} · ${RaceProgress.stageOf()}`);
+        // (Testing the cards between races: a race won at once, or the car put just before the finish, ahead of all.)
+        journey.button('WIN THE RACE NOW', () => {
+            if (this.waiting) this.go();
+            if (this.phase === 'racing' && !this.starting) this.finish(1);
+        });
+        journey.button('LOSE THE RACE NOW (LAST)', () => {
+            if (this.waiting) this.go();
+            if (this.phase === 'racing' && !this.starting) this.finish(RACE.rivals + 1);
+        });
+        journey.button('TELEPORT TO THE FINISH (1ST)', () => {
+            if (this.waiting) this.go();
+            if (this.phase !== 'racing' || this.starting) return;
+            this.s = Math.max(this.s, this.raceLength - 60);
+            for (const rival of this.rivals) rival.s = Math.min(rival.s, this.s - 20 - Math.random() * 40);
+        });
         const sound = panel.folder('Sound');
         sound.toggle(SYNTH, 'on', { id: 'synth-on', label: 'Synth sounds (off: the old files)', onChange: () => SynthAudio.applySettings() });
         sound.toggle(SYNTH, 'music', { id: 'synth-music', label: 'Synth music', onChange: () => SynthAudio.applySettings() });
@@ -647,6 +794,7 @@ export default class RaceScene extends ThreeScene {
         sound.number(SYNTH, 'sfxVolume', { id: 'synth-sfx-volume', label: 'Effects volume', min: 0, max: 1.5, step: 0.02, onChange: () => SynthAudio.applySettings() });
         sound.number(SYNTH, 'engineVolume', { id: 'synth-engine-volume', label: 'Engine volume', min: 0, max: 1.5, step: 0.02, onChange: () => SynthAudio.applySettings() });
         const fx = panel.folder('Car effects');
+        fx.number(LIGHT, 'times', { id: 'light-times', label: 'Lights (times the map ones)', min: 0.3, max: 3, step: 0.05, onChange: () => this.applyMap(this.map) });
         fx.number(CAR_LOOK, 'light', { id: 'car-look-light', label: 'Cars lighter (times)', min: 0.5, max: 2.5, step: 0.05, onChange: () => applyCarLook() });
         fx.number(CAR_LOOK, 'vivid', { id: 'car-look-vivid', label: 'Cars more vivid (1: as they are)', min: 0, max: 2.5, step: 0.05, onChange: () => applyCarLook() });
         fx.toggle(CAR_FX, 'trails', { id: 'fx-trails', label: 'Wheel trails' });
@@ -700,13 +848,18 @@ export default class RaceScene extends ThreeScene {
         grades.number(RIVAL_GRADES, 'racesToTop', { id: 'grades-races', label: 'Races till then', min: 1, max: 100, step: 1 });
         grades.number(RIVAL_GRADES, 'keep', { id: 'grades-keep', label: 'Keep to the race\'s grade (0: any car)', min: 0, max: 5, step: 0.1 });
         grades.number(RIVAL_GRADES, 'ungraded', { id: 'grades-ungraded', label: 'A car not graded counts as', min: 1, max: 5, step: 1 });
-        grades.monitor('This race aims at grade', () => rivalAim(this.playerVehicle || RaceProgress.vehicle, RaceProgress.races).toFixed(1));
+        grades.monitor('This race aims at grade', () => rivalAim(this.playerVehicle || RaceProgress.vehicle, RaceProgress.level).toFixed(1));
         grades.monitor('Rivals\' grades, front to back', () => [...this.rivals].sort((a, b) => b.s - a.s).map((rival) => gradeOf(rival.name)).join(' · '));
         player.monitor('Rivals, front to back', () => [...this.rivals].sort((a, b) => b.s - a.s).map((rival) => rival.name).join(' · '));
-        player.toggle(LEADER, 'on', { id: 'leader-on', label: 'Marker over the leader' });
+        player.toggle(LEADER, 'on', { id: 'leader-on', label: 'Place bubbles over the cars' });
+        player.number(LEADER, 'after', { id: 'leader-after', label: 'Place bubbles from this long after the start (s)', min: 0, max: 15, step: 0.5 });
+        player.toggle(START_WORDS, 'brings', { id: 'start-brings', label: 'Start: say what the level brings (NEW: ...)' });
+        player.toggle(START_WORDS, 'hint', { id: 'start-hint', label: 'Start: SLIDE TO STEER' });
+        player.toggle(LEADER, 'you', { id: 'leader-you', label: 'Place bubble over the player too' });
+        player.number(LEADER, 'behind', { id: 'leader-behind', label: 'Bubbles on cars this far behind (units)', min: 0, max: 60, step: 1 });
         player.number(LEADER, 'height', { id: 'leader-height', label: 'Marker height', min: 1, max: 8, step: 0.1 });
         player.number(LEADER, 'size', { id: 'leader-size', label: 'Marker size', min: 0.2, max: 2, step: 0.05 });
-        player.number(LEADER, 'within', { id: 'leader-within', label: 'Marker only this close ahead (units)', min: 10, max: 300, step: 5 });
+        player.number(LEADER, 'within', { id: 'leader-within', label: 'Bubbles only this close ahead (units)', min: 10, max: 300, step: 5 });
         cam.number(CAM, 'fov', { id: 'cam-fov', label: 'Field standing', min: 30, max: 90, step: 1 });
         cam.number(PORTRAIT_CAM, 'minWide', { id: 'cam-portrait-wide', label: 'Portrait: sees at least this wide (deg)', min: 20, max: 110, step: 1 });
         cam.number(PORTRAIT_CAM, 'behind', { id: 'cam-portrait-behind', label: 'Portrait: further behind', min: 0, max: 15, step: 0.1 });
@@ -827,17 +980,20 @@ export default class RaceScene extends ThreeScene {
      * off at the back, five rivals ahead (new cars each race), the chequered arch at its end.
      */
     /** A new race; `wait`: held still till a tap (the tap to start, the hand showing how to steer). */
-    private async startRace(wait = true): Promise<void> {
+    private async startRace(wait = true, reward: string | null = null): Promise<void> {
         if (this.starting) return;
         this.starting = true;
-        const n = RaceProgress.races;
+        // (The level: its seed makes the track, its things, its rivals: played again, the same race. Its plan: what it has.)
+        const n = RaceProgress.level;
+        this.plan = levelPlan(n);
+        this.hud.setLevel(n + 1, this.plan.brings);
         // (A test: only that kind of link, the first close by; wind tunnels and bridges need the islands.)
         const test = this.linkTest;
         this.linkTest = null;
-        this.track = new TrackGenerator(n * 7919 + 13, test ? { only: test, first: LINK_TEST.at, islands: test === 'loop' ? ROUTE.islands : true } : {});
-        this.applyMap(mapFor(n));
+        this.track = new TrackGenerator(levelSeed(n), test ? { only: test, first: LINK_TEST.at, islands: test === 'loop' ? ROUTE.islands : true } : this.plan.route);
+        this.applyMap(themedMap(mapFor(n), n));
         this.mesh.setTrack(this.track);
-        this.raceLength = Math.min(RACE.longest, RACE.length + n * RACE.longer);
+        this.raceLength = Math.min(RACE.longest, RACE.length + n * (RACE.longer + (LEVELS.on ? LEVELS.longer : 0)));
         // (The finish on land, clear of a link.)
         const onLand = (at: number) => [-8, 0, 8].every((d) => this.track.at(at + d, this.there).kind === 'road');
         // (And clear of the road elsewhere: no bend coming back past it, through which it could be crossed the wrong way.)
@@ -865,6 +1021,8 @@ export default class RaceScene extends ThreeScene {
         this.nitro = NITRO.start;
         this.burning = false;
         this.padUntil = -1;
+        this.jumpFrom = null;
+        this.lift = 0;
         this.roadCoins = 0;
         this.shownRoadCoins = 0;
         this.snaps.length = 0;
@@ -925,7 +1083,8 @@ export default class RaceScene extends ThreeScene {
         this.placeFinish();
         this.hud.setPlace(RACE.rivals + 1, RACE.rivals + 1);
         this.waiting = wait && START_TAP.on;
-        this.hud.showStart(this.waiting);
+        this.hud.showStart(this.waiting, reward);
+        this.hud.showGarage(JOURNEY.garage);
         Gameplay.setBlocked('result', false);
         Gameplay.setBlocked('pause', false);
         Gameplay.setBlocked('waiting', this.waiting);
@@ -1003,9 +1162,9 @@ export default class RaceScene extends ThreeScene {
         this.setFog();
         this.hemi.color.setHex(map.hemi[0]);
         this.hemi.groundColor.setHex(map.hemi[1]);
-        this.hemi.intensity = map.hemi[2];
+        this.hemi.intensity = map.hemi[2] * LIGHT.times;
         this.sunLight.color.setHex(map.sun[0]);
-        this.sunLight.intensity = map.sun[1];
+        this.sunLight.intensity = map.sun[1] * LIGHT.times;
         // (The ground far under the road: the map's colour, its grid if it has one, lined up with the world as it moves.)
         const ground = this.ground.material as THREE.MeshLambertMaterial;
         ground.map?.dispose();
@@ -1146,9 +1305,9 @@ export default class RaceScene extends ThreeScene {
     }
 
     /** A rival on the road: at `s`, `across`, facing along it. */
-    private placeOn(group: THREE.Object3D, s: number, across: number): void {
+    private placeOn(group: THREE.Object3D, s: number, across: number, lift = 0): void {
         const at = this.track.at(s, this.there);
-        group.position.copy(at.pos).addScaledVector(at.right, across);
+        group.position.copy(at.pos).addScaledVector(at.right, across).addScaledVector(at.up, lift);
         group.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(at.right, at.up, at.ahead.clone().negate()));
     }
 
@@ -1197,8 +1356,27 @@ export default class RaceScene extends ThreeScene {
             this.skids.mark(rival, this.track, rival.s, rival.across, this.skidAmount(Math.abs(at.turn) * rival.speed * rival.speed / rival.drive.grip, 0, Math.abs(rival.slide)));
             rival.group.visible = rival.s > this.s - VIEW.behind + 6;
             rival.car?.setRoll(rival.s);
-            if (rival.group.visible) this.placeOn(rival.group, rival.s, rival.across);
+            rival.lift = this.rivalLift(rival);
+            if (rival.group.visible) this.placeOn(rival.group, rival.s, rival.across, rival.lift);
         }
+    }
+
+    /** A rival's height over the road: up a ramp in its lane (its foot crossed in it), then the jump; else 0. */
+    private rivalLift(rival: Rival): number {
+        if (rival.jumpFrom === null || rival.jumpFrom === undefined) {
+            for (const ramp of this.items) {
+                if (ramp.kind !== 'ramp') continue;
+                const x = rival.s - (ramp.s - RAMP.length / 2);
+                if (x > 0 && x < RAMP.length && Math.abs(rival.across - ramp.across) < RAMP.width / 2) rival.jumpFrom = ramp.s - RAMP.length / 2;
+            }
+        }
+        if (rival.jumpFrom === null || rival.jumpFrom === undefined) return 0;
+        const x = rival.s - rival.jumpFrom;
+        if (x >= RAMP.length + RAMP.flight) {
+            rival.jumpFrom = null;
+            return 0;
+        }
+        return rampLift(x);
     }
 
     /** How narrow the screen is (0: as wide as tall or wider, 1: PORTRAIT_CAM.narrow or narrower). */
@@ -1277,20 +1455,49 @@ export default class RaceScene extends ThreeScene {
         }
     }
 
-    /** The marker over the car in first place: only while it's ahead of the player and in view; bigger far off. */
+    /** A place's bubble picture (made once each). */
+    private bubbleLook(place: number, you: boolean): THREE.CanvasTexture {
+        const key = `${place}${you ? 'y' : ''}`;
+        let look = this.bubbleLooks.get(key);
+        if (!look) {
+            look = placeBubble(place, you);
+            this.bubbleLooks.set(key, look);
+        }
+        return look;
+    }
+
+    /**
+     * The place bubbles: over each car near enough to see (ahead within LEADER.within, a little behind), its place in
+     * the race (the player's too, outlined green); bobbing, those far ahead bigger to be read.
+     */
     private placeLeader(): void {
-        let first: Rival | null = null;
-        for (const rival of this.rivals) if (!first || rival.s > first.s) first = rival;
-        const gap = first ? first.s - this.s : 0;
-        this.leader.visible = LEADER.on && !!first && gap > 0 && gap < Math.min(LEADER.within, VIEW.ahead * 0.8) && first.group.visible && this.phase === 'racing';
-        if (!this.leader.visible || !first) return;
-        const at = this.track.at(first.s, this.there);
-        const bob = Math.sin(this.time * 4) * 0.25;
-        this.leader.position.copy(at.pos).addScaledVector(at.right, first.across).addScaledVector(at.up, LEADER.height + bob);
-        // (Bigger far off, to be seen; a slight pulse.)
-        const size = LEADER.size * Math.max(1, gap / 40) * (1 + Math.sin(this.time * 6) * 0.05);
-        this.leader.scale.set(size * LEADER_BADGE.aspect * 3, size * 3, 1);
-        this.leader.center.set(0.5, 0);
+        const cars = [...this.rivals.map((rival) => ({ s: rival.s, across: rival.across, shown: rival.group.visible, you: false })), { s: this.s, across: this.across, shown: LEADER.you, you: true }];
+        const order = [...cars].sort((a, b) => b.s - a.s);
+        while (this.bubbles.length < cars.length) {
+            const bubble = new THREE.Sprite(new THREE.SpriteMaterial({ fog: false, depthTest: false, depthWrite: false, transparent: true }));
+            bubble.center.set(0.5, 0);
+            bubble.renderOrder = 10;
+            this.bubbles.push(bubble);
+            this.bubbleGroup.add(bubble);
+        }
+        cars.forEach((car, k) => {
+            const bubble = this.bubbles[k];
+            const gap = car.s - this.s;
+            bubble.visible = LEADER.on && this.phase === 'racing' && !this.waiting && this.time - this.raceStartedAt > LEADER.after && car.shown && (car.you ? LEADER.you : gap > -LEADER.behind) && gap < Math.min(LEADER.within, VIEW.ahead * 0.8);
+            if (!bubble.visible) return;
+            const place = order.indexOf(car) + 1;
+            const look = this.bubbleLook(place, car.you);
+            if (bubble.material.map !== look) {
+                bubble.material.map = look;
+                bubble.material.needsUpdate = true;
+            }
+            const at = this.track.at(car.s, this.there);
+            const bob = Math.sin(this.time * 4 + k) * 0.2;
+            bubble.position.copy(at.pos).addScaledVector(at.right, car.across).addScaledVector(at.up, LEADER.height + bob);
+            const size = LEADER.size * Math.max(1, gap / 40);
+            bubble.scale.set(size * LEADER_BADGE.aspect * 2.4, size * 2.4, 1);
+        });
+        for (let k = cars.length; k < this.bubbles.length; k++) this.bubbles[k].visible = false;
     }
 
     /**
@@ -1299,6 +1506,8 @@ export default class RaceScene extends ThreeScene {
      * ahead on and slows to it, held to its tail.
      */
     private bump(rival: Rival): void {
+        // (One in the air over the other: no knock.)
+        if (Math.abs((rival.lift ?? 0) - this.lift) > 1.2) return;
         const gap = rival.s - this.s;
         const side = rival.across - this.across;
         const along = BODY.length - Math.abs(gap);
@@ -1367,45 +1576,71 @@ export default class RaceScene extends ThreeScene {
         for (const item of this.items) item.group.removeFromParent();
         this.items.length = 0;
         if (!ITEMS.on) return;
-        let seed = RaceProgress.races * 48271 + 11;
+        let seed = RaceProgress.level * 48271 + 11;
         const random = () => {
             seed = (seed * 16807) % 2147483647;
             return (seed - 1) / 2147483646;
         };
         const lanes = [-1, 0, 1].map((k) => (k * TRACK_MESH.width) / TRACK_MESH.lanes);
         const end = this.raceLength - 40;
-        const add = (kind: Item['kind'], s: number, across: number) => {
+        const add = (kind: Item['kind'], s: number, across: number, lift = 0) => {
             // (A pad only on a road: not round a loop or in a wind tunnel.)
             const under = this.track.at(s, this.there).kind;
-            if (kind === 'pad' && under !== 'road' && under !== 'bridge') return;
+            if ((kind === 'pad' || kind === 'ramp') && under !== 'road' && under !== 'bridge') return;
             const { group, spin } = this.shapes.make(kind);
-            this.placeOn(group, s, across);
+            // (Up in a jump: bigger, to be seen.)
+            if (lift > 0) spin?.scale.setScalar(RAMP.airSize);
+            this.placeOn(group, s, across, lift);
             this.threeScene.add(group);
-            this.items.push({ kind, s, across, group, spin, taken: false });
+            this.items.push({ kind, s, across, lift, group, spin, taken: false });
+        };
+        // (A ramp's whole jump on plain road: no loop, tunnel or island link under it.)
+        const plain = (from: number, to: number) => {
+            for (let s = from; s <= to; s += 4) {
+                const kind = this.track.at(s, this.there).kind;
+                if (kind !== 'road' && kind !== 'bridge') return false;
+            }
+            return true;
         };
         // (Nothing on anything else: each thing, or row of things, takes a stretch of its lane (a pad its width); one that
         // would land on another tries the other lanes, then a little further on or back, else isn't put down.)
         const laneWidth = TRACK_MESH.width / TRACK_MESH.lanes;
         const used: { from: number; to: number; across: number; half: number }[] = [];
-        const put = (kind: Item['kind'], s: number, count = 1, gap = 0) => {
-            const half = kind === 'pad' ? ITEMS.padWidth / 2 : laneWidth * 0.4;
-            const long = kind === 'pad' ? ITEMS.padLength / 2 : 1;
+        const put = (kind: Item['kind'], s: number, count = 1, gap = 0): { s: number; across: number } | null => {
+            const half = kind === 'pad' ? ITEMS.padWidth / 2 : kind === 'ramp' ? RAMP.width / 2 : laneWidth * 0.4;
+            const long = kind === 'pad' ? ITEMS.padLength / 2 : kind === 'ramp' ? RAMP.length / 2 : 1;
+            // (A ramp's lane kept clear through its jump too: nothing under the arc.)
+            const after = kind === 'ramp' ? RAMP.flight : 0;
             const shuffled = [...lanes].sort(() => random() - 0.5);
             for (const shift of ITEMS_APART.shifts) {
                 for (const across of shuffled) {
                     const from = s + shift - long - ITEMS_APART.along;
-                    const to = s + shift + (count - 1) * gap + long + ITEMS_APART.along;
+                    const to = s + shift + (count - 1) * gap + long + after + ITEMS_APART.along;
                     if (to > end) continue;
+                    if (kind === 'ramp' && !plain(from, to)) continue;
                     if (used.some((u) => u.from < to && u.to > from && Math.abs(u.across - across) < u.half + half)) continue;
                     used.push({ from, to, across, half });
                     for (let k = 0; k < count; k++) add(kind, s + shift + k * gap, across);
-                    return;
+                    return { s: s + shift, across };
                 }
             }
+            return null;
         };
+        // (Ramps first, each with its coins up along the jump and a nitro can at its top.)
+        if (RAMP.on && this.plan.ramps > 0) for (let s = ITEMS.firstAt + 140; s < end; s += RAMP.every * this.plan.ramps * (0.8 + random() * 0.4)) {
+            const ramp = put('ramp', s);
+            if (!ramp) continue;
+            const foot = ramp.s - RAMP.length / 2;
+            for (let k = 0; k < RAMP.coins; k++) {
+                const x = RAMP.length + RAMP.flight * (0.12 + (0.76 * k) / Math.max(1, RAMP.coins - 1));
+                const top = RAMP.can && k === Math.floor(RAMP.coins / 2);
+                add(top ? 'can' : 'coin', foot + x, ramp.across, rampLift(x) + 0.2);
+            }
+        }
         // (The rarest first: they get their places; the coins fit round them.)
-        for (let s = ITEMS.firstAt + 160; s < end; s += ITEMS.magnetEvery * (0.8 + random() * 0.4)) put('magnet', s);
-        for (let s = ITEMS.firstAt + 90; s < end; s += ITEMS.padEvery * (0.8 + random() * 0.4)) put('pad', s);
+        // (The magnet a treat: rare, and only from the level that brings it in; pads from theirs.)
+        if (this.plan.magnet) for (let s = ITEMS.firstAt + 400 + random() * 300; s < end; s += ITEMS.magnetEvery * (0.8 + random() * 0.4)) put('magnet', s);
+        if (this.plan.pads) for (let s = ITEMS.firstAt + 90; s < end; s += ITEMS.padEvery * (0.8 + random() * 0.4)) put('pad', s);
         // (Gas cans in a row, like the coins: a run of them, not one alone.)
         if (FUEL.on) for (let s = ITEMS.firstAt + 120; s < end; s += FUEL.canEvery * (0.8 + random() * 0.4)) put('fuel', s, FUEL.row, FUEL.gap);
         for (let s = ITEMS.firstAt; s < end; s += ITEMS.canEvery * (0.8 + random() * 0.4)) put('can', s);
@@ -1423,6 +1658,18 @@ export default class RaceScene extends ThreeScene {
                 item.spin.rotation.y += dt * ITEMS.spin;
                 item.spin.position.y = ITEMS.float + Math.sin(this.time * 3 + item.s) * 0.12;
             }
+            // (A ramp: crossed in its lane, the car's off up it.)
+            if (item.kind === 'ramp') {
+                if (this.phase === 'racing' && this.jumpFrom === null && Math.abs(ahead) < RAMP.length / 2 && Math.abs(item.across - this.across) < RAMP.width / 2 + 0.3) {
+                    item.taken = true;
+                    this.jumpFrom = item.s - RAMP.length / 2;
+                    this.padUntil = this.time + RAMP.seconds;
+                    SynthAudio.play('boost');
+                }
+                continue;
+            }
+            // (Up in a jump: only taken by a car up there too.)
+            if (item.lift > 0 && Math.abs(item.lift - this.lift) > RAMP.catch && !(this.time < this.magnetUntil)) continue;
             const pad = item.kind === 'pad';
             const along = pad ? ITEMS.padLength / 2 + 1 : ITEMS.reach;
             const side = pad ? ITEMS.padWidth / 2 + 0.5 : ITEMS.side;
@@ -1553,10 +1800,16 @@ export default class RaceScene extends ThreeScene {
         const passCoins = this.passes * RACE.perPass;
         const coins = placeCoins + passCoins + this.roadCoins;
         RaceProgress.finish(place, coins);
+        // (Won in 1st: the next level; else this one again (its seed: the same race).)
+        const won = place === 1 && !dry;
+        RaceAnalytics.level(RaceProgress.level + 1, won);
+        if (won) RaceProgress.levelUp();
+        this.newLevel = won;
         // (Gameplay stops for the result screen; the race measured.)
         Gameplay.setBlocked('result', true);
         RaceAnalytics.raceEnd(this.raceNumber, place, dry, this.time - this.raceStartedAt);
-        this.hud.showResult({ place, of: RACE.rivals + 1, dry, placeCoins, passes: this.passes, passCoins, roadCoins: this.roadCoins, total: coins }, RaceProgress.coins);
+        const cards = this.offerCards();
+        this.hud.showResult({ place, of: RACE.rivals + 1, dry, placeCoins, passes: this.passes, passCoins, roadCoins: this.roadCoins, total: coins }, RaceProgress.coins, cards.offers, cards.pick, won ? 'NEXT' : 'RETRY', cards.shuffle);
         this.burning = false;
         CleanAudio.play(place === 1 && !dry ? 'win' : 'complete');
     }
@@ -1592,6 +1845,11 @@ export default class RaceScene extends ThreeScene {
         if (!drag || drag.id !== event.pointerId) return;
         const screen = Game.overlayScreenData;
         const width = screen?.width ?? window.innerWidth;
+        if (RAMP.lockSteer && this.jumpFrom !== null) {
+            drag.x = event.global.x;
+            drag.aim = this.aim;
+            return;
+        }
         this.aim = drag.aim + ((event.global.x - drag.x) / width) * DRIVE.dragSpan;
         this.clampAim();
     }
@@ -1614,13 +1872,13 @@ export default class RaceScene extends ThreeScene {
                 this.paused = false;
                 Gameplay.setBlocked('pause', false);
             },
-            garage: () => {
+            garage: JOURNEY.garage ? () => {
                 this.paused = false;
                 Gameplay.setBlocked('pause', false);
                 RaceAnalytics.raceLeft(this.raceNumber);
                 this.burning = false;
                 this.onGarage?.();
-            },
+            } : undefined,
         });
     }
 
@@ -1692,10 +1950,22 @@ export default class RaceScene extends ThreeScene {
         this.hud.setNitro(this.nitro, this.burning);
         this.hud.tick(dt);
         this.s += this.speed * dt;
-        // Steering: the keys move the aim; the car follows it; a bend pushes it (and the aim) to its outside.
-        const keys = (this.keys.right ? 1 : 0) - (this.keys.left ? 1 : 0);
+        // (Off a ramp: its height along the jump; landed, a thump.)
+        let slope = 0;
+        if (this.jumpFrom !== null) {
+            const x = this.s - this.jumpFrom;
+            if (x >= RAMP.length + RAMP.flight) {
+                this.jumpFrom = null;
+                SynthAudio.play('knock', 0.6, 0.8);
+            } else slope = rampLift(x + 0.5) - rampLift(x - 0.5);
+        }
+        this.lift = this.jumpFrom === null ? 0 : rampLift(this.s - this.jumpFrom);
+        const held = RAMP.lockSteer && this.jumpFrom !== null;
+        // Steering: the keys move the aim; the car follows it; a bend pushes it (and the aim) to its outside. (Jumping:
+        // none of it: the car flies straight.)
+        const keys = held ? 0 : (this.keys.right ? 1 : 0) - (this.keys.left ? 1 : 0);
         this.aim += keys * drive.keySpeed * dt;
-        let push = (-this.here.turn * this.speed * this.speed * DRIVE.push * dt * 0.05) / drive.grip;
+        let push = held ? 0 : (-this.here.turn * this.speed * this.speed * DRIVE.push * dt * 0.05) / drive.grip;
         // (The push fades towards the road's edge: a bend leans the car out, it doesn't throw it onto the grass.)
         if (Math.sign(push) === Math.sign(this.aim)) push *= Math.max(0, 1 - Math.abs(this.aim) / half);
         this.aim += push;
@@ -1709,23 +1979,25 @@ export default class RaceScene extends ThreeScene {
         }
         this.clampAim();
         const before = this.across;
-        this.across += (this.aim - this.across) * (1 - Math.exp(-drive.follow * dt));
+        if (held) this.aim = this.across;
+        else this.across += (this.aim - this.across) * (1 - Math.exp(-drive.follow * dt));
         this.steerVelocity = (this.across - before) / Math.max(1e-4, dt);
         // The car: on the road there, facing along it, leaning into its steering.
         track.at(this.s, this.here);
         const outside = Math.max(0, Math.abs(this.across) - half - TRACK_MESH.kerb);
-        this.car.position.copy(this.here.pos).addScaledVector(this.here.right, this.across).addScaledVector(this.here.up, -Math.min(0.4, outside * 0.2));
+        this.car.position.copy(this.here.pos).addScaledVector(this.here.right, this.across).addScaledVector(this.here.up, -Math.min(0.4, outside * 0.2) + this.lift);
         const basis = new THREE.Matrix4().makeBasis(this.here.right, this.here.up, this.here.ahead.clone().negate());
         this.car.quaternion.setFromRotationMatrix(basis);
         const steer = THREE.MathUtils.clamp(this.steerVelocity / 12, -1, 1);
-        this.carBody.rotation.set(0, -steer * DRIVE.lean, -steer * DRIVE.lean * 0.3);
+        // (Up a ramp and over the jump: nose up, then down, with the arc.)
+        this.carBody.rotation.set(Math.atan(slope) * RAMP.tilt, -steer * DRIVE.lean, -steer * DRIVE.lean * 0.3);
         // (A little shake off the road; floating, bobbing, in a wind tunnel.)
         this.fly += ((inTube ? 1 : 0) - this.fly) * (1 - Math.exp(-4 * dt));
         this.carBody.position.y = (onRoad ? 0 : Math.sin(this.time * 40) * 0.03) + this.fly * (TUBE.float + Math.sin(this.time * 3) * TUBE.bob);
         // (Its trails (the turbo, boosting); its skid marks, sliding: a bend taken hard, a quick swerve, a knock.)
         const boosting = boost > 1 && this.phase === 'racing';
-        this.trails.update(track, this.s, this.across, boosting, this.fly * TUBE.float, dt);
-        const skid = this.skidAmount(Math.abs(this.here.turn) * this.speed * this.speed / drive.grip, Math.abs(this.steerVelocity), Math.abs(this.slide));
+        this.trails.update(track, this.s, this.across, boosting, this.fly * TUBE.float + this.lift, dt);
+        const skid = this.lift > 0.05 ? 0 : this.skidAmount(Math.abs(this.here.turn) * this.speed * this.speed / drive.grip, Math.abs(this.steerVelocity), Math.abs(this.slide));
         this.skids.mark(this, track, this.s, this.across, skid);
         // (The engine: its speed against its top, the nitro; the squeal as it skids.)
         SynthAudio.engine(this.speed / Math.max(1, drive.top * DRIVE.pace), this.burning, this.phase === 'racing' ? skid : 0, inTube);
@@ -1854,8 +2126,8 @@ export default class RaceScene extends ThreeScene {
         });
         this.playerCar?.dispose();
         for (const kept of this.rivalCars.values()) for (const car of kept) car.dispose();
-        this.leader.material.map?.dispose();
-        this.leader.material.dispose();
+        for (const look of this.bubbleLooks.values()) look.dispose();
+        for (const bubble of this.bubbles) bubble.material.dispose();
         (this.ground.material as THREE.Material).dispose();
         super.destroy();
     }
@@ -1889,6 +2161,35 @@ function makeItemShapes() {
     const chevrons = new THREE.CanvasTexture(canvas);
     chevrons.colorSpace = THREE.SRGBColorSpace;
     const padLook = new THREE.MeshBasicMaterial({ map: chevrons, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    // A ramp: a wedge a lane wide, rising along the road (its foot at +z, its lip at -z: the road's way), its top magenta
+    // with cyan chevrons pointing up it, its sides dark; lit of its own.
+    const ramp = rampGeometry(RAMP.width, RAMP.length, RAMP.height);
+    const rampCanvas = document.createElement('canvas');
+    rampCanvas.width = 64;
+    rampCanvas.height = 128;
+    const rg = rampCanvas.getContext('2d')!;
+    rg.fillStyle = RAMP.top;
+    rg.fillRect(0, 0, 64, 128);
+    rg.fillStyle = RAMP.chevron;
+    for (let k = 0; k < 3; k++) {
+        const y = 14 + k * 38;
+        rg.beginPath();
+        rg.moveTo(32, y);
+        rg.lineTo(60, y + 26);
+        rg.lineTo(48, y + 26);
+        rg.lineTo(32, y + 12);
+        rg.lineTo(16, y + 26);
+        rg.lineTo(4, y + 26);
+        rg.closePath();
+        rg.fill();
+    }
+    rg.fillStyle = '#ffffff';
+    rg.fillRect(0, 0, 4, 128);
+    rg.fillRect(60, 0, 4, 128);
+    const rampChevrons = new THREE.CanvasTexture(rampCanvas);
+    rampChevrons.colorSpace = THREE.SRGBColorSpace;
+    const rampTop = new THREE.MeshBasicMaterial({ map: rampChevrons });
+    const rampSide = new THREE.MeshBasicMaterial({ color: RAMP.side });
     // The magnet: a horseshoe (red, standing up, its arc on top), white tips; lit of its own (seen at night). Shared parts.
     const magnetRed = new THREE.MeshBasicMaterial({ color: 0xff3a5a });
     const magnetTip = new THREE.MeshBasicMaterial({ color: 0xf2f4f8 });
@@ -1933,8 +2234,12 @@ function makeItemShapes() {
             models.magnet = magnetModel;
             models.fuel = gascan;
         },
-        make(kind: 'can' | 'coin' | 'pad' | 'magnet' | 'fuel'): { group: THREE.Group; spin: THREE.Object3D | null } {
+        make(kind: 'can' | 'coin' | 'pad' | 'magnet' | 'fuel' | 'ramp'): { group: THREE.Group; spin: THREE.Object3D | null } {
             const group = new THREE.Group();
+            if (kind === 'ramp') {
+                group.add(new THREE.Mesh(ramp, [rampTop, rampSide]));
+                return { group, spin: null };
+            }
             if (kind === 'pad') {
                 const mesh = new THREE.Mesh(pad, padLook);
                 mesh.position.y = 0.04;
@@ -1972,6 +2277,10 @@ function makeItemShapes() {
             pad.dispose();
             padLook.dispose();
             chevrons.dispose();
+            ramp.dispose();
+            rampTop.dispose();
+            rampSide.dispose();
+            rampChevrons.dispose();
         },
     };
 }
@@ -2052,43 +2361,87 @@ function drawSky(sky: DrawnSky, fog: number): THREE.CanvasTexture {
 }
 
 /** The leader's badge: a white speech bubble, a black stroke, its point down (towards the car); 1st in it, black, leaning. */
-function leaderBadge(): THREE.CanvasTexture {
+/**
+ * A ramp's wedge: `width` across, `length` along (its foot at +z on the road, its lip at -z, `height` up), its top (group
+ * 0: uv 0 at the foot, 1 at the lip) and its sides and back (group 1).
+ */
+function rampGeometry(width: number, length: number, height: number): THREE.BufferGeometry {
+    const w = width / 2;
+    const l = length / 2;
+    // (Corners: foot left, foot right, lip left, lip right (top), lip left, lip right (on the road).)
+    const fl = [-w, 0, l], fr = [w, 0, l], tl = [-w, height, -l], tr = [w, height, -l], bl = [-w, 0, -l], br = [w, 0, -l];
+    const top = [fl, fr, tr, fl, tr, tl];
+    const topUv = [0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1];
+    const sides = [fl, tl, bl, fr, br, tr, bl, tl, tr, bl, tr, br];
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute([...top, ...sides].flat(), 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute([...topUv, ...new Array(sides.length * 2).fill(0)], 2));
+    geometry.addGroup(0, top.length, 0);
+    geometry.addGroup(top.length, sides.length, 1);
+    geometry.computeVertexNormals();
+    return geometry;
+}
+
+/** A sprite frame of the UI's atlas (a medal) drawn onto a canvas at (x, y), `size` across. */
+function drawAtlasFrame(g: CanvasRenderingContext2D, name: string, x: number, y: number, size: number): void {
+    const texture = PIXI.Texture.from(name);
+    const source = (texture.baseTexture.resource as { source?: CanvasImageSource } | null)?.source;
+    if (!source) return;
+    const k = texture.baseTexture.resolution;
+    const f = texture.frame;
+    g.drawImage(source, f.x * k, f.y * k, f.width * k, f.height * k, x, y, size, (size * f.height) / Math.max(1, f.width));
+}
+
+const PLACE_SUFFIX = (n: number) => (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th');
+/** The first three places' medals (the 2D library's). */
+const MEDALS = ['ItemIcon_Medal_Gold_1', 'ItemIcon_Medal_Silver_1', 'ItemIcon_Medal_Bronze_1'];
+
+/**
+ * A place's bubble: a dark rounded bubble with its point down (outlined white; the player's: green), the place in bold
+ * white with a black stroke; the first three with their medal on the left.
+ */
+function placeBubble(place: number, you: boolean): THREE.CanvasTexture {
     const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 300;
+    canvas.width = PLACE_BUBBLE.width;
+    canvas.height = PLACE_BUBBLE.height;
     const g = canvas.getContext('2d')!;
-    // (One outline: the rounded bubble and its point, so the stroke runs round both.)
-    const x = 28;
-    const y = 40;
-    const w = 200;
+    const x = 22;
+    const y = 30;
+    const w = PLACE_BUBBLE.width - 44;
     const h = 140;
     const r = 46;
+    const mid = PLACE_BUBBLE.width / 2;
     g.beginPath();
     g.moveTo(x + r, y);
     g.arcTo(x + w, y, x + w, y + h, r);
     g.arcTo(x + w, y + h, x, y + h, r);
-    g.lineTo(152, y + h);
-    g.lineTo(128, y + h + 56);
-    g.lineTo(104, y + h);
+    g.lineTo(mid + 24, y + h);
+    g.lineTo(mid, y + h + 52);
+    g.lineTo(mid - 24, y + h);
     g.arcTo(x, y + h, x, y, r);
     g.arcTo(x, y, x + w, y, r);
     g.closePath();
-    g.fillStyle = '#ffffff';
+    g.fillStyle = 'rgba(20, 10, 48, 0.9)';
     g.fill();
-    g.lineWidth = 12;
+    g.lineWidth = 10;
     g.lineJoin = 'round';
-    g.strokeStyle = '#000000';
+    g.strokeStyle = you ? '#39ff6a' : '#ffffff';
     g.stroke();
-    // 1st.
+    // (The first three: the medal on the left, the place to its right.)
+    const medal = place <= 3;
+    if (medal) drawAtlasFrame(g, MEDALS[place - 1], x + 10, y + 14, 108);
     g.save();
-    // (A little left of the middle and smaller: its lean takes it right, so room is left on that side.)
-    g.translate(120, y + h / 2 + 4);
+    g.translate(medal ? x + 10 + 108 + (w - 118) / 2 - 4 : mid, y + h / 2 + 4);
     g.transform(1, 0, -0.2, 1, 0, 0);
-    g.font = 'italic 900 78px Arial Black, Arial, sans-serif';
+    g.font = `italic 900 ${medal ? 70 : 82}px Arial Black, Arial, sans-serif`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillStyle = '#000000';
-    g.fillText('1st', 0, 0);
+    const words = `${place}${PLACE_SUFFIX(place)}`;
+    g.lineWidth = 16;
+    g.strokeStyle = '#000000';
+    g.strokeText(words, 0, 0);
+    g.fillStyle = '#ffffff';
+    g.fillText(words, 0, 0);
     g.restore();
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;

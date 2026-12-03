@@ -1,0 +1,7 @@
+Ad slots
+1. At the moment, the interstitial ad pops up in front of the pop-up window, and it looks as though the advert is interrupting gameplay. YouTube does not permit adverts that interrupt gameplay and may disable monetisation for the game.
+We recommend placing the interstitial on the ‘OK’ button when the window is closed, and adding it to other natural breaks in the gameplay. We advise adding as many interstitials as possible.
+The goal here is to increase the frequency of ad impressions and boost revenue, especially since YouTube is currently not filling all available ad slots.
+YouTube’s system automatically determines the frequency of ad displays based on user experience. A larger number of ad calls allows the system to operate more efficiently, while ensuring that ads are not shown too frequently.
+
+2. We also recommend adding boosts during the game (additional helpers or glove upgrades, additional tools) for rewards, this is the most valuable type of advertising, and it accounts for the majority of the game's revenue.

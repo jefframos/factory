@@ -424,10 +424,92 @@ const CarsTruck07 = {
   nodes: {}
 } as const;
 
+const ItemsCoin = {
+  id: 'coin',
+  path: 'items/coin',
+  fullPath: 'race/models/items/coin.glb',
+  format: 'glb',
+  nodes: {
+  "Coin": "coin"
+}
+} as const;
+
+const ItemsEnergy = {
+  id: 'energy',
+  path: 'items/energy',
+  fullPath: 'race/models/items/energy.glb',
+  format: 'glb',
+  nodes: {
+  "Energy": "energy"
+}
+} as const;
+
+const ItemsGascan = {
+  id: 'gascan',
+  path: 'items/gascan',
+  fullPath: 'race/models/items/gascan.glb',
+  format: 'glb',
+  nodes: {
+  "Gascan": "gascan"
+}
+} as const;
+
+const ItemsMagnet = {
+  id: 'magnet',
+  path: 'items/magnet',
+  fullPath: 'race/models/items/magnet.glb',
+  format: 'glb',
+  nodes: {
+  "Magnet": "magnet"
+}
+} as const;
+
+const ItemsNitro = {
+  id: 'nitro',
+  path: 'items/nitro',
+  fullPath: 'race/models/items/nitro.glb',
+  format: 'glb',
+  nodes: {
+  "Nitro": "nitro"
+}
+} as const;
+
 const WorldLamp = {
   id: 'lamp',
   path: 'world/lamp',
   fullPath: 'race/models/world/lamp.glb',
+  format: 'glb',
+  nodes: {}
+} as const;
+
+const WorldPalm1 = {
+  id: 'palm-1',
+  path: 'world/palm-1',
+  fullPath: 'race/models/world/palm-1.glb',
+  format: 'glb',
+  nodes: {}
+} as const;
+
+const WorldPalm2 = {
+  id: 'palm-2',
+  path: 'world/palm-2',
+  fullPath: 'race/models/world/palm-2.glb',
+  format: 'glb',
+  nodes: {}
+} as const;
+
+const WorldPalm3 = {
+  id: 'palm-3',
+  path: 'world/palm-3',
+  fullPath: 'race/models/world/palm-3.glb',
+  format: 'glb',
+  nodes: {}
+} as const;
+
+const WorldPalm4 = {
+  id: 'palm-4',
+  path: 'world/palm-4',
+  fullPath: 'race/models/world/palm-4.glb',
   format: 'glb',
   nodes: {}
 } as const;
@@ -506,8 +588,19 @@ export const MODELS = {
     Truck06: CarsTruck06,
     Truck07: CarsTruck07
   },
+  Items: {
+    Coin: ItemsCoin,
+    Energy: ItemsEnergy,
+    Gascan: ItemsGascan,
+    Magnet: ItemsMagnet,
+    Nitro: ItemsNitro
+  },
   World: {
     Lamp: WorldLamp,
+    Palm1: WorldPalm1,
+    Palm2: WorldPalm2,
+    Palm3: WorldPalm3,
+    Palm4: WorldPalm4,
     Road: WorldRoad,
     Tree: WorldTree
   }

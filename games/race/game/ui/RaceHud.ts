@@ -24,6 +24,9 @@ import { text, write } from './parts';
 import { RingGauge, glowSprite } from './RingGauge';
 import { COIN, hudIcon } from './synthKit';
 import { RaceResult, type RaceOutcome } from './RaceResult';
+import { MyCarsPanel } from './MyCarsPanel';
+import { RaceAnalytics } from '../analytics/RaceAnalytics';
+import type { CarOffer } from '../data/CarJourney';
 import { pauseSign } from './Settings';
 
 /** A HUD panel's sprite (a texture of tools/build-hud.mjs, at twice its size): `size` its width (design units), its middle on 0, 0. */
@@ -54,11 +57,38 @@ const PLACE = { number: 84, of: 36, label: 19, below: 20 };
 const LINE = { height: 26, share: 0.42, most: 560, least: 160, marker: 30, dot: 16, top: 44, uprightTop: 104, upright: 0.86 };
 /** The money's panel (its size), the cash's size; the garage button's size, the gap between them. */
 /** The tap to start (design units): where down the screen (a share), the words' size, the hint's, the hand's, how far it slides. */
+/** The start's words beyond LEVEL N and TAP TO START (off: kept clean): what the level brings in, SLIDE TO STEER. */
+export const START_WORDS = { brings: false, hint: false };
+
 const START = { at: 0.56, words: 64, hint: 26, hand: 110, swing: 120, band: 190 };
 
 const MONEY = { width: 196, height: 64, icon: 58, button: 54, gap: 10, top: 44 };
 /** The nitro: its button's size, the bottle's, its ring's thickness and colours, how far in from the corner. */
 const NITRO_UI = { size: 140, bottle: 80, ringWidth: 7, right: 16, bottom: 16, color: 0x00e5ff, full: 0x8df3ff, empty: 0x1a1240 };
+/**
+ * The nitro calling for a tap once it's this full (and not burning): its face lit neon green and a green glow behind it,
+ * breathing, the button swelling with it (a debug switch: on); how fast (per s), how much bigger at most; the face's
+ * radius (a share of the button's size: its dark middle).
+ */
+export const NITRO_CALL = { on: true, from: 0.5, color: 0x39ff6a, speed: 6, swell: 0.08, face: 0.37 };
+
+/** The nitro button's face lit (neon green, brighter in the middle): a disc `size` across, white to tint. */
+function litFace(size: number): PIXI.Texture {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 128;
+    const g = canvas.getContext('2d')!;
+    const fill = g.createRadialGradient(64, 54, 6, 64, 64, 64);
+    fill.addColorStop(0, '#d8ffe2');
+    fill.addColorStop(0.45, '#39ff6a');
+    fill.addColorStop(1, '#0a8f34');
+    g.fillStyle = fill;
+    g.beginPath();
+    g.arc(64, 64, 63, 0, Math.PI * 2);
+    g.fill();
+    const texture = PIXI.Texture.from(canvas);
+    texture.baseTexture.setResolution(128 / size);
+    return texture;
+}
 /**
  * A pickup flying in: its size, its pop (s) and how long it shows before it goes, its flight (s), how high its arc rises
  * (pixels), its size when it lands (a share), the sparkles where it lands.
@@ -110,6 +140,13 @@ export class RaceHud extends PIXI.Container {
     private noteX = 0;
     /** The end screen. */
     private readonly result = new RaceResult();
+    /** MY CARS: the player's cars (a tap drives one), the rest blacked out. */
+    public readonly myCars = new MyCarsPanel();
+    /** What the car got (NEW CAR!, NEW PAINT!): gold, over TAP TO START. */
+    private readonly rewardWords = text('', 60, 0xffd23c, 0x6a0a5c, 10);
+    /** The level (LEVEL 3), and what it brings in (NEW: LOOPS), over the start. */
+    private readonly levelWords = text('', 44, 0xffffff, 0x000000, 9);
+    private readonly bringsWords = text('', 30, 0x8df3ff, 0x000000, 7);
     private readonly flash = new PIXI.Graphics();
     /** The garage button by the money (the race left). */
     private readonly leaveButton = new PIXI.Container();
@@ -126,6 +163,8 @@ export class RaceHud extends PIXI.Container {
     private readonly nitro = new PIXI.Container();
     private readonly nitroRing = new RingGauge((70 * NITRO_UI.size) / 168 + NITRO_UI.ringWidth / 2 + 3, NITRO_UI.ringWidth, 24, 2.5, [NITRO_UI.color], NITRO_UI.empty);
     private readonly nitroGlow = glowSprite(NITRO_UI.size * 0.66);
+    /** The nitro button's face, lit neon green while it calls for a tap (NITRO_CALL). */
+    private readonly nitroFace = new PIXI.Sprite(PIXI.Texture.EMPTY);
     private nitroFill = -1;
     private nitroBurning = false;
     private time = 0;
@@ -198,6 +237,10 @@ export class RaceHud extends PIXI.Container {
         this.press(this.leaveButton, () => this.onLeave?.());
         // The end screen's buttons: the garage (blue), the next race (green, a flag).
         this.result.onGarage = () => this.onGarage?.();
+        this.result.onCars = () => {
+            RaceAnalytics.myCars('open');
+            this.myCars.open();
+        };
         this.result.onNext = () => this.onNext?.();
         this.result.onWallet = (coins) => this.setCoins(coins);
         this.flash.alpha = 0;
@@ -206,7 +249,12 @@ export class RaceHud extends PIXI.Container {
         this.nitroGlow.alpha = 0.55;
         this.nitroGlow.visible = false;
         this.bottle.scale.set(NITRO_UI.bottle / Math.max(1, this.bottle.texture.width, this.bottle.texture.height));
-        this.nitro.addChild(this.nitroGlow, panel('rhud_nitro', NITRO_UI.size), this.bottle, this.nitroRing);
+        const face = NITRO_UI.size * NITRO_CALL.face * 2;
+        this.nitroFace.texture = litFace(face);
+        this.nitroFace.anchor.set(0.5);
+        this.nitroFace.width = this.nitroFace.height = face;
+        this.nitroFace.visible = false;
+        this.nitro.addChild(this.nitroGlow, panel('rhud_nitro', NITRO_UI.size), this.nitroFace, this.bottle, this.nitroRing);
         // The nitro's gauge: its back (standing up), the bolt dark in its head and its colour over it (shown from the foot
         // as far as it's charged), its segments up its body (its drawing's units: 72 by 352, the middle on 0, 0).
         const gaugeBack = panel('rhud_fuel', 72);
@@ -311,10 +359,17 @@ export class RaceHud extends PIXI.Container {
         g.fillRect(0, 0, 4, 128);
         this.startBand.texture = PIXI.Texture.from(band);
         this.startBand.anchor.set(0.5);
-        this.startPrompt.addChild(this.startBand, this.startHand, this.startWords, this.startHint);
+        this.rewardWords.skew.x = -0.2;
+        this.rewardWords.anchor.set(0.5);
+        this.rewardWords.visible = false;
+        for (const words of [this.levelWords, this.bringsWords]) {
+            words.skew.x = -0.2;
+            words.anchor.set(0.5);
+        }
+        this.startPrompt.addChild(this.startBand, this.startHand, this.startWords, this.startHint, this.rewardWords, this.levelWords, this.bringsWords);
         this.startPrompt.visible = false;
         this.startPrompt.eventMode = 'none';
-        this.addChild(this.line, this.place, this.coins, this.fuel, this.speedo, this.leaveButton, this.gauge, this.nitro, this.magnet, this.startPrompt, this.flyers, this.result, this.flash);
+        this.addChild(this.line, this.place, this.coins, this.fuel, this.speedo, this.leaveButton, this.gauge, this.nitro, this.magnet, this.startPrompt, this.flyers, this.result, this.myCars, this.flash);
     }
 
     /** Tappable: a squash, then its action (not passed on to the steering under it). */
@@ -530,8 +585,21 @@ export class RaceHud extends PIXI.Container {
 
     /** Each frame: the nitro glowing while it burns; the flag breathing. */
     /** The tap to start shown (the race waiting for a touch) or gone. */
-    public showStart(on: boolean): void {
-        gsap.killTweensOf([this.startPrompt, this.hand, this.hand.scale, this.startWords.scale]);
+    /** The level's name over the start (LEVEL 3), and what it brings in (null: nothing new). */
+    public setLevel(level: number, brings: string | null): void {
+        write(this.levelWords, `LEVEL ${level}`);
+        write(this.bringsWords, brings && START_WORDS.brings ? `NEW: ${brings}` : '');
+        this.startHint.visible = START_WORDS.hint;
+    }
+
+    public showStart(on: boolean, reward: string | null = null): void {
+        gsap.killTweensOf([this.startPrompt, this.hand, this.hand.scale, this.startWords.scale, this.rewardWords.scale]);
+        this.rewardWords.visible = on && !!reward;
+        if (on && reward) {
+            write(this.rewardWords, reward);
+            this.rewardWords.scale.set(0);
+            gsap.to(this.rewardWords.scale, { x: 1, y: 1, duration: 0.5, delay: 0.2, ease: 'back.out(3)' });
+        }
         if (!on) {
             gsap.to(this.startPrompt, { alpha: 0, duration: 0.2, onComplete: () => void (this.startPrompt.visible = false) });
             return;
@@ -554,8 +622,23 @@ export class RaceHud extends PIXI.Container {
 
     public tick(delta: number): void {
         this.time += delta;
-        this.nitroGlow.visible = this.nitroBurning;
-        if (this.nitroBurning) this.nitroGlow.scale.set(0.5 * (1 + Math.sin(this.time * 25) * 0.06));
+        // (Burning: the glow flickers; half full or more and not burning: the face neon green, a green glow breathing, the button swelling.)
+        const calling = NITRO_CALL.on && !this.nitroBurning && this.nitroFill >= NITRO_CALL.from;
+        this.nitroGlow.visible = this.nitroBurning || calling;
+        this.nitroFace.visible = calling;
+        if (this.nitroBurning) {
+            this.nitroGlow.tint = NITRO_UI.full;
+            this.nitroGlow.alpha = 0.55;
+            this.nitroGlow.scale.set(0.5 * (1 + Math.sin(this.time * 25) * 0.06));
+            this.nitro.scale.set(1);
+        } else if (calling) {
+            const beat = (Math.sin(this.time * NITRO_CALL.speed) + 1) / 2;
+            this.nitroGlow.tint = NITRO_CALL.color;
+            this.nitroGlow.alpha = 0.45 + beat * 0.45;
+            this.nitroFace.alpha = 0.8 + beat * 0.2;
+            this.nitroGlow.scale.set(0.5 * (1 + beat * 0.12));
+            if (!gsap.isTweening(this.nitro.scale)) this.nitro.scale.set(1 + beat * NITRO_CALL.swell);
+        } else if (!gsap.isTweening(this.nitro.scale)) this.nitro.scale.set(1);
         this.result.tick(delta);
     }
 
@@ -566,9 +649,12 @@ export class RaceHud extends PIXI.Container {
     }
 
     /** Finished: the end screen (the race's outcome; the money counting up from what it was to `wallet`'s new total). */
-    public showResult(outcome: RaceOutcome, wallet: number): void {
+    public showResult(outcome: RaceOutcome, wallet: number, offers: CarOffer[] = [], pick: ((offer: CarOffer) => boolean) | null = null, go = 'RACE', shuffle: (() => CarOffer[]) | null = null): void {
         this.fadeRacing(false);
-        this.result.show(outcome, wallet - outcome.total);
+        this.result.setGo(go);
+        this.result.offers.onPick = pick;
+        this.result.offers.onShuffle = shuffle;
+        this.result.show(outcome, wallet - outcome.total, offers);
     }
 
     /** The race's own HUD (all but the money: the end screen's total counts into it) faded out, or back in. */
@@ -588,6 +674,11 @@ export class RaceHud extends PIXI.Container {
         }
         // (Nothing of it tapped while it's going.)
         this.leaveButton.eventMode = this.nitro.eventMode = on ? 'static' : 'none';
+    }
+
+    /** The garage's button on the end screen shown or not. */
+    public showGarage(on: boolean): void {
+        this.result.showGarage(on);
     }
 
     public hideResult(): void {
@@ -627,6 +718,9 @@ export class RaceHud extends PIXI.Container {
         this.startBand.width = (full.width + 40) / this.startPrompt.scale.x;
         this.startBand.height = START.band;
         this.startBand.y = -48;
+        this.rewardWords.y = -150;
+        this.levelWords.y = -260;
+        this.bringsWords.y = -214;
         const upright = width < height;
         const right = topLeft.x + width;
         const bottom = topLeft.y + height;
@@ -655,6 +749,7 @@ export class RaceHud extends PIXI.Container {
         this.gauge.position.set(this.nitro.x - NITRO_UI.size / 2 - GAUGE.gap - 36 * this.gauge.scale.x, bottom - NITRO_UI.bottom - GAUGE.height / 2);
         this.magnet.position.set(this.nitro.x, this.nitro.y - NITRO_UI.size / 2 - 20 - MAGNET_UI.size / 2);
         this.result.reposition({ x: full.topLeft.x, y: full.topLeft.y, width: full.width, height: full.height }, { x: topLeft.x, y: topLeft.y, width, height });
+        this.myCars.reposition({ x: full.topLeft.x, y: full.topLeft.y, width: full.width, height: full.height }, { x: topLeft.x, y: topLeft.y, width, height });
         this.flash.clear().beginFill(0xffffff).drawRect(full.topLeft.x - 50, full.topLeft.y - 50, full.width + 100, full.height + 100).endFill();
     }
 

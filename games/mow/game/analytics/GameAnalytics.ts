@@ -380,6 +380,28 @@ export const GameAnalytics = {
     },
 
     /** SELL x2 used (free, or after its video), or its video not watched. */
+    /** An interstitial asked for at a pause (a window closed: which; a level; an area). */
+    interstitial(pause: string, what: string): void {
+        send('interstitial', `${pause}-${what}`, 'start');
+    },
+
+    /** The wheel of fortune: its button seen, opened; a spin (free or a video's; no-video: not watched); its prize. */
+    wheel(what: 'visible' | 'open' | 'free' | 'video' | 'no-video'): void {
+        send('wheel', what, what === 'visible' ? 'visible' : 'interact');
+    },
+    /** The rewarded chest: opened for a video, or not watched. */
+    rewardChest(what: 'video' | 'no-video'): void {
+        send('reward-chest', what, 'interact');
+    },
+    wheelPrize(prize: string): void {
+        send('wheel-prize', prize, 'reached');
+    },
+
+    /** A boost's level for a rewarded video (the shop's FREE button): watched or not. */
+    rewardedLevel(upgradeId: string, what: 'video' | 'no-video'): void {
+        send('rewarded-level', `${upgradeId}-${what}`, 'complete');
+    },
+
     sellDouble(what: 'free' | 'video' | 'no-video'): void {
         send('sell-x2', what, 'complete');
     },

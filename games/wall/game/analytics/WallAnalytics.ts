@@ -241,6 +241,16 @@ export const WallAnalytics = {
         send('offer', `${kind}-${slot}-${id}`, action);
     },
 
+    /** The wheel of fortune: its button seen (once a session), opened; a spin (free, a video's, not watched). */
+    wheel(what: 'visible' | 'open' | 'free' | 'video' | 'no-video'): void {
+        if (what === 'visible') sendOnce('wheel', what, 'visible');
+        else send('wheel', what, 'interact');
+    },
+    /** What the wheel gave. */
+    wheelPrize(prize: string): void {
+        send('wheel-prize', prize, 'reached');
+    },
+
     floater(kind: string, action: 'visible' | 'interact' | 'no-video'): void {
         // (For a video: each one. The others: whether they saw one this session, and took one.)
         if (kind === 'chest' || kind === 'double') send('floating', kind, action);

@@ -51,6 +51,11 @@ import { SellX2Button } from '../ui/SellX2Button';
 import { TractorOffer } from '../ui/TractorOffer';
 import type { TractorKind } from '../data/TractorSkins';
 import { watchRewardedVideo } from '../ads/RewardedVideo';
+import { Interstitial, INTERSTITIAL } from '../ads/Interstitial';
+import { FortuneWheel, FORTUNE, CHEST, type FortunePrize } from '../ui/FortuneWheel';
+import { LuckyWheel } from 'core/ui/wheel/LuckyWheel';
+import { RewardChest, REWARD_CHEST } from 'core/ui/chest/RewardChest';
+import { REWARDED_LEVELS } from '../ui/MowHud';
 import { LockedChestButton, LockedChestPanel } from '../ui/LockedChests';
 import { EdgeArrow } from '../ui/EdgeArrow';
 import PlatformHandler from 'core/platforms/PlatformHandler';
@@ -197,6 +202,11 @@ const POSITION_CLEAR = 0.6;
 /** The level bar grows to fill the room at the top, up to this. */
 const LEVEL_MAX_SCALE = 1.1;
 
+/** Interstitials wait for the player's level (the first minutes free of them). */
+const INTERSTITIAL_FROM = { level: 3 };
+/** How long after a level's fanfare, an area's celebration, the interstitial's asked for (s). */
+const INTERSTITIAL_DELAY = { level: 1.6, area: 1.5 };
+
 export default class MowScene extends ThreeScene {
     private readonly world = new World();
     private player!: MowPlayer;
@@ -272,6 +282,10 @@ export default class MowScene extends ThreeScene {
     /** The dig game's SELL x2: the full bag sold right here at double (a rewarded video, after the free ones). */
     private sellX2?: SellX2Button;
     private sellX2Busy = false;
+    /** The wheel of fortune (its button and window), once its art's in. */
+    private fortune?: FortuneWheel;
+    /** The window open last frame (its closing: an interstitial). */
+    private lastWindow: string | null = null;
     /** A paint or a part for the tractor, for a video: the card, the seconds till it comes or goes, what's next. */
     private tractorOffer?: TractorOffer;
     private tractorOfferTimer = TRACTOR_OFFER.gift;
@@ -529,6 +543,27 @@ export default class MowScene extends ThreeScene {
             if (window.confirm('Reset all Mow Town progress?')) MowProgress.reset();
         });
 
+        // The ads: interstitials at the pauses, the wheel of fortune, the shop's video levels.
+        const ads = DebugOverlay.instance.panel('Ads', { id: 'mow.ads' });
+        ads.toggle(INTERSTITIAL, 'on', { label: 'Interstitials' });
+        ads.toggle(INTERSTITIAL, 'onClose', { label: 'Interstitial: a window closed' });
+        ads.toggle(INTERSTITIAL, 'onLevel', { label: 'Interstitial: a level reached' });
+        ads.toggle(INTERSTITIAL, 'onArea', { label: 'Interstitial: an area restored' });
+        ads.slider(INTERSTITIAL_FROM, 'level', 1, 20, 1, 'Interstitials from player level');
+        ads.slider(INTERSTITIAL, 'minGap', 0, 180, 5, 'Least seconds between interstitials (0: none)');
+        ads.monitor('Interstitials asked', () => Interstitial.asked);
+        ads.toggle(FORTUNE, 'on', { label: 'Lucky wheel' });
+        ads.slider(FORTUNE, 'fromLevel', 1, 20, 1, 'Lucky wheel from player level');
+        ads.slider(FORTUNE, 'freeEvery', 10, 1800, 10, 'Free spin every (s)');
+        ads.monitor('Next free spin', () => `${Math.ceil(MowProgress.wheelFreeIn)} s`);
+        ads.button('FREE SPIN NOW', () => MowProgress.useWheelFree(0));
+        ads.button('OPEN THE WHEEL', () => this.fortune?.popup.show());
+        ads.toggle(CHEST, 'on', { label: 'Rewarded chest' });
+        ads.slider(REWARD_CHEST, 'charge', 5, 300, 5, 'Rewarded chest: charges for (s)');
+        ads.slider(CHEST, 'bags', 0.5, 10, 0.5, 'Rewarded chest: full bags of cash');
+        ads.button('CHEST READY NOW', () => this.fortune?.chest.chargeNow());
+        ads.toggle(REWARDED_LEVELS, 'on', { label: 'Shop: a level for a video (no cash)' });
+
         // Trying sounds out while playing (nothing's kept: the editor's Mowers tab saves each grass's sound, the volume and the pitch).
         const sounds = DebugOverlay.instance.panel('Sounds', { id: 'mow.sounds', persist: false });
         const BY_GRASS = 'by grass';
@@ -612,6 +647,8 @@ export default class MowScene extends ThreeScene {
         this.updateMiniatureClose();
         this.updateFarm(delta);
         this.updateTractorOffer(delta);
+        this.fortune?.tick(delta);
+        this.updateInterstitials();
         // The starting mower's small bag full in the yard (about half way: FIRST_BUY_AT as a backstop), or a save past
         // the yard without a mower: the first purchases (firstBuys()) — a better mower, then the bag it needed.
         const yardDone = MowProgress.isRestored(MOW.districts[0].id);
@@ -1097,6 +1134,9 @@ export default class MowScene extends ThreeScene {
             // One thing at a time: the banner, a cheer, a puff of confetti; a level gained with it and what opens come after.
             MowAudio.play('cheer');
             this.hud.celebrate(names.district(district).toUpperCase(), district.bonus, d);
+            gsap.delayedCall(CELEBRATION_SEC + INTERSTITIAL_DELAY.area, () => {
+                if (!this.sceneDestroyed && this.adsFromLevel()) void Interstitial.show('area', district.id);
+            });
             MowAudio.play('complete');
             this.giveXp(farmTest()?.levels.xp.areaRestored ?? 0);
             for (let i = 0; i < 4; i++) {
@@ -1313,6 +1353,16 @@ export default class MowScene extends ThreeScene {
         this.game.uiLayer.addChildAt(this.edgeArrow, this.game.uiLayer.getChildIndex(this.hud));
         this.game.uiLayer.addChildAt(this.lockedChestButton, this.game.uiLayer.getChildIndex(this.hud));
         this.game.uiLayer.addChild(this.lockedChestPanel);
+        // The wheel of fortune (its art first): its button on the right, its window over everything.
+        void Promise.all([LuckyWheel.load(), RewardChest.load()]).then(() => {
+            if (this.sceneDestroyed) return;
+            this.fortune = new FortuneWheel((prize) => this.fortunePrize(prize), () => this.hud.panelOpen || this.hud.celebrating || !!this.lockedChestPanel?.visible, {
+                at: () => this.hud.moneyPoint(),
+                hold: (amount) => this.hud.holdSale(amount),
+                release: (amount) => this.hud.releaseSale(amount),
+            });
+            this.game.uiLayer.addChild(this.fortune);
+        });
         this.hud.setUnderLevel(true);
         MowProgress.levelUpListeners.push(this.onLevelUp);
         this.resize();
@@ -1346,6 +1396,10 @@ export default class MowScene extends ThreeScene {
         MowAudio.play('buyFanfare');
         MowAudio.play('cheer');
         this.hud.say(`LEVEL ${level}!`, 0xffe27a);
+        // (A natural pause: an interstitial once the fanfare's had its moment.)
+        gsap.delayedCall(INTERSTITIAL_DELAY.level, () => {
+            if (!this.sceneDestroyed && this.adsFromLevel()) void Interstitial.show('level', `${level}`);
+        });
         const at = this.player.transform.position;
         this.effects.floatText(at.clone().setY(2.6), `LEVEL ${level}!`, '#ffe27a');
         CONFETTI.forEach((color) => this.effects.burst(new THREE.Vector3(at.x, 0.2, at.z), color, 6, 5));
@@ -1619,8 +1673,33 @@ export default class MowScene extends ThreeScene {
         });
     }
 
+    /** A wheel of fortune's prize, shown: its cash flying in, or the power-up's level said with a fanfare. */
+    private fortunePrize(prize: FortunePrize): void {
+        if ('cash' in prize) {
+            this.cashToPlayer(prize.cash, prize.words ?? 'LUCKY WHEEL!');
+            return;
+        }
+        if (prize.levels <= 0) return;
+        this.hud.say(`${names.upgrade(prize.boost).toUpperCase()} +${prize.levels} LV!`, 0x9cff9c);
+        MowAudio.play('buyFanfare');
+        MowAudio.play('cheer');
+        this.onBought();
+    }
+
+    /** Interstitials only once the player's this far in (the first minutes left alone). */
+    private adsFromLevel(): boolean {
+        return MowProgress.level >= INTERSTITIAL_FROM.level;
+    }
+
+    /** A window closed (the shop, the wardrobe, the map, the wheel, a chest...): an interstitial. */
+    private updateInterstitials(): void {
+        const now = this.hud.openPanel ?? (this.fortune?.open ? 'wheel' : this.lockedChestPanel?.visible ? 'chest' : null);
+        if (this.lastWindow && !now && this.adsFromLevel()) void Interstitial.show('close', this.lastWindow);
+        this.lastWindow = now;
+    }
+
     /** Cash raining in round the player and flying into them (a chest's money), then what it was worth. */
-    private cashToPlayer(paid: number): void {
+    private cashToPlayer(paid: number, words = 'CHEST OPENED!'): void {
         const at = this.player.transform.position;
         const into = this.backpack ? this.backpack.top(new THREE.Vector3()) : this.player.pickupPoint(new THREE.Vector3());
         for (let i = 0; i < 16; i++) {
@@ -1634,7 +1713,7 @@ export default class MowScene extends ThreeScene {
             const now = this.player.transform.position;
             this.effects.floatText(now.clone().setY(2.6), `+${shortMoney(paid)}`, '#ffe27a');
             CONFETTI.forEach((color) => this.effects.burst(new THREE.Vector3(now.x, 0.3, now.z), color, 6, 5));
-            this.hud.say(`CHEST OPENED! +${shortMoney(paid)}`, 0x9cff9c);
+            this.hud.say(`${words} +${shortMoney(paid)}`, 0x9cff9c);
             MowAudio.play('cheer');
         });
     }
@@ -1847,6 +1926,7 @@ export default class MowScene extends ThreeScene {
         DebugOverlay.instance.removePanel('mow.progress');
         DebugOverlay.instance.removePanel('mow.upgrades');
         DebugOverlay.instance.removePanel('mow.sounds');
+        DebugOverlay.instance.removePanel('mow.ads');
         Localization.onLocaleChange.remove(this.onLocaleChange, this);
         this.engine.stop();
         this.spatial?.destroy();

@@ -7,10 +7,12 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { api, el, toast } from './shared.js';
 
-const loader = new GLTFLoader();
+// (The published cars are meshopt-packed: raw-assets/models-optimize.json.)
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const loaded = new Map();
 /** A vehicle's model (loaded once). */
 function loadModel(name) {

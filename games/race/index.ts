@@ -65,8 +65,6 @@ export default class RaceGame extends Game {
             MyCars.begin();
             CarCollection.begin();
             CleanAudio.initialize(this.folderPath);
-            // (The music made now, off line, so it plays at the first touch: the garage's first with ?garage=1.)
-            SynthAudio.prepare(Game.debugParams.garage ? 'garage' : 'race');
             // (The music on a touch or a key, wherever: no browser plays any before one. Asked again, nothing new.)
             // (And the sound let out at once: the engine heard from the first race on.)
             for (const type of ['pointerdown', 'pointerup', 'touchend', 'keydown']) {
@@ -158,6 +156,7 @@ export default class RaceGame extends Game {
             }
             // (?garage=1: straight into the garage, the player's car in it; its flag goes racing as ever.)
             if (Game.debugParams.garage) {
+                SynthAudio.prepare('garage');
                 Gameplay.setBlocked('garage', true);
                 SynthAudio.setTrack('garage');
                 GARAGE.vehicle = RaceProgress.vehicle;
@@ -177,6 +176,8 @@ export default class RaceGame extends Game {
             PlatformHandler.instance.platform.loadFinished();
             this.loaderScene.hide();
             RaceAnalytics.loaded(performance.now() / 1000);
+            // (The music made off line once the race is up (not in the loading's way): ready by the time the start's tapped.)
+            SynthAudio.prepare('race');
             // (The sounds after the first screen: nothing in its way.)
             CleanAudio.loadInBackground();
         } catch (error) {

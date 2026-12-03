@@ -67,6 +67,8 @@ const PHONE_FREE_SELLS = 2;
 interface SaveData {
     /** SAVE_VERSION when it was written. */
     version: number;
+    /** When the wheel of fortune's next free spin comes (ms since 1970); none: one's there now. */
+    wheelFreeAt?: number;
     money: number;
     toolLevel: number;
     backpackLevel: number;
@@ -1088,6 +1090,17 @@ export const DigProgress = {
         state.deepestZone = step;
         this.changed();
         return true;
+    },
+
+    /** Seconds until the wheel's next free spin (0: there's one now). */
+    get wheelFreeIn(): number {
+        return Math.max(0, ((state.wheelFreeAt ?? 0) - Date.now()) / 1000);
+    },
+
+    /** The wheel's free spin used: the next one in `wait` seconds. */
+    useWheelFree(wait: number): void {
+        state.wheelFreeAt = Date.now() + wait * 1000;
+        this.changed();
     },
 
     addMoney(amount: number): void {

@@ -282,7 +282,6 @@ export class RewindPopup extends PIXI.Container {
         WallAudio.play('claim', 0.5, open ? 0.8 : 0.9);
         if (!open) return;
         WallAnalytics.panel(WallProgress.canRewind ? 'rewind-ready' : 'rewind-early');
-        void Gameplay.commercialBreak();
         this.build();
         this.reposition();
         gsap.killTweensOf(this.panel.scale);

@@ -51,7 +51,7 @@ const RACE_TIME = { bucket: 10 };
 /** The frame rate measured over this long once this much racing has gone by (s). */
 const FPS = { after: 15, over: 10 };
 const GUARD = { apartMs: 1000, most: 20 };
-const PROGRESSION = ['session', 'step', 'race'];
+const PROGRESSION = ['session', 'step', 'race', 'level'];
 
 const two = (n: number) => String(Math.max(0, Math.min(99, Math.floor(n)))).padStart(2, '0');
 const stepId = (index: number) => `${two(index + 1)}-${STEPS[index]}`;
@@ -175,6 +175,42 @@ export const RaceAnalytics = {
     car(id: string): void {
         this.step('first-car');
         send('car', id, 'bought');
+    },
+
+    /** New cars offered (the pick shown), one picked. */
+    carChoice(action: 'visible' | 'interact', id?: string): void {
+        send('offer', 'car-choice', action);
+        if (id) this.car(id);
+    },
+
+    /** A car's step (CarJourney: paint, racing, side) given before race `number`. */
+    look(number: number, step: string): void {
+        send('look', `${two(number)}-${step}`, 'reached');
+    },
+
+    /** Level `level` (1: the first) ended: won in 1st (on to the next), or lost (to be played again). */
+    level(level: number, won: boolean): void {
+        send('level', two(level), won ? 'complete' : 'fail');
+    },
+
+    /** An end screen card taken: what kind (car, paint, racing, side, or an upgrade with its tier: upgrade-t1..t3). */
+    cardPick(kind: string): void {
+        send('card', kind, 'interact');
+    },
+
+    /** The end screen left with cards on it and none taken. */
+    cardsSkipped(): void {
+        send('card', 'none', 'reached');
+    },
+
+    /** The cards shuffled. */
+    shuffle(): void {
+        send('card', 'shuffle', 'interact');
+    },
+
+    /** MY CARS: opened; another car driven, or a colour changed in it. */
+    myCars(action: 'open' | 'change'): void {
+        send('my-cars', action, 'interact');
     },
 
     /** A colour or a sticker bought. */
