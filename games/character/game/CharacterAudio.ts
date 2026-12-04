@@ -6,9 +6,9 @@ import jump from '../assets/audio/jump.ogg?url';
 import { SaveStorage } from '../../../core/platforms/SaveStorage';
 
 /** Local demo assets; importing games can supply their own core AudioChannels catalog. */
-export function createCharacterAudio(report: (error: unknown) => void): AudioChannels {
+export function createCharacterAudio(report: (error: unknown) => void, storageKey = 'character.audio'): AudioChannels {
     return new AudioChannels({
-        storage: SaveStorage, storageKey: 'character.audio', report,
+        storage: SaveStorage, storageKey, report,
         music: { src: music, volume: 0.18 },
         sounds: {
             click: { src: click, volume: 0.35 },

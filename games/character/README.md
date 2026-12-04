@@ -1133,6 +1133,13 @@ that catalog includes support for the supplied styles, not an automatically gene
 | Progress meters | [ProgressionBars](./game/ProgressionBars.ts) | Values/maxima/labels, layout and frame updates; no progression rules are imposed |
 | Rolling obstacle | [BoulderSpawner](./game/BoulderSpawner.ts) | Downhill curve, options, fixed steps and optional player capsule for hit results |
 | Knockout effect | [Ragdoll](./game/Ragdoll.ts) | Compatible humanoid rig, impulse, ground query, simulation/render calls and restoration |
+| Obstacle course | [Parkour](./game/Parkour.ts) | Scene and PhysicsWorld; lay out `block`, `rounded` (toy-like, rounded edges), `stairs`, `moving` platforms and `sign`s, call `fixedUpdate` before the controller |
+| Pickup income | `Economy.earn(reward, presentation?)` | Repeatable earnings with no receipt (coins on a course); silent unless a presentation is given |
+| Own save namespace | `createStoredEconomy(config, key, host, storage)`, `createCustomizationDemo(..., namespace)`, `createCharacterAudio(report, key)` | A game's own keys instead of `character.*` |
+| Jump-only HUD | `new PlayHud(actions, textures, theme, audio, { grab: false, run: false })` | Hides the touch GRAB and RUN buttons; roll/attack/throw already hide without their abilities |
+
+[games/lava](../lava/index.ts) is a complete game built this way: it imports these modules from here (nothing copied)
+and builds alone with its own Vite config (`npx vite build --config games/lava/vite.config.ts`).
 
 These are source-module entry points, not a promise that each file has no local imports. Follow their
 imports when extracting a subset. In particular, UI modules share parts, atlases, font and preview code;

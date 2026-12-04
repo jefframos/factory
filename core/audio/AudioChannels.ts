@@ -47,7 +47,8 @@ export class AudioChannels implements AudioSettings {
         this.sync();
     }
 
-    public play(name: string): void {
+    /** `rate`: playback speed (and pitch), 1 as recorded: a run of pickups can climb. */
+    public play(name: string, rate = 1): void {
         if (this.disposed || !this.sfxEnabled || this.blockers.size) return;
         const definition = this.options.sounds[name];
         if (!definition) throw new Error(`Unknown sound: ${name}`);
@@ -56,7 +57,8 @@ export class AudioChannels implements AudioSettings {
             sound = this.load(name, definition, false);
             this.clips.set(name, sound);
         }
-        sound.play();
+        const id = sound.play();
+        if (rate !== 1) sound.rate(rate, id);
     }
 
     public setMusic(on: boolean): void {

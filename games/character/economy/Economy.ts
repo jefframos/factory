@@ -242,6 +242,20 @@ export class Economy {
                 reward, confetti: presentation?.confetti ?? false });
         });
     }
+    /**
+     * Repeatable gameplay income (pickups, level rewards): no receipt is kept, so call it once per earning.
+     * Silent (no reward event) unless `presentation` is given. Waits for an operation in progress instead of failing.
+     */
+    public async earn(reward: EconomyReward, presentation?: { title?: string; icon?: string; confetti?: boolean }): Promise<void> {
+        this.validateReward(reward);
+        while (this.busy) await new Promise(resolve => setTimeout(resolve, 16));
+        await this.transaction(async () => {
+            const next = this.snapshot();
+            this.reward(next, reward);
+            await this.commit(next, presentation ? { source: 'gameplay', title: presentation.title ?? 'REWARD!', icon: presentation.icon,
+                reward, confetti: presentation.confetti ?? false } : undefined);
+        });
+    }
     public async claim(id: string, skipWait = false): Promise<'granted' | 'progress' | 'cancelled'> {
         return this.transaction(async () => {
             const offer = this.offer(id);

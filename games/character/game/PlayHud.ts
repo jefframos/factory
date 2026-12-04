@@ -2,7 +2,7 @@ import * as PIXI from 'pixi.js';
 import { WardrobeParts } from '../customization/parts';
 import { keyLabel, onControlModeChange, usesTouchControls, touchInstructions } from './Controls';
 import type { CameraMode } from './CameraRig';
-import { WalletHud, formatBalance } from '../economy/WalletHud';
+import { WalletHud, formatBalance, type WalletOptions } from '../economy/WalletHud';
 import type { Economy } from '../economy/Economy';
 import { HudSettings } from './HudSettings';
 import type { AudioSettings } from '../../../core/audio/AudioChannels';
@@ -12,6 +12,8 @@ import { ProgressionBars } from './ProgressionBars';
 export interface HudActions {
     move(x: number, y: number): void;
     jump(): void;
+    /** Optional: the jump button let go. Given, jump fires on press (not on tap) and this on release (variable jumps). */
+    jumpRelease?(): void;
     grab(): void;
     attack(): void;
     throw(): void;
@@ -47,6 +49,11 @@ export interface HudTheme {
 export const DEFAULT_HUD_THEME: HudTheme = {
     jump: 'Green', grab: 'Yellow', attack: 'Red', throw: 'Purple', customize: 'Blue',
 };
+/** Which optional touch buttons a game shows (all by default): a jump-only game hides grab and run. */
+export interface HudButtons {
+    grab: boolean;
+    run: boolean;
+}
 /** Matches core/Game's UI design resolution without importing the engine into this package. */
 export const HUD_DESIGN_SIZE = { width: 720, height: 1080 } as const;
 
@@ -59,7 +66,7 @@ class HudButton extends PIXI.Container {
     private pressed = false;
 
     public constructor(private readonly parts: WardrobeParts, label: string, icon: string, color: ButtonColor,
-        width: number, height: number, action: () => void, horizontal = false, shortcut = '') {
+        width: number, height: number, action: () => void, horizontal = false, shortcut = '', release?: () => void) {
         super();
         const small = horizontal && width < 240;
         this.face = horizontal ? parts.button(color, width, height) : parts.sprite('Button_Circle122', width);
@@ -103,13 +110,21 @@ class HudButton extends PIXI.Container {
             this.body.scale.set(0.94);
             this.body.y = 5;
             this.face.alpha = 1;
+            // (A hold button acts on press, and tells its release.)
+            if (release) action();
         });
         for (const event of ['pointerup', 'pointerupoutside', 'pointercancel'] as const) {
-            this.on(event, () => this.reset());
+            this.on(event, () => {
+                if (release && this.pressed) release();
+                this.reset();
+            });
         }
         this.on('pointerover', () => { this.face.alpha = 1; });
-        this.on('pointerout', () => this.reset());
-        this.on('pointertap', (event: PIXI.FederatedPointerEvent) => { event.stopPropagation(); action(); });
+        this.on('pointerout', () => {
+            if (release && this.pressed) release();
+            this.reset();
+        });
+        this.on('pointertap', (event: PIXI.FederatedPointerEvent) => { event.stopPropagation(); if (!release) action(); });
     }
 
     public setLabel(value: string, icon?: string): void {
@@ -160,7 +175,7 @@ export class PlayHud {
     private readonly parts: WardrobeParts;
 
     public constructor(private readonly actions: HudActions, textures: Record<string, PIXI.Texture>,
-        theme: HudTheme = DEFAULT_HUD_THEME, audio?: AudioSettings) {
+        theme: HudTheme = DEFAULT_HUD_THEME, audio?: AudioSettings, private readonly shown: HudButtons = { grab: true, run: true }) {
         const parts = new WardrobeParts(textures);
         this.parts = parts;
         this.progression = new ProgressionBars(parts);
@@ -191,7 +206,8 @@ export class PlayHud {
         for (const name of ['pointerup', 'pointerupoutside', 'pointercancel'] as const) this.stick.on(name, (event: PIXI.FederatedPointerEvent) => {
             if (event.pointerId === this.pointer) { base.alpha = 0.4; this.clearStick(); }
         });
-        this.jump = new HudButton(parts, 'JUMP', 'PictoIcon_Arrow_Up', theme.jump, 148, 140, actions.jump, false, keyLabel('jump'));
+        this.jump = new HudButton(parts, 'JUMP', 'PictoIcon_Arrow_Up', theme.jump, 148, 140, actions.jump, false, keyLabel('jump'),
+            actions.jumpRelease && (() => actions.jumpRelease?.()));
         this.grab = new HudButton(parts, 'GRAB', 'PictoIcon_Hand_Touch', theme.grab, 132, 120, actions.grab, false, keyLabel('interact'));
         this.attack = new HudButton(parts, 'ATTACK', 'PictoIcon_Sword_1', theme.attack, 148, 136, actions.attack, false, keyLabel('attack'));
         this.throwButton = new HudButton(parts, 'THROW', 'PictoIcon_Arrow_Right_1', theme.throw, 132, 120, actions.throw, false, keyLabel('throw'));
@@ -280,9 +296,9 @@ export class PlayHud {
             for (const button of this.buttons()) button.reset();
         }
     }
-    public attachEconomy(economy: Economy, open: (currency?: string, lane?: string) => void): void {
+    public attachEconomy(economy: Economy, open: (currency?: string, lane?: string) => void, options?: WalletOptions): void {
         this.wallet?.destroy({ children: true });
-        this.wallet = new WalletHud(economy, this.parts, open);
+        this.wallet = new WalletHud(economy, this.parts, open, options);
         this.toolbar.addChild(this.wallet);
         this.lastLayout = '';
     }
@@ -326,7 +342,9 @@ export class PlayHud {
         this.promptView.visible = !!prompt;
         this.statusView.visible = !!status;
         this.grab.setLabel(grabbing ? 'LET GO' : 'GRAB');
-        this.stick.visible = this.jump.visible = this.grab.visible = this.runButton.visible = this.touchMode;
+        this.stick.visible = this.jump.visible = this.touchMode;
+        this.grab.visible = this.touchMode && this.shown.grab;
+        this.runButton.visible = this.touchMode && this.shown.run;
         this.attack.visible = this.touchMode && !!action;
         this.throwButton.visible = this.touchMode && canThrow && !grabbing;
         this.roll.visible = this.touchMode && controls.canRoll && !grabbing;

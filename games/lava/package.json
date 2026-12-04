@@ -1,0 +1,10 @@
+{
+  "name": "lava",
+  "private": true,
+  "scripts": {
+    "dev": "vite --config vite.config.ts",
+    "build": "npm run typecheck && vite build --config vite.config.ts",
+    "typecheck": "tsc --project tsconfig.json --noEmit",
+    "pickups": "node tools/bake-pickups.mjs"
+  }
+}

@@ -70,6 +70,16 @@ export const DEMO_ECONOMY: EconomyConfig = {
     ],
 };
 
+/** An economy saved whole under `key` (a game's own namespace) in `account`: a new one when nothing's there. */
+export async function createStoredEconomy(config: EconomyConfig, key: string, host: Pick<EconomyHost, 'rewarded' | 'report'>,
+    account: DemoStorage = localStorage): Promise<Economy> {
+    const storage: EconomyHost = { ...host, async save(state) { await account.setItem(key, JSON.stringify(state)); } };
+    const raw = await account.getItem(key);
+    const economy = new Economy(config, storage, raw ? parseEconomySave(JSON.parse(raw)) : undefined);
+    await economy.persist();
+    return economy;
+}
+
 /** Explicit local demo adapter, not an authoritative production economy. */
 export interface DemoStorage {
     getItem(key: string): string | null | Promise<string | null>;

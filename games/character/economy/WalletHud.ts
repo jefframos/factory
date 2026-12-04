@@ -12,16 +12,22 @@ export function formatBalance(amount: number): string {
         : amount >= 10000 ? `${(amount / 1000).toFixed(1)}K` : amount.toLocaleString('en-US');
 }
 
+export interface WalletOptions {
+    /** The chests' button under the balances (default: shown when the economy has a chest lane). */
+    chests?: boolean;
+}
+
 /** Design-space canvas wallet; the host controls placement/scaling alongside its own HUD. */
 export class WalletHud extends PIXI.Container {
     private readonly values: { id: string; text: PIXI.Text }[] = [];
     private readonly chestText: PIXI.Text;
     private readonly held = new Map<string, number>();
     public constructor(private readonly economy: Economy, parts: WardrobeParts,
-        open: (currency?: string, lane?: string) => void) {
+        open: (currency?: string, lane?: string) => void, options: WalletOptions = {}) {
         super();
         const columns = Math.min(3, economy.config.currencies.length);
-        const width = 660 / columns;
+        // (A third of the row each, at most 260 wide: one or two currencies don't stretch across the screen.)
+        const width = Math.min(660 / columns, 260);
         economy.config.currencies.forEach((currency, index) => {
             const bar = new PIXI.Container();
             bar.name = `wallet:${currency.id}`;
@@ -65,7 +71,7 @@ export class WalletHud extends PIXI.Container {
         chest.on('pointerdown', e => e.stopPropagation());
         const chestLane = economy.config.lanes.find(lane => lane.offers.some(offer => offer.chest));
         if (chestLane) chest.on('pointertap', e => { e.stopPropagation(); open(undefined, chestLane.id); });
-        chest.visible = !!chestLane;
+        chest.visible = !!chestLane && options.chests !== false;
         this.addChild(chest);
         this.update();
     }

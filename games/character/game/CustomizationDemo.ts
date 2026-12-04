@@ -24,9 +24,9 @@ function readSave(raw: string): WardrobeSave {
 export async function createCustomizationDemo(
     pack: CharacterPack, economy: Economy, changed: (save: WardrobeSave) => Promise<void>, toggled: (open: boolean) => void,
     report: (error: unknown) => void, theme: Partial<CustomizationTheme>, mount?: PopupMount,
-    dev = false, account: DemoStorage = localStorage,
+    dev = false, account: DemoStorage = localStorage, namespace = 'character',
 ): Promise<CustomizationPopup> {
-    const key = `character.wardrobe.v1.${pack.id}`;
+    const key = `${namespace}.wardrobe.v1.${pack.id}`;
     const saved = await account.getItem(key);
     const host = {
         async acquire(item: Wardrobe['items'][number], method: 'currency' | 'rewarded'): Promise<'granted' | 'cancelled'> {

@@ -15,7 +15,8 @@
         "ufo",
         "clean",
         "race",
-        "character"
+        "character",
+        "lava"
     ],
     "names": {
         "down": "Pop Cat",
@@ -32,6 +33,7 @@
         "wall": "Break a Wall!",
         "clean": "My Garage ASMR",
         "race": "Race",
-        "character": "Character Library"
+        "character": "Character Library",
+        "lava": "Floor is Lava"
     }
 }

@@ -16,6 +16,8 @@ export const CONTROLLER_SETTINGS = {
     ladderDistance: 0.4,
     coyoteTime: 0.12,
     jumpBuffer: 0.14,
+    /** Variable jump: letting go of jump while rising scales the rise speed by this (1 = off, every jump full height). */
+    jumpCut: 1,
 };
 
 export interface MovementAbilities {
@@ -62,6 +64,9 @@ export class FreeController {
     private readonly platformDelta = new THREE.Vector3();
     private coyote = 0;
     private jumpBuffer = 0;
+    /** Jump is held down (see releaseJump), and the current jump can still be cut short. */
+    private jumpHeld = false;
+    private jumpCuttable = false;
     public surfaces?: MeshCollision;
 
     public constructor(settings: Partial<typeof CONTROLLER_SETTINGS> = {}, abilities: Partial<MovementAbilities> = {}) {
@@ -124,7 +129,20 @@ export class FreeController {
         if (this.mode === 'hang' && this.hangTime > 0.15) this.climb();
         else if (this.abilities.jump && this.jumpScale > 0 && (this.mode === 'ground' || this.mode === 'air')) {
             this.jumpBuffer = this.settings.jumpBuffer;
+            this.jumpHeld = true;
         }
+    }
+
+    /** Jump let go: a jump still rising is cut short (settings.jumpCut), so a tap hops low and a hold jumps full height. */
+    public releaseJump(): void {
+        this.jumpHeld = false;
+        this.cutJump();
+    }
+
+    private cutJump(): void {
+        if (!this.jumpCuttable || this.mode !== 'air' || this.verticalVelocity <= 0) return;
+        this.jumpCuttable = false;
+        this.verticalVelocity *= this.settings.jumpCut;
     }
 
     /** Lets go of a ledge or ladder. */
@@ -273,6 +291,9 @@ export class FreeController {
         this.mode = 'air';
         this.jumpBuffer = this.coyote = 0;
         this.supportCollider = undefined;
+        this.jumpCuttable = this.settings.jumpCut < 1;
+        // (Let go before the jump even left the ground (a buffered tap): a short hop.)
+        if (!this.jumpHeld) this.cutJump();
     }
 
     private distanceTo(box: Collider): { distance: number; dx: number; dz: number } {

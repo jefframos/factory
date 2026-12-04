@@ -3,6 +3,8 @@ import { KEY_BINDINGS, onControlModeChange, usesTouchControls } from './Controls
 
 export interface InputActions {
     jump(): void;
+    /** Optional: jump let go (key up, button released), for variable jumps. */
+    jumpRelease?(): void;
     interact(): void;
     throw(): void;
     cycleCamera(): void;
@@ -48,7 +50,10 @@ export class PlayerInput {
             }
             this.keys.add(event.code);
         }, options);
-        window.addEventListener('keyup', (event) => this.keys.delete(event.code), options);
+        window.addEventListener('keyup', (event) => {
+            if (event.code === KEY_BINDINGS.jump && this.keys.has(event.code)) actions.jumpRelease?.();
+            this.keys.delete(event.code);
+        }, options);
         window.addEventListener('blur', clear, options);
         document.addEventListener('visibilitychange', () => { if (document.hidden) clear(); }, options);
         onControlModeChange(clear, this.abort.signal);
@@ -77,6 +82,9 @@ export class PlayerInput {
             event.preventDefault();
             jump();
         }, options);
+        for (const name of ['pointerup', 'pointercancel', 'pointerleave'] as const) {
+            jumpButton.addEventListener(name, () => actions.jumpRelease?.(), options);
+        }
         jumpButton.addEventListener('click', (event) => { if (event.detail === 0) jump(); }, options);
         grabButton.addEventListener('pointerdown', (event) => {
             if (event.button !== 0) return;
