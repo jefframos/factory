@@ -108,6 +108,8 @@ let ready = false;
 const affordableSince = new Map<string, number>();
 /** All damage, times this, for now (Frenzy). Not saved. */
 let frenzy = 1;
+/** The player's own hits, times this, while the HOLO KATANA's in hand (data/SuperSword). Not saved. */
+let blade = 1;
 /** CREW RUSH's speed while it's on (not saved). */
 let crewRush = 1;
 /** What the crew earned while they were away, till it's paid. */
@@ -246,7 +248,11 @@ export const WallProgress = {
     /** What a plain hit does. */
     get damage(): number {
         const { punch, punchFromCrew } = boostTotals();
-        return punchDamage(state.punch) * punch * this.medalMult * this.relic('power') * frenzy + this.crewDps * punchFromCrew;
+        return (punchDamage(state.punch) * punch * this.medalMult * this.relic('power') * frenzy + this.crewDps * punchFromCrew) * blade;
+    },
+    /** The HOLO KATANA's in hand: the player's hits times this (1: it isn't). */
+    setBlade(mult: number): void {
+        blade = mult;
     },
     /** What a plain hit's made of: the tool's level, the boosts (times), the medals (times), the crew's share (added). */
     get damageParts(): { tool: number; boosts: number; medals: number; relics: number; crew: number } {

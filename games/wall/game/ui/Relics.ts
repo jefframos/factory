@@ -27,6 +27,8 @@ export const relicsKnown = (): boolean => WallProgress.rewinds > 0;
 // ---------------------------------------------------------------- the button
 
 export class RelicButton extends PIXI.Container {
+    /** Its size at rest (the HUD's left column shrinks it). */
+    public rest = 1;
     private readonly focus = frame('ItemFrame_FocusLine', [36, 35, 36, 35], BUTTON.size + 14, BUTTON.size + 14);
     private readonly alert = sprite('Icon_Exclamation', 34);
     private readonly count = text('', 26, 0xffffff, 0x100e18, 7);

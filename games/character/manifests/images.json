@@ -5,6 +5,14 @@
       "assets": [
         {
           "alias": [
+            "controls"
+          ],
+          "src": [
+            "controls.webp.json"
+          ]
+        },
+        {
+          "alias": [
             "customization"
           ],
           "src": [

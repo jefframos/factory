@@ -8,6 +8,7 @@
 
 import * as PIXI from 'pixi.js';
 import gsap from 'gsap';
+import { bakedIcon, smoothDownscale } from '../BakedIcon';
 import ChestClosed from './assets/ChestClosed.png';
 import ChestOpen from './assets/ChestOpen.png';
 import ItemIcon_Video from './assets/ItemIcon_Video.png';
@@ -52,7 +53,10 @@ export interface RewardChestOptions {
 
 export class RewardChest extends PIXI.Container {
     public static load(): Promise<unknown> {
-        return PIXI.Assets.load(Object.values(URLS));
+        return PIXI.Assets.load(Object.values(URLS)).then((loaded) => {
+            for (const url of Object.values(URLS)) smoothDownscale(PIXI.Texture.from(url));
+            return loaded;
+        });
     }
 
     private readonly rays = new PIXI.Sprite(art('Image_Effect_Rotate'));
@@ -86,9 +90,7 @@ export class RewardChest extends PIXI.Container {
         this.waitWords = new PIXI.Text('', { fontFamily: font, fontSize: Math.round(pillHeight * 0.62), fill: 0xffffff, fontWeight: '900' });
         this.waitWords.anchor.set(0.5);
         const green = greenPill(art('Button01_l_Green'), pillWidth, pillHeight);
-        const video = new PIXI.Sprite(art('ItemIcon_Video'));
-        video.anchor.set(0.5);
-        video.scale.set((pillHeight * 0.9) / 128);
+        const video = bakedIcon(art('ItemIcon_Video'), pillHeight * 0.9);
         video.x = -pillWidth / 2 + pillHeight * 0.45;
         const words = new PIXI.Text(options.openWords ?? 'OPEN', { fontFamily: font, fontSize: Math.round(pillHeight * 0.6), fill: 0xffffff, stroke: 0x0c5a14, strokeThickness: 4, fontWeight: '900' });
         words.anchor.set(0.5);

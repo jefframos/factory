@@ -1,7 +1,8 @@
 // LookOffer.ts
 //
 // A card that comes up while playing, with something for the hands that isn't had yet (data/Looks): a gift, on sale, or for a
-// video. Taken, it's theirs and worn at once; left, it goes (the strip under it runs out). The first is a gift.
+// video. Taken, it's theirs and worn at once; left, it goes (the strip inside its foot runs out). The first is a gift. Square,
+// its time inside it: it fits the left column, under the wheel.
 
 import * as PIXI from 'pixi.js';
 import gsap from 'gsap';
@@ -15,13 +16,14 @@ import { HudBar } from './HudBar';
 import { WardrobeActions, costStrip } from './Wardrobe';
 import { flag, frame, sprite, text, write } from './parts';
 
-const CARD = { width: 164, height: 218, art: 122 };
+/** Square; inside it, top to bottom: the picture (`artY`), the name (`nameY`), the price (`costY`), the time (`timerY`). */
+const CARD = { width: 168, height: 168, art: 96, artY: -30, nameY: 16, costY: 46 };
 const PICTURE = 192;
 const FRAMES = { gift: 'Green', buy: 'Blue', video: 'Purple' } as const;
 const FLAGS = { gift: 'GIFT!', buy: 'SALE!', video: 'NEW!' } as const;
-const TIMER = { width: CARD.width - 16, height: 16 };
-/** How far it reaches over and under its middle (its flag over it, its timer under it), at scale 1. */
-export const OFFER_REACH = { up: CARD.height / 2 + 22, down: CARD.height / 2 + 14 + TIMER.height / 2 };
+const TIMER = { width: CARD.width - 30, height: 9, y: CARD.height / 2 - 13 };
+/** How far it reaches over and under its middle (its flag over it; its timer's inside), at scale 1. */
+export const OFFER_REACH = { up: CARD.height / 2 + 22, down: CARD.height / 2 + 4 };
 
 type Kind = keyof typeof FRAMES;
 
@@ -51,12 +53,13 @@ export class LookOffer extends PIXI.Container {
         const inside = new PIXI.Graphics().beginFill(0xffffff).drawRoundedRect(-CARD.width / 2 + 7, -CARD.height / 2 + 8, CARD.width - 14, CARD.height - 16, 18).endFill();
         this.rays.mask = inside;
         this.art.anchor.set(0.5);
-        this.art.y = -30;
-        this.nameText.y = 36;
+        this.art.y = CARD.artY;
+        this.nameText.y = CARD.nameY;
+        this.nameText.scale.set(0.85);
         const tail = flag(this.flagText, 100);
         tail.y = -CARD.height / 2;
         const timer = new PIXI.Container();
-        timer.y = CARD.height / 2 + 14;
+        timer.y = TIMER.y;
         this.left.x = -TIMER.width / 2;
         timer.addChild(this.left);
         this.body.addChild(this.focus, this.back, inside, this.rays, this.art, this.nameText, tail, timer);
@@ -82,7 +85,7 @@ export class LookOffer extends PIXI.Container {
             this.clock += delta;
             this.rays.rotation = this.clock * 0.5;
             this.focus.alpha = 0.6 + 0.4 * Math.sin(this.clock * 5);
-            this.art.y = -30 + Math.sin(this.clock * 3) * 4;
+            this.art.y = CARD.artY + Math.sin(this.clock * 3) * 3;
             this.body.rotation = Math.sin(this.clock * 2.2) * 0.025;
             // (Its time runs only while there's a wall being hit.)
             if (allowed) this.timer -= delta;
@@ -126,7 +129,7 @@ export class LookOffer extends PIXI.Container {
         const rarity = rarityOf(found.item.rarity);
         this.back.texture = PIXI.Texture.from(`ItemFrame02_Single_${rarity.frame}`);
         write(this.flagText, FLAGS[kind], 84);
-        write(this.nameText, found.item.name, CARD.width - 24);
+        write(this.nameText, found.item.name, (CARD.width - 24) / 0.85);
         const canvas = document.createElement('canvas');
         canvas.width = canvas.height = PICTURE;
         canvas.getContext('2d')!.putImageData(image, 0, 0);
@@ -135,7 +138,7 @@ export class LookOffer extends PIXI.Container {
         if (old !== PIXI.Texture.EMPTY) old.destroy(true);
         this.art.scale.set(CARD.art / PICTURE);
         this.cost?.destroy({ children: true });
-        this.cost = costStrip(kind === 'video' ? { video: true, can: true } : kind === 'buy' ? { price, can: true } : { can: true }, CARD.width - 26, CARD.height / 2 - 36);
+        this.cost = costStrip(kind === 'video' ? { video: true, can: true } : kind === 'buy' ? { price, can: true } : { can: true }, CARD.width - 26, CARD.costY);
         this.body.addChild(this.cost);
         this.timer = OFFERS.stays;
         this.visible = true;

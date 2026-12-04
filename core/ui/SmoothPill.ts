@@ -1,9 +1,14 @@
 // SmoothPill.ts
 //
-// Pills for small HUD labels (a countdown, a FREE): drawn on a canvas, three times over, so their edges stay smooth
-// (PIXI.Graphics comes out jagged at these sizes); and the kit's green button (Button01_l_Green's nine slices) as one.
+// Pills for small HUD labels (a countdown, a FREE): drawn on a canvas, three times over and mipmapped, a thick edge, so
+// they stay smooth at any HUD scale (PIXI.Graphics comes out jagged at these sizes); and the kit's green button
+// (Button01_l_Green's nine slices) as one.
 
 import * as PIXI from 'pixi.js';
+import { smoothDownscale } from './BakedIcon';
+
+/** The pill's edge (px, at its size): thick enough to stay a clean line when the HUD's scaled down. */
+const EDGE = 4.5;
 
 const made = new Map<string, PIXI.Texture>();
 
@@ -14,18 +19,18 @@ export function smoothPill(width: number, height: number, fill: string, edge: st
     if (!texture) {
         const k = 3;
         const canvas = document.createElement('canvas');
-        canvas.width = Math.ceil((width + 4) * k);
-        canvas.height = Math.ceil((height + 4) * k);
+        canvas.width = Math.ceil((width + EDGE + 1) * k);
+        canvas.height = Math.ceil((height + EDGE + 1) * k);
         const g = canvas.getContext('2d')!;
         g.scale(k, k);
         g.beginPath();
-        g.roundRect(2, 2, width, height, height / 2);
+        g.roundRect(EDGE / 2 + 0.5, EDGE / 2 + 0.5, width - 1, height - 1, (height - 1) / 2);
         g.fillStyle = fill;
         g.fill();
-        g.lineWidth = 3;
+        g.lineWidth = EDGE;
         g.strokeStyle = edge;
         g.stroke();
-        texture = PIXI.Texture.from(canvas);
+        texture = smoothDownscale(PIXI.Texture.from(canvas));
         made.set(key, texture);
     }
     const sprite = new PIXI.Sprite(texture);

@@ -582,6 +582,11 @@ export class Tray extends PIXI.Container {
     }
 
     /** Where what a hit does goes: over PUNCH HARDER's card. */
+    /** Where the bricks' icon is (global): won bricks fly there. */
+    public get bricksTarget(): PIXI.Point {
+        return this.bricks.toGlobal(new PIXI.Point(-PILL.bricks / 2 + 12, -2));
+    }
+
     public get hitSpot(): PIXI.Point {
         const { x, y } = this.cards;
         const scale = this.wide ? this.cards.scale.x : 1;

@@ -2,10 +2,11 @@
 //
 // A power-up's card, down the right side (data/Powers), as the rewind one across from it: lit up when it's ready, gold with its
 // time running out under it while it's on, grey and filling up while it charges (tapped then: a video has it on at once). The
-// first time there's one, a hand points at it.
+// first time there's one, the red "!" the other buttons have (crew, relics) bounces on it till it's used.
 
 import * as PIXI from 'pixi.js';
 import gsap from 'gsap';
+import { bakedIcon } from 'core/ui/BakedIcon';
 import PlatformHandler from 'core/platforms/PlatformHandler';
 import { Gameplay } from '../ads/Gameplay';
 import { WallAnalytics } from '../analytics/WallAnalytics';
@@ -15,6 +16,8 @@ import { WallProgress } from '../data/WallProgress';
 import { RoundFace, frame, ringSprite, sprite, text, write } from './parts';
 
 export const POWER = { size: 80, icon: 66, every: 112 };
+/** How far one reaches over its middle (the video's badge) and under it (its time's bar), at its size. */
+export const POWER_REACH = { up: 48, down: 74 };
 /** Its time: under it. */
 const PILL = { height: 30, below: 18, back: 0x100e18, track: 0x2b2d4d, active: 0xffb52e, charging: 0x3fb8ff };
 /** Its face's colour: ready (its own), on, charging. */
@@ -32,8 +35,8 @@ export class PowerButton extends PIXI.Container {
     private readonly icon: PIXI.Sprite;
     private readonly label = text('', 23, 0xffffff, 0x100e18, 6);
     private readonly time = text('', 18, 0xffffff, 0x100e18, 5);
-    private readonly video = sprite('ItemIcon_Video', 34);
-    private readonly hand = PIXI.Sprite.from('handHud');
+    private readonly video = bakedIcon('ItemIcon_Video', 34);
+    private readonly alert = sprite('Icon_Exclamation', 34);
     private drawn = '';
     private clock = Math.random() * 3;
     private busy = false;
@@ -56,9 +59,10 @@ export class PowerButton extends PIXI.Container {
         this.pill.y = POWER.size / 2 + PILL.below;
         this.time.y = -1;
         this.pill.addChild(edge, track, this.fill, this.time);
-        this.hand.width = this.hand.height = 64;
-        this.hand.eventMode = 'none';
-        this.body.addChild(this.focus, this.back, this.glow, this.icon, this.label, this.pill, this.video, this.hand);
+        // (Where the crew's and the relics' "!" are: top right.)
+        this.alert.position.set(POWER.size / 2 - 10, -POWER.size / 2 + 10);
+        this.alert.eventMode = 'none';
+        this.body.addChild(this.focus, this.back, this.glow, this.icon, this.label, this.pill, this.video, this.alert);
         this.addChild(this.body);
         this.eventMode = 'static';
         this.cursor = 'pointer';
@@ -93,10 +97,8 @@ export class PowerButton extends PIXI.Container {
         this.icon.rotation = phase === 'active' ? Math.sin(this.clock * 14) * 0.1 : 0;
         this.pill.visible = !ready;
         this.video.visible = phase === 'charging' && PlatformHandler.ENABLE_VIDEO_ADS;
-        this.hand.visible = ready && !WallProgress.stepDone(`power-used-${def.id}`);
-        // (Its fingertip on the rim, low on the right: the icon and the label stay in sight.)
-        const tap = Math.abs(Math.sin(this.clock * 5)) * 7;
-        this.hand.position.set(POWER.size * 0.3 + tap, POWER.size * 0.24 + tap);
+        this.alert.visible = ready && !WallProgress.stepDone(`power-used-${def.id}`);
+        this.alert.y = -POWER.size / 2 + 10 - Math.abs(Math.sin(this.clock * 5)) * 6;
         if (!ready) write(this.time, `${Math.ceil(left)}s`);
         this.draw();
     }
@@ -146,9 +148,17 @@ export class PowerButton extends PIXI.Container {
         gsap.fromTo(this.pivot, { x: 9 }, { x: 0, duration: 0.35, ease: 'elastic.out(1, 0.2)' });
     }
 
+    /** Its size at rest (the column's shrunk to fit over the katana's button). */
+    public setRest(rest: number): void {
+        if (rest === this.rest) return;
+        this.rest = rest;
+        if (!gsap.isTweening(this.scale)) this.scale.set(rest);
+    }
+    private rest = 1;
+
     private bump(from: number): void {
         gsap.killTweensOf(this.scale);
-        this.scale.set(from);
-        gsap.to(this.scale, { x: 1, y: 1, duration: 0.45, ease: 'back.out(2.4)' });
+        this.scale.set(from * this.rest);
+        gsap.to(this.scale, { x: this.rest, y: this.rest, duration: 0.45, ease: 'back.out(2.4)' });
     }
 }

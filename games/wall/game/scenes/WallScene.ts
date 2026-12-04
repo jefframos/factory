@@ -9,6 +9,7 @@
 //
 // Any tap does something: through a hole, the nearest cell. Two fingers are two punches.
 
+import { SUPER_SWORD, SuperSword } from '../data/SuperSword';
 import * as PIXI from 'pixi.js';
 import * as THREE from 'three';
 import gsap from 'gsap';
@@ -90,6 +91,12 @@ const MAX_FRAME_SEC = 0.1;
 /** The first walls: the circle to tap comes up after this long with no tap. */
 const REMIND = { walls: 4, after: 3.5 };
 /** The light round the weapon's edges (player/Rim): at its first grade, and its third and on. */
+/** The HOLO KATANA in hand: the saber's blade (curved, like one), a touch bigger, white under its colours. */
+function katana(): ToolLook {
+    const saber = TOOL_TYPES.find(({ id }) => id === 'saber')!;
+    return { id: 'holo-katana', base: 'saber', tint: '#ffffff', glow: 1, hold: { ...saber.hold!, scale: saber.hold!.scale * 1.12 }, swing: saber.swing!, holo: true };
+}
+
 const RIM = { least: 0.7, most: 1 };
 /** What a stronger hit (and not another tool) shows. */
 const POWER_ICON = 'ItemIcon_Damage';
@@ -731,7 +738,11 @@ export default class WallScene extends ThreeScene {
         this.hands.setTwo(Powers.active('hands'));
         // (CREW RUSH: the crew faster while it's on.)
         WallProgress.setCrewRush(Powers.active('crew') ? (POWERS.find(({ id }) => id === 'crew')?.speed ?? 2) : 1);
-        if (on && this.started) Powers.update(delta);
+        if (on && this.started) {
+            Powers.update(delta);
+            SuperSword.update(delta);
+        }
+        this.updateSword();
         const due = this.seconds.filter((hit) => (hit.inSec -= delta) <= 0);
         this.seconds = on ? this.seconds.filter((hit) => hit.inSec > 0) : [];
         if (!on) return;
@@ -1103,9 +1114,28 @@ export default class WallScene extends ThreeScene {
     }
 
     private applyTool(atOnce: boolean): void {
+        if (SuperSword.active) {
+            this.hands.setTool(katana(), atOnce);
+            return;
+        }
         const { id, base, tint = '#ffffff', glow = 0, hold, swing } = WallProgress.tool;
         this.showGrade(false);
         this.hands.setTool(hold && swing ? { id, base, tint, glow, hold, swing } satisfies ToolLook : undefined, atOnce);
+    }
+
+    /** The HOLO KATANA: drawn as it's claimed (a burst of sparkles, the rim through the colours), put away as its time's up. */
+    private swordWas = false;
+    private updateSword(): void {
+        const on = SuperSword.active;
+        WallProgress.setBlade(on ? SUPER_SWORD.damage : 1);
+        this.hands.sparkles = SUPER_SWORD.particles && fx('pieces') > 0;
+        if (on !== this.swordWas) {
+            this.swordWas = on;
+            this.applyTool(false);
+            if (on) flashRim();
+            else this.hud.announce('KATANA GONE', `BACK IN ${SUPER_SWORD.cooldown}s`, 0.9);
+        }
+        if (on) setRim(RIM.most, new THREE.Color().setHSL((this.time * 0.5) % 1, 1, 0.6));
     }
 
     /** Boxing gloves as the tool are worn, over the player's own, except to look at those: whose (none: ''). */
@@ -1454,6 +1484,14 @@ export default class WallScene extends ThreeScene {
         const panel = DebugOverlay.instance.panel('Wall', { id: 'wall.game' });
         panel.toggle(INTERSTITIALS, 'onClose', { label: 'Interstitial: a window closed' });
         panel.toggle(INTERSTITIALS, 'onBoss', { label: 'Interstitial: a boss beaten' });
+        panel.toggle(SUPER_SWORD, 'on', { label: 'Holo katana' });
+        panel.toggle(SUPER_SWORD, 'video', { label: 'Holo katana: for a video (off: free)' });
+        panel.toggle(SUPER_SWORD, 'particles', { label: 'Holo katana: sparkles' });
+        panel.slider(SUPER_SWORD, 'damage', 1.5, 10, 0.5, 'Holo katana: damage (times the player\'s)');
+        panel.slider(SUPER_SWORD, 'seconds', 5, 120, 5, 'Holo katana: in hand (s)');
+        panel.slider(SUPER_SWORD, 'cooldown', 5, 300, 5, 'Holo katana: cooldown (s)');
+        panel.slider(SUPER_SWORD, 'fromWall', 1, 40, 1, 'Holo katana: from wall');
+        panel.button('KATANA READY NOW', () => SuperSword.ready());
         panel.toggle(WHEEL, 'on', { label: 'Lucky wheel' });
         panel.slider(WHEEL, 'fromWall', 1, 40, 1, 'Lucky wheel from wall');
         panel.slider(WHEEL, 'freeEvery', 10, 1800, 10, 'Lucky wheel: free spin every (s)');

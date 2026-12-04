@@ -89,6 +89,11 @@ export interface WardrobeItem {
      * from the visit after the first hat's (DigProgress.freeLookBadge).
      */
     free?: boolean;
+    /** Had for a rewarded video, not cash (its price only ranks it). */
+    video?: boolean;
+    /** A hat's colour variant: its base hat's model key (MODELS.Hats), and the hue turned (utils/HatPaint). */
+    model?: string;
+    recolor?: { from: number; to: number };
 }
 
 export interface WardrobeCatalog {

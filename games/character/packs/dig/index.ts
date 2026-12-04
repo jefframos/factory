@@ -5,6 +5,7 @@ import rigUrl from './assets/characterMedium.fbx?url';
 import fits from './hatfits.json';
 import { AnimatedCharacter, disposeObject, loader, requiredAsset, validateLook } from '../runtime';
 import type { AnimationSet, CharacterPack, CustomizationField } from '../types';
+import { faceArtworkOffset } from '../face-layout';
 
 const assets = import.meta.glob<string>('./assets/**/*.{glb,png}', { eager: true, query: '?url', import: 'default' });
 const options = (folder: string) => Object.keys(assets).filter((name) => name.includes(`/${folder}/`)).map((name) => {
@@ -53,6 +54,7 @@ const pack: CharacterPack = {
             texture.colorSpace = THREE.SRGBColorSpace;
             const face = new THREE.Mesh(new THREE.PlaneGeometry(102, 102), new THREE.MeshStandardMaterial({ map: texture, alphaTest: 0.5 }));
             face.position.z = 61.2;
+            face.position.y = faceArtworkOffset(look.face) * 102;
             head.add(face);
             if (look.hat !== 'none') {
                 const hatModel = (await loader.loadAsync(requiredAsset(assets, `/hats/${look.hat}.glb`))).scene;
@@ -66,6 +68,7 @@ const pack: CharacterPack = {
                 const center = box.getCenter(new THREE.Vector3());
                 hatModel.position.set(-center.x, -box.min.y, -center.z);
                 const hat = new THREE.Group();
+                hat.name = 'WardrobeHat';
                 hat.add(hatModel);
                 hat.scale.setScalar(120 * fit.scale / Math.max(size.x, size.z));
                 hat.position.set(120 * fit.x, 60 + 120 * fit.y, 120 * fit.z);

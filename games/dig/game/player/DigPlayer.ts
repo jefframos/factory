@@ -7,6 +7,8 @@
 //
 // Mining, inventory and tools are added in later steps as their own components.
 
+import { hatItem, hatModel } from '../data/HatLooks';
+import { recolorHat } from '../utils/HatPaint';
 import * as THREE from 'three';
 import Entity from '../ecs/Entity';
 import RigidBody from '../physics/RigidBody';
@@ -122,7 +124,8 @@ export default class DigPlayer extends Entity {
         character.container.scale.setScalar(1);
         character.container.updateMatrixWorld(true);
         character.applyCharacterView({ color: look.color, headShape: 'cube', face: look.face });
-        const model = MODELS.Hats[look.hat as keyof typeof MODELS.Hats];
+        const model = hatModel(look.hat);
+        const recolor = hatItem(look.hat)?.recolor;
         if (!model) {
             // No hat (a new miner, before the first one is bought).
             character.body.setHat(undefined);
@@ -133,7 +136,10 @@ export default class DigPlayer extends Entity {
         // Same placement table as bandit-controller, keyed by the hat's file name: edit it in `npm run editor`, Hats tab.
         const name = model.fullPath.split('/').pop()!.replace(/\.[^.]+$/, '');
         const fit = { ...HAT_FITS.default, ...HAT_FITS.hats[name] };
-        character.body.setHat({ model, scale: fit.scale / HAT_WIDTH_FIT, offsetX: fit.x, offsetY: fit.y + HAT_SINK, offsetZ: fit.z, rotationDeg: fit.rotationY });
+        character.body.setHat({
+            model, scale: fit.scale / HAT_WIDTH_FIT, offsetX: fit.x, offsetY: fit.y + HAT_SINK, offsetZ: fit.z, rotationDeg: fit.rotationY,
+            paint: recolor ? (object) => recolorHat(object, recolor) : undefined,
+        });
         character.container.scale.setScalar(scale);
         character.container.updateMatrixWorld(true);
     }

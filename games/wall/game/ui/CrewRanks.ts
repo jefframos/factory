@@ -31,6 +31,8 @@ const hatIcon = (hat: number, size: number): PIXI.Sprite => sprite(`Wall_hat_${R
 // ---------------------------------------------------------------- the button
 
 export class CrewButton extends PIXI.Container {
+    /** Its size at rest (the HUD's left column shrinks it); a tap's pop comes back to it. */
+    public rest = 1;
     private readonly focus = frame('ItemFrame_FocusLine', [36, 35, 36, 35], BUTTON.size + 14, BUTTON.size + 14);
     private readonly alert = sprite('Icon_Exclamation', 34);
     private readonly count = text('', 26, 0xffffff, 0x100e18, 7);
@@ -77,8 +79,8 @@ export class CrewButton extends PIXI.Container {
     /** Some gems have got here: a jump. */
     public got(): void {
         gsap.killTweensOf(this.scale);
-        this.scale.set(1.18);
-        gsap.to(this.scale, { x: 1, y: 1, duration: 0.3, ease: 'back.out(3)' });
+        this.scale.set(1.18 * this.rest);
+        gsap.to(this.scale, { x: this.rest, y: this.rest, duration: 0.3, ease: 'back.out(3)' });
     }
 
     public update(delta: number): void {

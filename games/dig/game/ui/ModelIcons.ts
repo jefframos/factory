@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { createGLTFLoader } from 'core/three/GLTFLoaders';
 import { paintBody, paintPixels } from '../utils/Paint';
+import { recolorHat, type HatRecolor } from '../utils/HatPaint';
 import SetupThree from 'core/scene/SetupThree';
 import type { ToolDef } from '../data/DigConfig';
 import { MowerBlades } from '../player/MowerBlades';
@@ -22,10 +23,11 @@ const cache = new Map<string, Promise<HTMLCanvasElement | undefined>>();
 const textures = new WeakMap<HTMLCanvasElement, PIXI.Texture>();
 let loader: GLTFLoader | undefined;
 
-async function render(url: string, paint: string | undefined, tight = false): Promise<HTMLCanvasElement | undefined> {
+async function render(url: string, paint: string | undefined, tight = false, prepare?: (object: THREE.Object3D) => void): Promise<HTMLCanvasElement | undefined> {
     if (!SetupThree.renderer) return undefined;
     loader ??= createGLTFLoader();
     const gltf = await loader.loadAsync(url);
+    prepare?.(gltf.scene);
     // A model in plain colours takes the paint on its body's materials (as in game); a textured one on its pixels.
     const painted = !!paint && paintBody(gltf.scene, paint);
     return snapshot(gltf.scene, painted ? undefined : paint, tight);
@@ -210,6 +212,17 @@ export const ModelIcons = {
         let promise = cache.get(key);
         if (!promise) {
             promise = render(url, undefined, true).catch(() => undefined);
+            cache.set(key, promise);
+        }
+        return fill(promise.then(textureOf), size);
+    },
+
+    /** A hat's colour variant (utils/HatPaint), `size` px across. */
+    hatSprite(url: string, recolor: HatRecolor, size: number): PIXI.Sprite {
+        const key = `${url}|hue${recolor.from}>${recolor.to}`;
+        let promise = cache.get(key);
+        if (!promise) {
+            promise = render(url, undefined, false, (object) => recolorHat(object, recolor)).catch(() => undefined);
             cache.set(key, promise);
         }
         return fill(promise.then(textureOf), size);

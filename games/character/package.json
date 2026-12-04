@@ -6,12 +6,18 @@
     "build": "npm run typecheck && vite build --config vite.config.ts",
     "typecheck": "tsc --project tsconfig.json --noEmit",
     "image": "node tools/build-customization-images.mjs",
+    "audio": "node tools/build-audio.mjs",
     "thumbnails": "node tools/customization-thumbnails.mjs",
+    "assets:faces": "node tools/build-faces.mjs",
     "assets:restaurant": "node tools/build-restaurant.mjs",
     "assets:block": "node tools/build-block.mjs && node tools/build-block.mjs --girl",
     "assets:accessories": "node tools/build-accessories.mjs",
     "assets:hair": "node tools/build-hair.mjs",
     "assets:weapons": "node tools/retarget-weapons.mjs && node tools/build-restaurant.mjs --clips",
-    "test": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" tests/controller.test.ts"
+    "test": "npm run test:controller && npm run test:economy && npm run test:platform && npm run test:challenge",
+    "test:challenge": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" tests/challenge.test.ts",
+    "test:controller": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" tests/controller.test.ts",
+    "test:economy": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" tests/economy.test.ts",
+    "test:platform": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" tests/platform.test.ts"
   }
 }

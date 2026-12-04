@@ -45,6 +45,10 @@ import { shortMoney, shortNumber } from '../utils/Numbers';
 import { DigAudio } from '../audio/DigAudio';
 import { Gameplay } from '../data/Gameplay';
 import { GameAnalytics } from '../analytics/GameAnalytics';
+import { watchRewardedVideo } from '../ads/RewardedVideo';
+
+/** A POWER-UPS row the player can't afford offers its next level for a rewarded video (a green FREE button); on (debug). */
+export const REWARDED_BOOSTS = { on: true };
 
 /** POWER-UPS' title outline. */
 const BOOST_TITLE_STROKE = 0x4a1d6e;
@@ -75,6 +79,8 @@ const PHONE = { width: 112, height: 116, shine: 180 };
 const PHONE_TOOL_LEVEL = 2;
 /** The stickers at the bottom left (POWER-UPS, the tractor), and the tractor's, this long after its first one's bought. */
 const STICKER = { size: 92, gap: 16, margin: 24 };
+/** The lucky wheel and chest's column (sideSpot): from this far under the top, kept this far off the stickers, off the left edge. */
+const SIDE = { top: 170, gap: 18, margin: 20 };
 /** On a screen narrower than this the level goes under the corners, not between them. */
 const WIDE = 900;
 /** The rebirth's confirmation. */
@@ -229,6 +235,7 @@ export class DigHud extends PIXI.Container {
             title: t('titlePowerUps'), ribbon: 'ribbonPurple', stroke: BOOST_TITLE_STROKE, currency: { prefix: '$' },
             rows: () => DIG.boosts.map((boost) => this.boostRow(boost)), footer: () => t('boostsHint'),
             notEnough: () => this.say(t('notEnoughCash'), 0xff8a7a),
+            noVideo: () => this.say('NO VIDEO RIGHT NOW', 0xff9a8a),
             bought: (id) => {
                 GameAnalytics.boostBought(id, DigProgress.boostLevel(id as BoostDef['id']));
                 this.onBuy();
@@ -279,9 +286,9 @@ export class DigHud extends PIXI.Container {
         this.addChild(this.tractorBadge, this.powerVignette, this.corner, this.toolChip, this.levelBadge, this.perksButton, this.powerButton, this.tractorButton, this.wardrobeButton, this.buildPhone(), this.buildMute(), this.guide, this.powerTimer, this.moveHint, this.blocker,
             this.slot(this.panel, UPGRADE_LIST_SIZE, true),
             this.slot(this.perks, UPGRADE_LIST_SIZE, true),
-            this.slot(this.tractorPanel, TRACTOR_PANEL_SIZE),
+            this.slot(this.tractorPanel, TRACTOR_PANEL_SIZE, true),
             this.slot(this.collection, COLLECTION_SIZE),
-            this.slot(this.wardrobe, WARDROBE_SIZE),
+            this.slot(this.wardrobe, WARDROBE_SIZE, true),
             this.slot(this.achievements, ACHIEVEMENTS_SIZE, true),
             this.slot(this.language, LANGUAGE_SIZE, true),
             this.slot(this.mines, MINES_SIZE, true),
@@ -476,28 +483,32 @@ export class DigHud extends PIXI.Container {
     }
 
     /** Achievements reached: paid at once, their cash flying off the memo pad, and said. */
-    public payAchievements(): void {
+    /** Pays every achievement reached; returns the first one's id (for the scene's interstitial), or '' when none was. */
+    public payAchievements(): string {
         let reward = 0;
         let hat: string | undefined;
         let title = '';
+        let done = '';
         for (let again = true; again;) {
             again = false;
             for (const achievement of DIG.achievements) {
                 const paid = DigProgress.claimAchievement(achievement.id);
                 if (!paid) continue;
                 GameAnalytics.achievementClaimed(achievement.id, DigProgress.achievementLevel(achievement.id));
+                done ||= achievement.id;
                 reward += paid.reward;
                 hat ??= paid.hat;
                 title ||= names.achievement(achievement).toUpperCase();
                 again = true;
             }
         }
-        if (reward <= 0) return;
+        if (reward <= 0) return done;
         this.holdSale(reward, 0);
         DigAudio.play('buyCash');
         this.flyCash(reward, this.achievementsButton.getGlobalPosition());
         UiAnim.punch(this.achievementsButton, 0.35);
         this.say(hat ? t('hatWaiting', { hat: names.look(hat) }) : `${t('achievementTitle')} ${title}  +${shortMoney(reward)}`, 0xffe27a);
+        return done;
     }
 
     /** The MAP button under the achievements, drawn like it (the kit's map icon alone, no button shape); "!" when a new mine can be opened. */
@@ -612,6 +623,12 @@ export class DigHud extends PIXI.Container {
             toward: boost.milestones?.find((milestone) => milestone > level),
             info: levelInfo(level, boost.maxLevel, effect(level), price === undefined ? undefined : effect(level + 1)),
             price, affordable: price !== undefined && DigProgress.money >= price, buy: () => DigProgress.buyBoost(boost),
+            // (Not the cash for it: the level for a rewarded video.)
+            video: REWARDED_BOOSTS.on ? async () => {
+                const watched = await watchRewardedVideo(`boost ${boost.id}`);
+                GameAnalytics.rewardedBoost(boost.id, watched ? 'video' : 'no-video');
+                return watched && DigProgress.freeBoost(boost);
+            } : undefined,
         };
     }
 
@@ -1163,6 +1180,28 @@ export class DigHud extends PIXI.Container {
         holder.addChild(hand);
         gsap.to(holder, { y: y + 10, duration: 0.45, ease: 'sine.inOut', yoyo: true, repeat: -1 });
         return holder;
+    }
+
+    /**
+     * Where the lucky wheel and the reward chest go, clear of everything else on the HUD: the right edge is full (cash,
+     * backpack, achievements, map, the ad card, the phone, the tool), so the left edge, between the top-left buttons and the
+     * stickers; a screen too short for that: the column next to the stickers, at the bottom. `above`/`below`: the wheel's
+     * reach over / under its centre; `chestGap`: centre to the chest's centre; `chestBelow`: the chest's reach under it.
+     */
+    public sideSpot(width: number, above: number, chestGap: number, chestBelow: number): { x: number; y: number } | null {
+        const screen = Game.overlayScreenData;
+        if (!screen) return null;
+        const need = above + chestGap + chestBelow;
+        const top = screen.topLeft.y + SIDE.top;
+        const stickerTop = screen.topLeft.y + screen.height - STICKER.margin - STICKER.size * 4 - STICKER.gap * 3;
+        const bottom = stickerTop - SIDE.gap;
+        if (bottom - top >= need) {
+            return { x: screen.topLeft.x + SIDE.margin + width / 2, y: top + (bottom - top - need) / 2 + above };
+        }
+        return {
+            x: screen.topLeft.x + STICKER.margin + STICKER.size + SIDE.gap + width / 2,
+            y: screen.topLeft.y + screen.height - STICKER.margin - need + above,
+        };
     }
 
     public reposition(): void {

@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { mkdir, unlink } from 'node:fs/promises';
 import { globSync } from 'glob';
 import sharp from 'sharp';
+import './build-wardrobe-icons.mjs';
+import './build-economy-images.mjs';
 
 // Same AssetPack pipeline as the factory image command, scoped to this copyable package, never .env.
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');

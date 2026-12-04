@@ -6,6 +6,7 @@ export default defineConfig({
     root: __dirname,
     base: './',
     publicDir: false,
+    resolve: { alias: { core: resolve(__dirname, '../../core'), '@core': resolve(__dirname, '../../core') } },
     plugins: [itemEditor(__dirname)],
     server: {
         host: '127.0.0.1', port: 8010, strictPort: true,

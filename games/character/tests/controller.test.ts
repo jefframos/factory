@@ -1,10 +1,327 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { CONTROLLER_SETTINGS, FreeController } from '../game/FreeController';
 import { RearCamera } from '../game/RearCamera';
+import { KEY_BINDINGS, MOVEMENT_INPUT, keyLabel, touchInstructions } from '../game/Controls';
+import { bodyChange, bodyDefaults } from '../packs/block/defaults';
+import { colorHair } from '../packs/block/hair-colors';
+import { AURA_STYLES, catalogFor, cosmeticThumbnail, cosmeticsForBody, hiddenFace, isAuraId, type Cosmetic } from '../customization/catalog';
+import { FocusShopArea } from '../customization/FocusShopArea';
+import { FACE_EYE_CENTERS, FACE_EYE_PIXEL, FACE_TEXTURE_SIZE, faceArtworkOffset, STUDIO_EYE_LINE, STUDIO_FACE_SIZE, STUDIO_FACE_Y } from '../packs/face-layout';
+import { Aura, torsoPosition } from '../customization/Aura';
+import type { CharacterLook, CharacterPack } from '../packs/types';
+import { progressionRatio } from '../game/Progression';
+
+test('portable progression supports empty/full/overflow meters and rejects invalid input', () => {
+    assert.equal(progressionRatio({ label: 'XP', value: 0, max: 100 }), 0);
+    assert.equal(progressionRatio({ label: 'XP', value: 25, max: 100 }), 0.25);
+    assert.equal(progressionRatio({ label: 'XP', value: 100, max: 100 }), 1);
+    assert.equal(progressionRatio({ label: 'XP', value: 150, max: 100 }), 1);
+    assert.equal(progressionRatio({ label: 'ENERGY', value: 0.5, max: 2 }), 0.25);
+    for (const [value, max] of [[-1, 100], [NaN, 100], [Infinity, 100], [1, 0], [1, -1], [1, Infinity]]) {
+        assert.throws(() => progressionRatio({ label: 'XP', value, max }), /Progression requires/);
+    }
+});
+
+test('starter body changes swap default hair and coordinated clothes without replacing custom pieces', () => {
+    const boy = bodyDefaults('boy');
+    const girl = bodyDefaults('girl');
+    assert.deepEqual({ ...boy, ...bodyChange(boy, 'girl') }, girl);
+    assert.deepEqual({ ...girl, ...bodyChange(girl, 'boy') }, boy);
+    const custom: CharacterLook = { ...boy, hair: 'custom-hair', hairBack: 'custom-back', hairColor: '#ffffff',
+        hairColorTip: '#ff5189', shirt: '#00ff00', pantsPattern: 'checks', shoeAccent: '#ffff00' };
+    const switched: CharacterLook = { ...custom, ...bodyChange(custom, 'girl') };
+    for (const key of ['hair', 'hairBack', 'hairColor', 'hairColorTip', 'shirt', 'topPattern', 'pants', 'pantsPattern', 'shoeAccent']) {
+        assert.equal(switched[key], custom[key], `Custom ${key} was replaced`);
+    }
+    assert.equal(bodyChange({ ...boy, hairBack: girl.hairBack }, 'boy').hairBack, boy.hairBack);
+});
+
+test('focus-shop sensor uses player collider overlap and requires leaving before reopening', () => {
+    const calls: string[] = [];
+    const area = new FocusShopArea(new THREE.Box3(new THREE.Vector3(-1, 0, -1), new THREE.Vector3(1, 2, 1)),
+        'hats', (section) => calls.push(section));
+    const position = new THREE.Vector3(2, 0, 0);
+    area.update(position, 0.3, 1.7);
+    assert.equal(calls.length, 0);
+    position.x = 1.2;
+    area.update(position, 0.3, 1.7, false);
+    assert.equal(calls.length, 0, 'Disabled shops must not open');
+    area.update(position, 0.3, 1.7);
+    assert.deepEqual(calls, ['hats']);
+    for (let i = 0; i < 10; i++) area.update(position, 0.3, 1.7);
+    assert.equal(calls.length, 1, 'Closing inside the shop must not reopen it');
+    position.set(1.25, 0, 1.25);
+    area.update(position, 0.3, 1.7);
+    position.set(0, 0, 0);
+    area.update(position, 0.3, 1.7);
+    assert.equal(calls.length, 2, 'Corner outside the cylinder should rearm');
+    position.y = 3;
+    area.update(position, 0.3, 1.7);
+    position.y = 0;
+    area.update(position, 0.3, 1.7);
+    assert.equal(calls.length, 3, 'Vertical overlap is required');
+    assert.throws(() => area.update(position, -1, 1.7), /Invalid focus-shop/);
+    assert.throws(() => new FocusShopArea(new THREE.Box3(), 'hats', () => {}), /finite, non-empty/);
+});
+
+test('focus-shop exit callback is optional, fires once, and still fires when opening is disabled', () => {
+    let entered = 0, exited = 0;
+    const area = new FocusShopArea(new THREE.Box3(new THREE.Vector3(-1, 0, -1), new THREE.Vector3(1, 2, 1)),
+        'hats', () => { entered++; }, () => { exited++; });
+    const position = new THREE.Vector3(0, 0, 0);
+    area.update(position, 0.3, 1.7, false);
+    position.x = 2;
+    area.update(position, 0.3, 1.7);
+    assert.equal(exited, 0, 'Unopened areas must not close unrelated shops');
+    position.x = 0;
+    area.update(position, 0.3, 1.7);
+    assert.equal(entered, 1);
+    position.x = 2;
+    area.update(position, 0.3, 1.7, false);
+    area.update(position, 0.3, 1.7, false);
+    assert.equal(exited, 1);
+    position.x = 0;
+    area.update(position, 0.3, 1.7);
+    assert.equal(entered, 2);
+});
+
+test('removed overlays, masked/glasses faces and procedural eyes stay hidden, including in dev', () => {
+    const removed = ['custom', 'cat', 'clown', 'dog', 'panda', 'devil', 'face-bandit-1',
+        'cool', 'face-glasses-1', 'face-sunglasses-2', 'face-mustache-1'];
+    const pack: CharacterPack = {
+        id: 'test', label: 'Faces',
+        fields: [{ id: 'expression', label: 'Face', default: 'brave',
+            options: ['brave', ...removed, 'face-rosy-smile', 'face-playful-wink']
+                .map((value) => ({ value, label: value })) }],
+        async create() { throw new Error('Catalog tests do not create models'); },
+    };
+    const faces = catalogFor(pack).filter((item) => item.section === 'face');
+    for (const id of removed) {
+        assert(hiddenFace(id));
+        assert(faces.find((item) => item.id === `test:expression:${id}`)?.hidden);
+    }
+    assert(!hiddenFace('brave'));
+    assert(faces.find((item) => item.look.expression === 'face-rosy-smile')?.free);
+    assert(faces.find((item) => item.look.expression === 'face-playful-wink')?.free);
+});
+
+test('every Studio and Dig face has an authored anchor mapped to the same eye line', () => {
+    for (const pack of ['block', 'dig']) {
+        const files = readdirSync(resolve(__dirname, '..', 'packs', pack, 'assets', 'faces')).filter((file) => file.endsWith('.png'));
+        for (const file of files) {
+            const id = file.slice(0, -4);
+            const offset = faceArtworkOffset(id);
+            const eye = 0.5 - FACE_EYE_CENTERS[id] / FACE_TEXTURE_SIZE + offset;
+            assert(Math.abs(eye - (0.5 - FACE_EYE_PIXEL / FACE_TEXTURE_SIZE)) < 1e-10, id);
+            assert(Math.abs(STUDIO_FACE_Y + eye * STUDIO_FACE_SIZE - STUDIO_EYE_LINE) < 1e-10, id);
+            assert(Math.abs(offset) < 0.2, `${id} must remain on the head`);
+        }
+    }
+    assert.throws(() => faceArtworkOffset('missing-artwork'), /Missing eye-line anchor/);
+});
+
+test('starter haircuts lead the catalog and hair dyes have their own section with complete two-tone looks', () => {
+    const starter = bodyDefaults('boy');
+    const pack: CharacterPack = {
+        id: 'block', label: 'Test Studio',
+        fields: Object.entries(starter).map(([id, value]) => ({
+            id, label: id, default: value,
+            options: id === 'body' ? [{ value: 'boy', label: 'Boy' }, { value: 'girl', label: 'Girl' }] : undefined,
+        })),
+        async create() { throw new Error('Catalog tests do not create models'); },
+    };
+    const items = catalogFor(pack);
+    const hair = items.filter((item) => item.section === 'hair');
+    assert.deepEqual(hair.slice(0, 2).map((item) => item.id), ['block:hairPreset:quick-crop', 'block:hairPreset:pony']);
+    assert(hair.every((item) => item.look.hair && !item.look.hairColor));
+    const dyes = items.filter((item) => item.section === 'hairColor');
+    assert(dyes.length >= 12);
+    assert(dyes.every((item) => item.free && item.look.hairColor && item.look.hairColorTip));
+    assert.equal(dyes.find((item) => item.id === 'block:hairDye:dark-pink')?.look.hairColorTip, '#ff65b5');
+    assert.equal(dyes.find((item) => item.id === 'block:hairDye:dark-blue')?.look.hairColorTip, '#4f8dff');
+    assert.equal(bodyDefaults('girl').hairColorTip, '#ff65b5');
+    assert.equal(bodyDefaults('boy').hairColorTip, '#4f8dff');
+    assert.equal(hair.find((item) => item.id === 'block:hairPreset:fauxhawk')?.price, 175);
+    for (const body of ['boy', 'girl']) {
+        for (const [key, value] of Object.entries(bodyDefaults(body))) {
+            assert(starter[key] === value || items.some((item) => item.free && item.look[key] === value),
+                `Starter ${key}:${value} is not owned`);
+        }
+    }
+});
+
+test('body style sorting keeps all faces/hair available and selects body-specific thumbnails', () => {
+    const starter = bodyDefaults('boy');
+    const pack: CharacterPack = {
+        id: 'block', label: 'Style catalog',
+        fields: Object.entries(starter).map(([id, value]) => ({
+            id, label: id, default: value,
+            options: id === 'expression' ? ['brave', 'face-1', 'face-rosy-smile', 'face-playful-wink', 'face-sparkle-girl']
+                .map((value) => ({ value, label: value }))
+                : id === 'body' ? [{ value: 'boy', label: 'Boy' }, { value: 'girl', label: 'Girl' }] : undefined,
+        })),
+        async create() { throw new Error('Catalog tests do not create models'); },
+    };
+    const items = catalogFor(pack);
+    for (const section of ['face', 'hair']) {
+        const source = items.filter((item) => item.section === section && !item.hidden);
+        const original = source.map((item) => item.id);
+        for (const body of ['boy', 'girl'] as const) {
+            const ordered = cosmeticsForBody(source, body);
+            assert.deepEqual(ordered.map((item) => item.id).sort(), [...original].sort(), 'Sorting must not remove content');
+            assert.equal(ordered[0].preferredBody, body);
+            const ranks = ordered.map((item) => item.preferredBody === body ? 0 : item.preferredBody === undefined ? 1 : 2);
+            assert.deepEqual(ranks, [...ranks].sort());
+            if (section === 'hair') assert.equal(ordered[0].id, `block:hairPreset:${body === 'boy' ? 'quick-crop' : 'pony'}`);
+            for (const item of ordered.filter((item) => item.thumbnail)) {
+                assert.equal(cosmeticThumbnail(item, body), `block/${section}/${body}/${item.id.split(':').pop()}`);
+                assert.notEqual(cosmeticThumbnail(item, 'boy'), cosmeticThumbnail(item, 'girl'));
+                assert.equal(cosmeticThumbnail(item), item.thumbnail);
+            }
+        }
+        assert.deepEqual(source.map((item) => item.id), original, 'Do not mutate catalog pricing/order');
+        assert.deepEqual(cosmeticsForBody(source), source);
+    }
+    const shared: Cosmetic = { id: 'shared', label: 'Shared', section: 'hats', look: {}, free: true, thumbnail: 'shared/hat' };
+    assert.equal(cosmeticThumbnail(shared, 'girl'), shared.thumbnail);
+    assert.deepEqual(cosmeticsForBody([shared], 'girl'), [shared]);
+});
+
+test('hair gradient uses one vertical range across front and back and supports solid dye', () => {
+    const root = new THREE.Group();
+    for (const y of [0.5, 1.5]) {
+        const material = new THREE.MeshStandardMaterial();
+        material.name = 'hair';
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material);
+        mesh.position.y = y;
+        root.add(mesh);
+    }
+    colorHair(root, '#201d22', '#ff65b5');
+    const colors = root.children.map((mesh) => {
+        assert(mesh instanceof THREE.Mesh);
+        return mesh.geometry.getAttribute('color');
+    });
+    const bottom = new THREE.Color('#ff65b5');
+    const top = new THREE.Color('#201d22');
+    const lower = root.children[0];
+    const upper = root.children[1];
+    assert(lower instanceof THREE.Mesh && upper instanceof THREE.Mesh);
+    for (let i = 0; i < colors[0].count; i++) {
+        const lowY = lower.geometry.getAttribute('position').getY(i);
+        const highY = upper.geometry.getAttribute('position').getY(i);
+        if (lowY === -0.5) assert(Math.abs(colors[0].getX(i) - bottom.r) < 1e-6);
+        if (highY === 0.5) assert(Math.abs(colors[1].getX(i) - top.r) < 1e-6);
+        if (lowY === 0.5) {
+            const seam = [...Array(colors[1].count).keys()].find((j) => upper.geometry.getAttribute('position').getY(j) === -0.5)!;
+            assert(Math.abs(colors[0].getX(i) - colors[1].getX(seam)) < 1e-6);
+        }
+    }
+    colorHair(root, '#201d22', '#201d22');
+    for (const mesh of [lower, upper]) {
+        const colors = mesh.geometry.getAttribute('color');
+        for (let i = 0; i < colors.count; i++) {
+            assert(Math.abs(colors.getX(i) - top.r) < 1e-6);
+        }
+        mesh.geometry.dispose();
+        mesh.material.dispose();
+    }
+});
+
+test('head and hand accessories are separate from hats without changing cosmetic ownership IDs', () => {
+    const pack: CharacterPack = {
+        id: 'test', label: 'Accessories',
+        fields: [
+            { id: 'glasses', label: 'Glasses', default: 'none', options: [
+                { value: 'none', label: 'No glasses' }, { value: 'frames', label: 'Frames' }, { value: 'shades', label: 'Shades' },
+            ] },
+            { id: 'watch', label: 'Watch', default: 'none', options: [
+                { value: 'none', label: 'No watch' }, { value: 'round', label: 'Round watch' }, { value: 'digital', label: 'Digital watch' },
+            ] },
+            { id: 'hat', label: 'Hat', default: 'none', options: [
+                { value: 'none', label: 'No hat' }, { value: 'cap', label: 'Cap' },
+            ] },
+        ],
+        async create() { throw new Error('Catalog tests do not create models'); },
+    };
+    const items = catalogFor(pack);
+    assert.deepEqual(items.filter((item) => item.section === 'headAccessories').map((item) => item.id),
+        ['test:glasses:none', 'test:glasses:frames', 'test:glasses:shades']);
+    assert.deepEqual(items.filter((item) => item.section === 'handAccessories').map((item) => item.id),
+        ['test:watch:none', 'test:watch:round', 'test:watch:digital']);
+    assert.deepEqual(items.filter((item) => item.section === 'hats').map((item) => item.id), ['test:hat:none', 'test:hat:cap']);
+    assert(items.find((item) => item.id === 'test:watch:round')?.free);
+    assert.equal(items.find((item) => item.id === 'test:watch:digital')?.price, 150);
+});
+
+test('auras include multicolor palettes and follow animated torso height rather than the feet', () => {
+    assert(isAuraId('rainbow-trail') && isAuraId('confetti'));
+    assert(!isAuraId('invalid') && !isAuraId('toString'));
+    assert(Object.values(AURA_STYLES).filter((style) => style.colors.length > 1).length >= 5);
+    const root = new THREE.Group();
+    const chest = new THREE.Bone();
+    chest.name = 'Spine2';
+    chest.position.y = 1.2;
+    root.add(chest);
+    const character = { root, metrics: { height: 2, shoulder: 1.6, shoulderWidth: 0.5, arm: 0.8, hipWidth: 0.3, ankle: 0.1 } };
+    assert.equal(torsoPosition(character, new THREE.Vector3()).y, 1.2);
+    root.position.y = 0.8;
+    chest.position.y = 1.1;
+    assert(Math.abs(torsoPosition(character, new THREE.Vector3()).y - 1.9) < 1e-6);
+    const aura = new Aura(new THREE.Scene());
+    aura.set('rainbow-trail');
+    for (let i = 0; i < 20; i++) {
+        root.position.x += 0.04;
+        aura.follow(0.025, character, true);
+    }
+    const ribbon = aura.root.children.find((object) => object instanceof THREE.Mesh);
+    assert(ribbon instanceof THREE.Mesh);
+    const positions = ribbon.geometry.getAttribute('position');
+    assert(ribbon.geometry.drawRange.count > 0);
+    assert(positions.getY(0) > 1.6 && positions.getY(0) < 2.2);
+    const colors = ribbon.geometry.getAttribute('color');
+    assert.notEqual(colors.getY(0), colors.getY(20));
+    root.position.x += 10;
+    aura.follow(0.025, character, true);
+    assert.equal(ribbon.geometry.drawRange.count, 0, 'Teleport must not create a long ribbon');
+    aura.dispose();
+});
+
+test('keyboard hints use the gameplay bindings and have no duplicate shortcuts', () => {
+    assert.equal(new Set(Object.values(KEY_BINDINGS)).size, Object.keys(KEY_BINDINGS).length);
+    assert.equal(keyLabel('jump'), 'SPACE');
+    assert.equal(keyLabel('attack'), 'E');
+    assert.equal(keyLabel('mouseCapture'), 'L');
+    assert.equal(keyLabel('run'), 'SHIFT');
+});
+
+test('walking and running produce distinct speeds without changing jump height', () => {
+    const walk = new FreeController();
+    const run = new FreeController();
+    walk.step(1, new THREE.Vector2(MOVEMENT_INPUT.walk, 0), Math.PI, [floor]);
+    run.step(1, new THREE.Vector2(MOVEMENT_INPUT.run, 0), Math.PI, [floor]);
+    assert.equal(walk.position.x, 2.25);
+    assert.equal(run.position.x, 4.5);
+    assert.ok(walk.movement < 0.65);
+    assert.ok(run.movement >= 0.65);
+    walk.jump();
+    run.jump();
+    walk.step(1 / 120, new THREE.Vector2(), Math.PI, [floor]);
+    run.step(1 / 120, new THREE.Vector2(), Math.PI, [floor]);
+    assert.equal(walk.verticalVelocity, run.verticalVelocity);
+});
+test('touch prompts describe visible controls instead of keyboard-only shortcuts', () => {
+    assert.equal(touchInstructions('E use · F drop · Q throw', 'MINE'), 'MINE use · GRAB drop · THROW throw');
+    assert.equal(touchInstructions('SPACE climb up · A/D shimmy · F / LET GO to drop'),
+        'JUMP climb up · Stick left/right shimmy · LET GO to drop');
+    assert.equal(touchInstructions('W/S climb · F / LET GO to drop'), 'Stick up/down climb · LET GO to drop');
+    assert.equal(touchInstructions('F pick up Giant egg'), 'GRAB pick up Giant egg');
+    assert.equal(touchInstructions('Picked up Sword. E to use, F to drop, Q to throw.', 'ATTACK'),
+        'Picked up Sword. ATTACK to use, GRAB to drop, THROW to throw.');
+});
 
 const floor = { min: new THREE.Vector3(-1000, -1, -1000), max: new THREE.Vector3(1000, 0, 1000), ledge: false };
 

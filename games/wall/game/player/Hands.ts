@@ -23,6 +23,36 @@ export interface ToolLook {
     glow: number;
     hold: HoldPose;
     swing: SwingSettings;
+    /** The HOLO KATANA: its blade through the colours, sparkling, a burst where it lands (data/SuperSword). */
+    holo?: boolean;
+}
+
+/** The holo blade: how fast its colours go round (turns a second), its glow; its sparkles (a second, in a burst, life (s), size and drift (m), a burst's speed (m/s), at most). */
+const HOLO = { speed: 0.5, glow: 0.75 };
+const SPARKS = { perSecond: 50, burst: 24, life: 0.6, size: 0.026, drift: 0.1, burstSpeed: 0.9, most: 140 };
+
+interface Spark {
+    sprite: THREE.Sprite;
+    velocity: THREE.Vector3;
+    life: number;
+    lives: number;
+    size: number;
+}
+
+/** A soft white dot (the sparkles' picture). */
+function sparkTexture(): THREE.Texture {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 64;
+    const g = canvas.getContext('2d')!;
+    const glow = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    glow.addColorStop(0, 'rgba(255,255,255,1)');
+    glow.addColorStop(0.25, 'rgba(255,255,255,0.85)');
+    glow.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = glow;
+    g.fillRect(0, 0, 64, 64);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
 }
 
 const FOV = 46;
@@ -107,6 +137,14 @@ export class Hands {
     private contact: Vec3 = [0, 0, 0];
     /** The left hand has one too, and they hit in turn. */
     private two = false;
+    /** The holo blade's sparkles (a pool), the next one due, the bursts due (s), sparkles on at all. */
+    private readonly sparks: Spark[] = [];
+    private sparkDue = 0;
+    private bursts: number[] = [];
+    private sparkMap?: THREE.Texture;
+    private readonly bladeBox = new THREE.Box3();
+    private readonly sparkAt = new THREE.Vector3();
+    public sparkles = true;
     private apart = 0;
     private readonly leftTools = new Map<string, THREE.Object3D>();
     /** This hit's a snap, not a swing. */
@@ -320,7 +358,9 @@ export class Hands {
             arm.swingFrom = null;
             arm.startTurn.copy(arm.turn);
             this.snaps = fx('toolSnap') > 0;
-            return this.snaps ? snapLands : swingLands(this.tool.swing);
+            const lands = this.snaps ? snapLands : swingLands(this.tool.swing);
+            if (this.tool.holo) this.bursts.push(lands);
+            return lands;
         }
         // In turn; the one that's free if the other isn't back yet.
         if (side) this.next = side > 0 ? 0 : 1;
@@ -399,6 +439,83 @@ export class Hands {
             arm.dress.update();
             this.placeSleeve(arm);
         }
+        this.updateHolo(delta);
+    }
+
+    /** The holo blade (in each hand that has it): its colours going round, sparkles along it, a burst as it lands. */
+    private updateHolo(delta: number): void {
+        const tool = this.tool;
+        const holo = !!tool?.holo && !this.swap;
+        const blades = holo ? [this.tools.get(tool.base), this.two ? this.leftTools.get(tool.base) : undefined].filter((model): model is THREE.Object3D => !!model?.visible) : [];
+        const hue = (this.clock * HOLO.speed) % 1;
+        for (const blade of blades) {
+            blade.traverse((child) => {
+                const material = (child as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+                if (!(child as THREE.Mesh).isMesh || !material?.isMeshStandardMaterial) return;
+                material.color.setHSL(hue, 0.85, 0.72);
+                material.emissive.setHSL((hue + 0.33) % 1, 1, 0.5).multiplyScalar(HOLO.glow);
+            });
+        }
+        const sparkling = this.sparkles && blades.length > 0;
+        if (sparkling) {
+            this.sparkDue -= delta * SPARKS.perSecond;
+            while (this.sparkDue < 0) {
+                this.sparkDue += 1;
+                const blade = blades[Math.floor(Math.random() * blades.length)];
+                this.spark(this.pointOn(blade), SPARKS.drift, (hue + Math.random() * 0.3) % 1, 1);
+            }
+        }
+        this.bursts = this.bursts.map((due) => due - delta);
+        for (const due of this.bursts) {
+            if (due > 0 || !sparkling) continue;
+            // (Where it lands: the blade's far end, all colours.)
+            const blade = blades[0];
+            for (let i = 0; i < SPARKS.burst; i++) this.spark(this.pointOn(blade, 0.6), SPARKS.burstSpeed * (0.4 + Math.random() * 0.6), Math.random(), 1.6);
+        }
+        this.bursts = this.bursts.filter((due) => due > 0);
+        for (const spark of this.sparks) {
+            if (spark.life <= 0) continue;
+            spark.life -= delta;
+            const left = Math.max(0, spark.life / spark.lives);
+            spark.sprite.visible = left > 0;
+            spark.sprite.position.addScaledVector(spark.velocity, delta);
+            spark.velocity.multiplyScalar(Math.exp(-delta * 4));
+            spark.velocity.y += delta * 0.05;
+            (spark.sprite.material as THREE.SpriteMaterial).opacity = left;
+            spark.sprite.scale.setScalar(spark.size * (0.4 + 0.6 * left));
+        }
+    }
+
+    /** A point somewhere in the blade (its bounds), from this share along it on (0: anywhere). */
+    private pointOn(blade: THREE.Object3D, from = 0): THREE.Vector3 {
+        const box = this.bladeBox.setFromObject(blade);
+        const pick = (min: number, max: number, share: number) => min + (max - min) * share;
+        // (Its longest side is along the blade.)
+        const size = box.getSize(this.sparkAt);
+        const along = size.x >= size.y && size.x >= size.z ? 'x' : size.y >= size.z ? 'y' : 'z';
+        const point = new THREE.Vector3(pick(box.min.x, box.max.x, Math.random()), pick(box.min.y, box.max.y, Math.random()), pick(box.min.z, box.max.z, Math.random()));
+        if (from > 0) point[along] = pick(box.min[along], box.max[along], from + Math.random() * (1 - from));
+        return point;
+    }
+
+    /** One sparkle: at a point, off at a speed in any direction, a colour (hue), a size (times). */
+    private spark(at: THREE.Vector3, speed: number, hue: number, size: number): void {
+        let spark = this.sparks.find((one) => one.life <= 0);
+        if (!spark) {
+            if (this.sparks.length >= SPARKS.most) return;
+            this.sparkMap ??= sparkTexture();
+            const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.sparkMap, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+            sprite.renderOrder = 10;
+            this.scene.add(sprite);
+            spark = { sprite, velocity: new THREE.Vector3(), life: 0, lives: 1, size: 1 };
+            this.sparks.push(spark);
+        }
+        spark.sprite.position.copy(at);
+        spark.velocity.set(Math.random() - 0.5, Math.random() - 0.3, Math.random() - 0.5).normalize().multiplyScalar(speed);
+        (spark.sprite.material as THREE.SpriteMaterial).color.setHSL(hue, 1, 0.65);
+        spark.lives = spark.life = SPARKS.life * (0.6 + Math.random() * 0.6);
+        spark.size = SPARKS.size * size * (0.6 + Math.random() * 0.8);
+        spark.sprite.visible = true;
     }
 
     private readonly off = new THREE.Vector3();

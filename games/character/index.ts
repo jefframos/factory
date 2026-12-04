@@ -7,10 +7,29 @@ import { PlayerInput } from './game/PlayerInput';
 import { disposeObject } from './packs/runtime';
 import type { CharacterInstance, CharacterLook, CharacterPack } from './packs/types';
 import { ItemEditor } from './weapons/ItemEditor';
-import type { CustomizationPopup, CustomizationTheme } from './customization/Popup';
+import type { CustomizationPopup, CustomizationTheme, CustomizationOptions } from './customization/Popup';
 import type { Aura } from './customization/Aura';
 import { HAIR_PRESETS } from './customization/hair-presets';
 import { bodyChange, bodyDefaults } from './packs/block/defaults';
+import { PlayHud } from './game/PlayHud';
+import { PlaygroundGui } from './game/PlaygroundGui';
+import { loadControlsAtlas } from './customization/assets';
+import { MOVEMENT_INPUT, usesTouchControls } from './game/Controls';
+import { createCharacterAudio } from './game/CharacterAudio';
+import PlatformHandler, { type AdMobConfig, type IapConfig } from 'core/platforms/PlatformHandler';
+import { getPlatformInstance } from 'core/platforms/PlatformFactory';
+import { GameplaySession } from 'core/platforms/GameplaySession';
+import { SaveStorage } from 'core/platforms/SaveStorage';
+import SoundManager from 'core/audio/SoundManager';
+import platformConfig from './platforms.config.json';
+import { hiddenFace } from './customization/catalog';
+import { createDemoEconomy } from './economy/demo';
+import { EconomyShop } from './economy/EconomyShop';
+import { RewardWheel } from './economy/RewardWheel';
+import { RewardFeedback } from './economy/RewardFeedback';
+import { ChestOpening } from './economy/ChestOpening';
+import { BoulderCourse } from './game/BoulderCourse';
+import { WardrobeParts } from './customization/parts';
 import './style.css';
 
 function element<T extends HTMLElement>(id: string, type: { new(): T }): T {
@@ -26,7 +45,22 @@ function reportError(error: unknown): void {
     status.value = error instanceof Error ? error.message : String(error);
 }
 
-function start(): () => void {
+async function start(): Promise<() => void> {
+    const platformName = import.meta.env.VITE_PLATFORM || 'local';
+    const configurations: Record<string, { gameId?: string; enableAds?: boolean; admob?: AdMobConfig; iap?: IapConfig }> = platformConfig;
+    const configuration = configurations[platformName];
+    PlatformHandler.GAME_ID = configuration?.gameId ?? '';
+    PlatformHandler.ENABLE_VIDEO_ADS = configuration?.enableAds ?? true;
+    PlatformHandler.ADMOB = configuration?.admob;
+    PlatformHandler.IAP = configuration?.iap;
+    SoundManager.STORAGE_ID = 'character.';
+    const handler = PlatformHandler.instance;
+    await handler.initialize(await getPlatformInstance(platformName));
+    const platform = handler.platform;
+    await platform.startLoad();
+    await SaveStorage.load(['character.audio.music', 'character.audio.sfx']);
+    const controls = await loadControlsAtlas();
+    const audio = createCharacterAudio(reportError);
     const canvas = element('world', HTMLCanvasElement);
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -52,16 +86,48 @@ function start(): () => void {
     scene.add(grid);
 
     const camera = new THREE.PerspectiveCamera(52, 1, 0.05, 100);
-    const controller = new FreeController({ radius: 24 });
+    const controller = new FreeController();
+    let course: BoulderCourse | undefined;
     let wardrobePopup: CustomizationPopup | undefined;
+    let economyShop: EconomyShop | undefined;
+    let rewardWheel: RewardWheel | undefined;
+    let chestOpening: ChestOpening | undefined;
+    let feedback: RewardFeedback | undefined;
+    let gameplay: GameplaySession | undefined;
+    let platformPaused = false;
+    let pagePaused = false;
+    let shopRequest = 0;
     let aura: Aura | undefined;
-    const orbit = new OrbitControls(camera, canvas);
+    const hud = new PlayHud({
+        move: (x, y) => input.setAnalog(x, y),
+        jump: () => { if (input.enabled && !equipment.frozen && !character?.busy && !gym.heavy) {
+            controller.jump();
+        } },
+        grab: () => { if (input.enabled && !equipment.frozen) gym.interact(); },
+        attack: () => { if (input.enabled && !equipment.frozen) equipment.attack(); },
+        throw: () => { if (input.enabled && !equipment.frozen) gym.throwHeld(); },
+        customize: () => element('open-customization', HTMLButtonElement).click(),
+        roll: () => { if (input.enabled && !equipment.frozen) equipment.rollAction(); },
+        cycleCamera: () => cycleCamera(),
+        toggleMouseCapture: () => toggleMouseCapture(),
+        releaseMouse: () => cameraRig.releaseMouse(),
+        toggleRun: () => input.toggleRunning(),
+        settingsToggled: (_open, commercial) => syncModals(commercial),
+        report: reportError,
+    }, controls, undefined, audio);
+    hud.progression.set('main', { value: 0, max: 100, label: 'SUMMIT' }, false);
+    hud.progression.set('secondary', { value: 0, max: 2.4, label: 'NEXT BOULDER' }, false);
+    const hudCanvas = hud.app.view;
+    if (!(hudCanvas instanceof HTMLCanvasElement)) throw new Error('HUD canvas is unavailable');
+    const orbit = new OrbitControls(camera, hudCanvas);
     orbit.enabled = false;
     orbit.enablePan = false;
     orbit.minDistance = 0.6;
     orbit.maxDistance = 15;
     orbit.maxPolarAngle = Math.PI / 2;
-    const cameraRig = new CameraRig(camera, canvas, orbit, () => equipment.dragging);
+    const cameraRig = new CameraRig(camera, hudCanvas, orbit, (event) => equipment.dragging
+        || !!wardrobePopup?.isOpen || !!economyShop?.isOpen || !!rewardWheel?.isOpen || !!chestOpening?.isOpen || platformPaused || pagePaused || !!gameplay?.adPlaying
+        || hud.controlsOpen || !!event && hud.containsPoint(event.clientX, event.clientY));
     const cameraSelect = element('camera-mode', HTMLSelectElement);
     for (const mode of CAMERA_MODES) cameraSelect.add(new Option(mode.label, mode.id));
     cameraSelect.value = cameraRig.mode;
@@ -73,22 +139,52 @@ function start(): () => void {
         element('distance', HTMLInputElement).disabled = mode !== 'third' && mode !== 'rear';
         element('height', HTMLInputElement).disabled = mode !== 'third' && mode !== 'rear';
         canvas.dataset.camera = mode;
+        syncModals();
     };
     const grabButton = element('grab', HTMLButtonElement);
+    const cycleCamera = () => {
+        const index = CAMERA_MODES.findIndex((mode) => mode.id === cameraRig.mode);
+        setCamera(CAMERA_MODES[(index + 1) % CAMERA_MODES.length].id);
+    };
+    const toggleMouseCapture = () => {
+        if (usesTouchControls()) return;
+        if (wardrobePopup?.isOpen || economyShop?.isOpen || rewardWheel?.isOpen || gameplay?.adPlaying) { setStatus('Close the shop before locking the mouse.'); return; }
+        if (hud.controlsOpen) hud.toggleControls();
+        void cameraRig.toggleMouseCapture().catch(reportError);
+    };
     const input = new PlayerInput(element('stick', HTMLDivElement), element('knob', HTMLDivElement), element('jump', HTMLButtonElement),
         grabButton, {
-            jump: () => { if (input.enabled && !equipment.frozen && !character?.busy && !gym.heavy) controller.jump(); },
+            jump: () => { if (input.enabled && !equipment.frozen && !character?.busy && !gym.heavy) {
+                controller.jump();
+            } },
             interact: () => { if (input.enabled && !equipment.frozen) gym.interact(); },
             throw: () => { if (input.enabled && !equipment.frozen) gym.throwHeld(); },
-            cycleCamera: () => {
-                const index = CAMERA_MODES.findIndex((mode) => mode.id === cameraRig.mode);
-                setCamera(CAMERA_MODES[(index + 1) % CAMERA_MODES.length].id);
-            },
+            cycleCamera,
+            customize: () => customizeButton.click(),
+            toggleMouseCapture,
+            showControls: () => hud.toggleControls(),
         });
     const packSelect = element('pack', HTMLSelectElement);
     const customization = element('customization', HTMLDivElement);
     const abort = new AbortController();
     const options = { signal: abort.signal };
+    const startAudio = () => { audio.start(); gameplay?.begin(); };
+    window.addEventListener('pointerdown', startAudio, { ...options, capture: true });
+    window.addEventListener('keydown', startAudio, { ...options, capture: true });
+    const visibilityChanged = () => {
+        if (platform.usesPageVisibilityApi === false) return;
+        pagePaused = document.hidden;
+        audio.setBlocked('hidden', pagePaused);
+        gameplay?.setBlocked('hidden', pagePaused);
+        applyModals();
+    };
+    document.addEventListener('visibilitychange', visibilityChanged, options);
+    hudCanvas.addEventListener('pointerup', event => {
+        if (hud.containsPoint(event.clientX, event.clientY)) audio.play('click');
+    }, options);
+    document.addEventListener('pointerlockerror', () => {
+        reportError(new Error('Mouse capture was denied by the browser. Drag to look, or try LOCK again.'));
+    }, options);
     const looks = new Map<string, CharacterLook>();
     let activePack: CharacterPack | undefined;
     let displayedPack: CharacterPack | undefined;
@@ -96,15 +192,48 @@ function start(): () => void {
     let loadToken = 0;
     let packToken = 0;
     let disposed = false;
-    const equipment = new ItemEditor({
-        scene, camera, canvas, orbit,
+    const equipment: ItemEditor = new ItemEditor({
+        scene, camera, canvas, interactionCanvas: hudCanvas, orbit,
         character: () => character, pack: () => displayedPack, grounded: () => controller.grounded,
         canRoll: () => controller.abilities.roll,
+        canAct: (): boolean => input.enabled && !gym.gripping && !gym.heavy && !economyShop?.isOpen && !rewardWheel?.isOpen && !gameplay?.adPlaying,
+        attacked: (item) => gym.attack(item),
         report: reportError,
         status: (message) => { status.classList.remove('error'); status.value = message; },
     });
     const setStatus = (message: string) => { status.classList.remove('error'); status.value = message; };
-    const gym = new Gym({ scene, controller, equipment, character: () => character, status: setStatus, report: reportError });
+    const gym: Gym = new Gym({
+        scene, controller, equipment, character: () => character, status: setStatus, report: reportError,
+        canShop: () => input.enabled && controller.grounded && controller.mode === 'ground'
+            && !equipment.frozen && !customizeButton.disabled && !wardrobePopup?.isOpen && !economyShop?.isOpen && !rewardWheel?.isOpen && !gameplay?.adPlaying,
+        openShop: (section) => openCustomization({ section, modal: false }),
+        closeShop: () => {
+            ++shopRequest;
+            if (wardrobePopup?.isOpen && !wardrobePopup.blocksGameplay) wardrobePopup.close();
+        },
+    });
+    const debugGui = new PlaygroundGui((visible) => equipment.setVisible(visible));
+    let hudPointer: number | undefined;
+    const canUseOrbit = () => cameraRig.mode === 'orbit' && !equipment.dragging && !hud.controlsOpen
+        && !wardrobePopup?.isOpen && !economyShop?.isOpen && !rewardWheel?.isOpen && !chestOpening?.isOpen && !gameplay?.adPlaying && !platformPaused && !pagePaused;
+    hudCanvas.addEventListener('pointerdown', (event) => {
+        if (cameraRig.mouseCaptured && !usesTouchControls()) {
+            if (event.button === 0 && input.enabled && !equipment.frozen) equipment.attack();
+            return;
+        }
+        if (!(hud.containsPoint(event.clientX, event.clientY) || wardrobePopup?.containsPoint(event.clientX, event.clientY)) || hudPointer !== undefined) return;
+        hudPointer = event.pointerId;
+        orbit.enabled = false;
+        equipment.setPointerBlocked(true);
+    }, { capture: true, signal: abort.signal });
+    const releaseHud = (event: PointerEvent) => {
+        if (event.pointerId !== hudPointer) return;
+        hudPointer = undefined;
+        orbit.enabled = canUseOrbit();
+        equipment.setPointerBlocked(false);
+    };
+    window.addEventListener('pointerup', releaseHud, { signal: abort.signal });
+    window.addEventListener('pointercancel', releaseHud, { signal: abort.signal });
     const customizeButton = element('open-customization', HTMLButtonElement);
     const themeColor = element('wardrobe-color', HTMLInputElement);
     const themePattern = element('wardrobe-pattern', HTMLSelectElement);
@@ -113,38 +242,155 @@ function start(): () => void {
         if (pattern !== 'stars' && pattern !== 'diamonds' && pattern !== 'dots' && pattern !== 'none') throw new Error('Unknown popup pattern');
         return { masterColor: themeColor.value, pattern };
     };
-    for (const control of [themeColor, themePattern]) control.addEventListener('input', () => wardrobePopup?.setTheme(theme()), options);
-    customizeButton.addEventListener('click', () => {
-        if (!displayedPack || customizeButton.disabled) return;
-        const pack = displayedPack;
-        customizeButton.disabled = true;
-        void (async () => {
-            try {
-                if (!wardrobePopup || wardrobePopup.wardrobe.pack !== pack) {
-                    wardrobePopup?.dispose();
-                    const [{ createCustomizationDemo }, { Aura }] = await Promise.all([
-                        import('./game/CustomizationDemo'), import('./customization/Aura'),
-                    ]);
-                    if (disposed || displayedPack !== pack) return;
-                    aura ??= new Aura(scene);
-                    wardrobePopup = createCustomizationDemo(pack, async (saved) => {
-                        looks.set(pack.id, { ...saved.look });
-                        if (!await rebuild(pack)) throw new Error('Could not apply equipped appearance');
-                        aura!.set(saved.aura);
-                    }, (open) => {
-                        input.enabled = !open;
-                        if (open) character?.cancelAction();
-                    }, reportError, theme());
-                    const saved = wardrobePopup.wardrobe.snapshot();
-                    looks.set(pack.id, { ...saved.look });
-                    if (!await rebuild(pack)) throw new Error('Could not restore wardrobe appearance');
-                    aura.set(saved.aura);
-                }
-                await wardrobePopup.open();
-            } catch (error) { reportError(error); }
-            finally { customizeButton.disabled = false; }
-        })();
+    for (const control of [themeColor, themePattern]) control.addEventListener('input', () => {
+        wardrobePopup?.setTheme(theme());
+        hud.setTheme(theme());
     }, options);
+    hud.setTheme(theme());
+    const dev = Boolean(new URLSearchParams(location.search).get('dev') || new URLSearchParams(location.search).get('debug'));
+    const applyModals = () => {
+        const blocked = platformPaused || pagePaused || !!gameplay?.adPlaying || hud.controlsOpen || !!wardrobePopup?.blocksGameplay || !!economyShop?.isOpen || !!rewardWheel?.isOpen || !!chestOpening?.isOpen;
+        input.enabled = !blocked && !course?.knockedOut;
+        hud.setModal(blocked, !!chestOpening?.revealing && !rewardWheel?.isOpen && !economyShop?.isOpen && !wardrobePopup?.isOpen);
+        const effectPaused = platformPaused || pagePaused || !!gameplay?.adPlaying;
+        feedback?.setPaused(effectPaused);
+        chestOpening?.setPaused(effectPaused);
+        const open = blocked || !!wardrobePopup?.isOpen;
+        debugGui.setVisible(!open);
+        orbit.enabled = hudPointer === undefined && canUseOrbit();
+        if (blocked) character?.cancelAction();
+    };
+    const syncModals = (settingsCommercial = true) => {
+        gameplay?.setPopup('settings', hud.controlsOpen, settingsCommercial);
+        gameplay?.setPopup('wardrobe', !!wardrobePopup?.isOpen);
+        gameplay?.setPopup('economy', !!economyShop?.isOpen);
+        gameplay?.setPopup('wheel', !!rewardWheel?.isOpen);
+        gameplay?.setPopup('chest-opening', !!chestOpening?.isOpen);
+        applyModals();
+    };
+    gameplay = new GameplaySession({
+        platform, adsEnabled: () => PlatformHandler.ENABLE_VIDEO_ADS,
+        changed: () => { if (gameplay?.adPlaying) cameraRig.releaseMouse(); applyModals(); },
+        activeChanged: active => { handler.isGameplayActive = active; },
+        hush: blocked => audio.setBlocked('ad', blocked), report: reportError,
+    });
+    const pause = () => {
+        platformPaused = true;
+        cameraRig.releaseMouse();
+        audio.setBlocked('platform', true);
+        gameplay!.setBlocked('platform', true);
+        applyModals();
+    };
+    const resume = () => {
+        platformPaused = false;
+        audio.setBlocked('platform', false);
+        gameplay!.setBlocked('platform', false);
+        applyModals();
+    };
+    const mute = () => audio.setBlocked('platform-muted', SoundManager.instance.isMuted);
+    handler.onPause.add(pause);
+    handler.onResume.add(resume);
+    SoundManager.instance.onMuteChange.add(mute);
+    mute();
+    visibilityChanged();
+    const mount = { stage: hud.app.stage, screen: () => hud.app.screen };
+    const economy = await createDemoEconomy({ rewarded: placement => gameplay!.watchRewarded(placement), report: reportError }, platform);
+    economyShop = new EconomyShop(economy, mount, {
+        toggled: () => syncModals(),
+        displayBalance: id => hud.wallet?.displayBalance(id) ?? economy.balance(id),
+        blocked: () => !!chestOpening?.isOpen,
+        async useItem(id) {
+            if (!economy.owns(id)) throw new Error('Unlock this gear before using it');
+            if (!await equipment.equipItem(id)) throw new Error('Could not equip purchased gear');
+        },
+    });
+    hud.attachEconomy(economy, (currency, lane) => {
+        if (wardrobePopup?.isOpen || rewardWheel?.isOpen) return;
+        cameraRig.releaseMouse();
+        void economyShop!.open(currency, lane).catch(reportError);
+    });
+    hud.attachItemCounter(economy, 'trophies');
+    const rewardFeedback = feedback = new RewardFeedback(economy, new WardrobeParts(controls), {
+        screen: mount.screen,
+        target: (currency, item) => rewardWheel?.isOpen ? rewardWheel.target(currency)
+            : economyShop?.isOpen ? economyShop.target(currency) : hud.rewardTarget(currency, item),
+        hold: (id, amount) => hud.wallet!.hold(id, amount),
+        release: (id, amount) => hud.wallet!.release(id, amount),
+        sound: () => audio.play('reward'),
+    });
+    mount.stage.addChild(rewardFeedback.view);
+    chestOpening = new ChestOpening(mount, new WardrobeParts(controls), () => { cameraRig.releaseMouse(); syncModals(); }, () => audio.play('click'));
+    let wheelReveal: ((origin?: import('pixi.js').Point) => void) | undefined;
+    const unsubscribeRewards = economy.onReward(event => {
+        const reveal = rewardFeedback.prepare(event);
+        const present = (origin?: import('pixi.js').Point) => {
+            if (event.chest) chestOpening!.present(event, reveal);
+            else reveal(origin);
+        };
+        if (event.source === 'wheel') wheelReveal = present;
+        else present();
+    });
+    if (economy.config.wheel) {
+        rewardWheel = await RewardWheel.create(economy, mount, new WardrobeParts(controls), {
+            toggled: () => { cameraRig.releaseMouse(); syncModals(); },
+            canOpen: () => !wardrobePopup?.isOpen && !economyShop?.isOpen && !hud.controlsOpen
+                && !chestOpening?.isOpen && !gameplay?.adPlaying && !platformPaused && !pagePaused,
+            blocked: () => !!chestOpening?.isOpen,
+            displayBalance: id => hud.wallet!.displayBalance(id),
+            reveal: origin => { wheelReveal?.(origin); wheelReveal = undefined; },
+            tap: () => audio.play('click'),
+        });
+        hud.attachWheel(rewardWheel.button);
+    }
+    const backButton = () => {
+        if (chestOpening?.isOpen) chestOpening.open();
+        else if (rewardWheel?.isOpen) rewardWheel.close();
+        else if (economyShop?.isOpen) economyShop.close();
+        else if (wardrobePopup?.isOpen) wardrobePopup.close();
+        else if (hud.controlsOpen) hud.toggleControls();
+        else return false;
+        return true;
+    };
+    PlatformHandler.backButton = backButton;
+    course = new BoulderCourse({
+        scene, physics: gym.physics, controller, character: () => character,
+        trophies: () => economy.snapshot().inventory.trophies ?? 0,
+        trophy: async () => {
+            const next = (economy.snapshot().inventory.trophies ?? 0) + 1;
+            await economy.grant(`boulder-summit:${next}`, { items: { trophies: 1 } },
+                { title: 'SUMMIT TROPHY!', icon: 'Economy_Trophy', confetti: true });
+        },
+        status: setStatus, report: reportError,
+        interrupted: () => { gym.interrupt(); cameraRig.releaseMouse(); input.enabled = false; },
+        respawned: () => {
+            cameraRig.yaw = 0;
+            cameraRig.update(controller.position, controller.heading, 0, gym.physics.statics, true);
+            applyModals();
+        },
+    });
+    cameraRig.surfaces = course.surfaces;
+    async function openCustomization(shop: CustomizationOptions = {}): Promise<void> {
+        if (!displayedPack || customizeButton.disabled || course?.knockedOut || wardrobePopup?.isOpen || economyShop?.isOpen || rewardWheel?.isOpen || chestOpening?.isOpen || gameplay?.adPlaying || hud.controlsOpen || platformPaused || pagePaused) return;
+        cameraRig.releaseMouse();
+        const pack = displayedPack;
+        const request = ++shopRequest;
+        customizeButton.disabled = true;
+        input.enabled = false;
+        try {
+            if (!wardrobePopup || wardrobePopup.wardrobe.pack !== pack) throw new Error('The character wardrobe is not ready');
+            const saved = wardrobePopup.wardrobe.snapshot();
+            looks.set(pack.id, { ...saved.look });
+            if (!await rebuild(pack)) throw new Error('Could not restore wardrobe appearance');
+            if (request !== shopRequest) return;
+            aura!.set(saved.aura);
+            await wardrobePopup.open({ ...shop, dev });
+        } catch (error) { reportError(error); }
+        finally {
+            customizeButton.disabled = false;
+            if (!wardrobePopup?.isOpen) syncModals();
+        }
+    }
+    customizeButton.addEventListener('click', () => { void openCustomization(); }, options);
     const prompt = element('prompt', HTMLDivElement);
     const panel = element('panel', HTMLElement);
     const panelToggle = element('panel-toggle', HTMLButtonElement);
@@ -163,7 +409,7 @@ function start(): () => void {
     }, options);
     let grabLabel = '';
     const idleDirection = new THREE.Vector2();
-    const carryDirection = new THREE.Vector2();
+    const moveDirection = new THREE.Vector2();
     const tabs = [element('appearance-tab', HTMLButtonElement), element('weapons-tab', HTMLButtonElement)];
     const panels = [element('appearance-panel', HTMLElement), element('weapons-panel', HTMLElement)];
     function selectTab(index: number): void {
@@ -228,6 +474,7 @@ function start(): () => void {
         ++loadToken;
         customization.replaceChildren();
         activePack = undefined;
+        customizeButton.disabled = true;
         const id = packSelect.value;
         try {
             const pack = id === 'dig' ? (await import('./packs/dig')).default
@@ -236,15 +483,33 @@ function start(): () => void {
             if (!pack) throw new Error(`Unknown character pack: ${id}`);
             if (disposed || token !== packToken) return;
             activePack = pack;
-            if (!looks.has(pack.id)) looks.set(pack.id, Object.fromEntries(pack.fields.map((field) => [field.id, field.default])));
+            const [{ createCustomizationDemo }, { Aura }] = await Promise.all([
+                import('./game/CustomizationDemo'), import('./customization/Aura'),
+            ]);
+            if (disposed || token !== packToken) return;
+            aura ??= new Aura(scene);
+            const popup = await createCustomizationDemo(pack, economy, async (saved) => {
+                looks.set(pack.id, { ...saved.look });
+                if (!await rebuild(pack)) throw new Error('Could not apply equipped appearance');
+                aura!.set(saved.aura);
+            }, () => syncModals(), reportError, theme(), mount, dev, platform);
+            if (disposed || token !== packToken) { popup.dispose(); return; }
+            wardrobePopup = popup;
+            const saved = wardrobePopup.wardrobe.snapshot();
+            looks.set(pack.id, { ...saved.look });
+            aura.set(saved.aura);
             const look = looks.get(pack.id)!;
             for (const field of pack.fields) {
+                if (pack.id === 'block' && ['eyes', 'mouth', 'eyeSpacing', 'eyeHeight', 'eyeSize', 'mouthHeight', 'mouthSize'].includes(field.id)) continue;
                 const label = document.createElement('label');
                 label.textContent = field.label;
                 let control: HTMLSelectElement | HTMLInputElement;
                 if (field.options) {
                     control = document.createElement('select');
-                    for (const choice of field.options) control.add(new Option(choice.label, choice.value));
+                    for (const choice of field.options) {
+                        if ((field.id === 'expression' || field.id === 'face') && hiddenFace(choice.value)) continue;
+                        control.add(new Option(choice.label, choice.value));
+                    }
                 } else {
                     control = document.createElement('input');
                     control.type = field.range ? 'range' : 'color';
@@ -260,14 +525,24 @@ function start(): () => void {
                     const current = looks.get(pack.id)!;
                     if (pack.id === 'block' && field.id === 'body') Object.assign(current, bodyChange(current, control.value));
                     current[field.id] = control.value;
-                    if (pack.id === 'block' && ['eyes', 'mouth', 'eyeSpacing', 'eyeHeight', 'eyeSize', 'mouthHeight', 'mouthSize'].includes(field.id)) {
-                        current.expression = 'custom';
-                    }
                     void rebuild(pack);
                 });
                 label.append(control);
                 customization.append(label);
             }
+            const resetOutfit = document.createElement('button');
+            resetOutfit.id = 'reset-saved-outfit';
+            resetOutfit.type = 'button';
+            resetOutfit.textContent = 'Reset saved outfit to starter';
+            resetOutfit.addEventListener('click', () => {
+                if (!dev) { reportError(new Error('Outfit reset is available only in dev mode')); return; }
+                if (!wardrobePopup || wardrobePopup.wardrobe.pack !== pack) {
+                    reportError(new Error('The character wardrobe is not ready'));
+                    return;
+                }
+                void wardrobePopup.wardrobe.resetAppearance().catch(reportError);
+            });
+            customization.append(resetOutfit);
             if (pack.id === 'block') {
                 const lab = document.createElement('fieldset');
                 lab.className = 'hair-lab';
@@ -315,7 +590,10 @@ function start(): () => void {
                     }, null, 2);
                     output.focus();
                     output.select();
-                    setStatus('Hair preset selected. Copy it and send it to choose the final boy default.');
+                    void navigator.clipboard.writeText(output.value).then(
+                        () => setStatus('Hair preset copied to clipboard.'),
+                        (error: unknown) => reportError(error),
+                    );
                 });
                 const inspect = button('Orbit / inspect hair', () => setCamera('orbit'));
                 lab.append(legend, hint, presets);
@@ -326,7 +604,7 @@ function start(): () => void {
                 lab.append(random, inspect, copy, output);
                 for (const body of ['boy', 'girl']) {
                     lab.append(button(`Try ${body} starter look`, () => {
-                        Object.assign(looks.get(pack.id)!, bodyDefaults(body), { expression: 'brave' });
+                        Object.assign(looks.get(pack.id)!, bodyDefaults(body));
                         presets.value = body === 'girl' ? 'pony' : 'quick-crop';
                         void rebuild(pack);
                     }));
@@ -337,7 +615,7 @@ function start(): () => void {
         } catch (error) {
             if (!disposed && token === packToken) reportError(error);
             else console.error('Superseded pack load failed:', error);
-        }
+        } finally { if (!disposed && token === packToken) customizeButton.disabled = false; }
     }
 
     packSelect.addEventListener('change', () => { void selectPack(); }, options);
@@ -349,7 +627,7 @@ function start(): () => void {
         if (event.target instanceof HTMLInputElement) cameraRig.height = Number(event.target.value);
     }, options);
     element('reset', HTMLButtonElement).addEventListener('click', () => {
-        controller.reset();
+        course!.respawn();
         cameraRig.update(controller.position, controller.heading, 0, gym.physics.statics, true);
     }, options);
     const resize = () => {
@@ -361,7 +639,13 @@ function start(): () => void {
     resize();
     cameraRig.update(controller.position, controller.heading, 0, gym.physics.statics, true);
     setCamera(cameraRig.mode);
-    void selectPack();
+    await selectPack();
+    if (!character || !displayedPack) throw new Error('Cannot finish loading without a character');
+    course.respawn();
+    renderer.render(scene, camera);
+    await platform.firstFrameReady();
+    await platform.loadFinished();
+    gameplay.ready();
 
     let last = performance.now();
     let accumulator = 0;
@@ -374,35 +658,45 @@ function start(): () => void {
         const simulationDelta = delta * equipment.playbackRate;
         last = now;
         accumulator += simulationDelta;
-        const raw = input.read();
-        const direction = gym.heavy ? carryDirection.copy(raw).clampLength(0, 0.6) : raw;
+        const direction = moveDirection.copy(input.read());
+        if (controller.mode === 'ground' || controller.mode === 'air') direction.multiplyScalar(input.running ? MOVEMENT_INPUT.run : MOVEMENT_INPUT.walk);
+        if (gym.heavy) direction.clampLength(0, 0.6);
         const movementHeading = cameraRig.heading;
-        const advancing = !!character && !!activePack && !equipment.frozen && !wardrobePopup?.isOpen;
+        const wasGrounded = controller.grounded;
+        const paused = platformPaused || pagePaused || !!gameplay?.adPlaying || hud.controlsOpen || !!wardrobePopup?.blocksGameplay || !!economyShop?.isOpen || !!rewardWheel?.isOpen || !!chestOpening?.isOpen;
+        const advancing = !!character && !!activePack && (input.enabled || !!course?.knockedOut) && !equipment.frozen && !paused;
         while (accumulator >= fixedDelta) {
             if (advancing && character) {
-                controller.step(fixedDelta, character.movementLocked ? idleDirection : direction, movementHeading, gym.physics.colliders());
+                if (!course?.knockedOut) controller.step(fixedDelta, character.movementLocked ? idleDirection : direction, movementHeading, gym.physics.colliders());
                 gym.fixedUpdate(fixedDelta);
+                course?.step(fixedDelta);
             }
             accumulator -= fixedDelta;
         }
+        if (advancing && wasGrounded && !controller.grounded && controller.verticalVelocity > 0) audio.play('jump');
         let renderHeading = controller.heading;
-        if (advancing) renderHeading = controller.sampleRenderPose(accumulator / fixedDelta, renderPosition);
+        if (advancing && !course?.knockedOut) renderHeading = controller.sampleRenderPose(accumulator / fixedDelta, renderPosition);
         else renderPosition.copy(controller.position);
         if (character) {
             character.root.position.copy(renderPosition);
             character.root.rotation.y = renderHeading;
-            if (!equipment.frozen) {
+            if (!equipment.frozen && !paused && !course?.knockedOut) {
                 gym.update(simulationDelta);
                 character.update(simulationDelta, controller.movement, controller.grounded, controller.verticalVelocity);
             }
+            if (course?.knockedOut) {
+                course.render();
+                renderPosition.copy(character.root.position);
+            }
             canvas.dataset.animation = character.state;
         }
-        gym.sync(equipment.frozen ? 0 : simulationDelta);
-        equipment.update(simulationDelta);
-        if (character) aura?.update(delta, renderPosition, !wardrobePopup?.isOpen && controller.movement > 0.05);
-        if (!equipment.dragging) cameraRig.update(renderPosition, renderHeading, delta, gym.physics.statics, false, controller.mode !== 'air');
-        if (prompt.textContent !== gym.promptText) prompt.textContent = gym.promptText;
-        prompt.hidden = !gym.promptText;
+        gym.sync(equipment.frozen || paused ? 0 : simulationDelta);
+        equipment.update(paused || course?.knockedOut ? 0 : simulationDelta);
+        if (character) aura?.follow(delta, character, advancing && controller.movement > 0.05);
+        if (!equipment.dragging && !paused) cameraRig.update(renderPosition, renderHeading, delta, gym.physics.statics, false, controller.mode !== 'air');
+        const activePrompt = course?.prompt || gym.promptText;
+        if (prompt.textContent !== activePrompt) prompt.textContent = activePrompt;
+        prompt.hidden = !activePrompt;
         const label = gym.gripping ? 'LET GO' : 'GRAB';
         if (label !== grabLabel) {
             grabLabel = label;
@@ -412,7 +706,19 @@ function start(): () => void {
         canvas.dataset.mode = controller.mode;
         canvas.dataset.grounded = String(controller.grounded);
         canvas.dataset.position = controller.position.toArray().map((value) => value.toFixed(3)).join(',');
+        canvas.dataset.mouseCaptured = String(cameraRig.mouseCaptured);
         renderer.render(scene, camera);
+        hud.progression.set('main', { value: Math.round((course?.progress ?? 0) * 100), max: 100, label: 'SUMMIT' });
+        hud.progression.set('secondary', { value: course ? course.spawner.options.interval - course.spawner.nextSpawn : 0,
+            max: course?.spawner.options.interval ?? 2.4, label: 'NEXT BOULDER' });
+        hud.update(activePrompt, gym.gripping, gym.gripping ? undefined : equipment.actionLabel, gym.canThrow, status.value, {
+            camera: cameraRig.mode, canCaptureMouse: !usesTouchControls() && cameraRig.canCaptureMouse && !wardrobePopup?.isOpen && !economyShop?.isOpen && !rewardWheel?.isOpen && !gameplay?.adPlaying,
+            mouseCaptured: cameraRig.mouseCaptured, canRoll: controller.abilities.roll, running: input.running,
+        }, delta);
+        wardrobePopup?.update();
+        economyShop?.update();
+        rewardWheel?.update(delta);
+        chestOpening?.update(delta);
         frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
@@ -423,7 +729,19 @@ function start(): () => void {
         cancelAnimationFrame(frame);
         abort.abort();
         input.dispose();
+        gameplay?.dispose();
+        handler.onPause.remove(pause);
+        handler.onResume.remove(resume);
+        SoundManager.instance.onMuteChange.remove(mute);
+        if (PlatformHandler.backButton === backButton) PlatformHandler.backButton = null;
+        unsubscribeRewards();
+        rewardFeedback.dispose();
+        chestOpening?.dispose();
+        rewardWheel?.dispose();
+        course?.dispose();
+        economyShop?.dispose();
         wardrobePopup?.dispose();
+        debugGui.dispose();
         aura?.dispose();
         cameraRig.dispose();
         orbit.dispose();
@@ -432,13 +750,17 @@ function start(): () => void {
         character?.dispose();
         disposeObject(scene);
         renderer.dispose();
+        hud.dispose();
+        audio.dispose();
     };
 }
 
-try {
-    const dispose = start();
-    import.meta.hot?.dispose(dispose);
-    window.addEventListener('pagehide', (event) => { if (!event.persisted) dispose(); }, { once: true });
-} catch (error) {
-    reportError(error);
-}
+let disposed = false;
+let stop: (() => void) | undefined;
+const dispose = () => { disposed = true; stop?.(); };
+import.meta.hot?.dispose(dispose);
+window.addEventListener('pagehide', (event) => { if (!event.persisted) dispose(); }, { once: true });
+void start().then((cleanup) => {
+    if (disposed) cleanup();
+    else stop = cleanup;
+}).catch(reportError);

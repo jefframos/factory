@@ -8,16 +8,20 @@ import { importItem, loadItems, saveItem } from './catalog-client';
 import { ItemTrail } from './ItemTrail';
 import { applyItemFit, readItemFit } from './transforms';
 import { CanvasRecorder } from './CanvasRecorder';
+import { KEY_BINDINGS, usesTouchControls } from '../game/Controls';
 
 interface EditorHost {
     scene: THREE.Scene;
     camera: THREE.Camera;
     canvas: HTMLCanvasElement;
+    interactionCanvas?: HTMLCanvasElement;
     orbit: OrbitControls;
     character(): CharacterInstance | undefined;
     pack(): CharacterPack | undefined;
     grounded(): boolean;
     canRoll?(): boolean;
+    canAct?(): boolean;
+    attacked?(item: ItemDefinition): void;
     report(error: unknown): void;
     status(message: string): void;
 }
@@ -70,6 +74,12 @@ export class ItemEditor {
     /** Item currently selected for the right hand, if any. */
     public get equippedId(): string | undefined { return this.selected?.id; }
     public get changing(): boolean { return this.equipping; }
+    public get actionLabel(): string | undefined {
+        return this.selected ? this.selected.action === 'shoot' ? 'FIRE' : this.selected.action === 'mine' ? 'MINE' : 'ATTACK' : undefined;
+    }
+    public attack(): void { this.perform(); }
+    public rollAction(): void { this.perform(true); }
+    public setPointerBlocked(blocked: boolean): void { this.gizmo.enabled = !blocked; }
 
     public async catalogItems(): Promise<{ id: string; label: string; url: string }[]> {
         await this.ready;
@@ -108,7 +118,7 @@ export class ItemEditor {
         this.trail = new ItemTrail(host.scene);
         this.recorder = new CanvasRecorder(host.canvas, element('item-record', HTMLButtonElement),
             element('item-download-video', HTMLAnchorElement), host.status, host.report);
-        this.gizmo = new TransformControls(host.camera, host.canvas);
+        this.gizmo = new TransformControls(host.camera, host.interactionCanvas ?? host.canvas);
         this.gizmo.setSize(0.65);
         host.scene.add(this.gizmo.getHelper());
         const options = { signal: this.abort.signal };
@@ -222,12 +232,12 @@ export class ItemEditor {
             element('item-new-id', HTMLInputElement).value = file.name.replace(/\.glb$/i, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 64);
         }, options);
         window.addEventListener('keydown', (event) => {
-            if (event.repeat || event.ctrlKey || event.altKey || event.metaKey
+            if (usesTouchControls() || this.host.canAct?.() === false || event.repeat || event.ctrlKey || event.altKey || event.metaKey
                 || event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement
                 || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLElement && event.target.isContentEditable) return;
-            if (event.code === 'KeyE' || event.code === 'KeyR') {
+            if (event.code === KEY_BINDINGS.attack || event.code === KEY_BINDINGS.roll) {
                 event.preventDefault();
-                this.perform(event.code === 'KeyR');
+                this.perform(event.code === KEY_BINDINGS.roll);
             }
         }, options);
         window.addEventListener('beforeunload', (event) => {
@@ -419,6 +429,7 @@ export class ItemEditor {
     }
 
     private perform(roll = false): void {
+        if (this.host.canAct?.() === false) return;
         if (roll && this.host.canRoll && !this.host.canRoll()) {
             this.host.status('Rolling is disabled in this game');
             return;
@@ -439,6 +450,7 @@ export class ItemEditor {
             else if (item?.motion === 'procedural') character.playSwing(item.swing, this.preview.supportTarget, item.speed);
             else if (item) character.playAction(item.action, item.speed);
             if (!roll && item?.motion === 'clip' && item.action === 'shoot') this.preview.fire();
+            if (!roll && item) this.host.attacked?.(item);
             this.host.status(`Previewing ${character.state}`);
         } catch (error) { this.host.report(error); }
     }

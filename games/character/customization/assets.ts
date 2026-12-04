@@ -10,6 +10,9 @@ interface Atlas {
     meta: { image: string };
 }
 let loading: Promise<Record<string, PIXI.Texture>> | undefined;
+let controlsLoading: Promise<Record<string, PIXI.Texture>> | undefined;
+let economyLoading: Promise<Record<string, PIXI.Texture>> | undefined;
+let fontLoading: Promise<void> | undefined;
 
 /** URL lookup does not fetch the image; only visible PIXI cards request their textures. */
 export function thumbnailUrl(key: string): string | undefined {
@@ -24,16 +27,32 @@ export async function loadImageTexture(url: string): Promise<PIXI.Texture> {
 }
 
 export function loadUiAtlas(): Promise<Record<string, PIXI.Texture>> {
-    loading ??= load().catch((error: unknown) => { loading = undefined; throw error; });
+    loading ??= load('customization').catch((error: unknown) => { loading = undefined; throw error; });
     return loading;
 }
 
-async function load(): Promise<Record<string, PIXI.Texture>> {
-    if (!Object.keys(atlasUrls).length) throw new Error('Customization UI atlas is missing. Run npm --prefix games\\character run image');
+export function loadControlsAtlas(): Promise<Record<string, PIXI.Texture>> {
+    controlsLoading ??= load('controls').catch((error: unknown) => { controlsLoading = undefined; throw error; });
+    return controlsLoading;
+}
+
+export function loadEconomyAtlas(): Promise<Record<string, PIXI.Texture>> {
+    economyLoading ??= load('economy').catch((error: unknown) => { economyLoading = undefined; throw error; });
+    return economyLoading;
+}
+
+async function loadFont(): Promise<void> {
     const font = await new FontFace('CharacterWardrobe', `url("${fontUrl}")`).load();
     document.fonts.add(font);
+}
+
+async function load(bundle: 'customization' | 'controls' | 'economy'): Promise<Record<string, PIXI.Texture>> {
+    const pages = Object.entries(atlasUrls).filter(([path]) => path.startsWith(`./assets/images/${bundle}.`));
+    if (!pages.length) throw new Error(`${bundle} UI atlas is missing. Run npm --prefix games\\character run image`);
+    fontLoading ??= loadFont().catch((error: unknown) => { fontLoading = undefined; throw error; });
+    await fontLoading;
     const output: Record<string, PIXI.Texture> = {};
-    for (const [path, url] of Object.entries(atlasUrls)) {
+    for (const [path, url] of pages) {
         const response = await fetch(url);
         if (!response.ok) throw new Error(`UI atlas request failed (${response.status})`);
         const atlas: Atlas = await response.json();

@@ -20,10 +20,10 @@ import { watchRewardedVideo } from '../ads/RewardedVideo';
 import { GameAnalytics } from '../analytics/GameAnalytics';
 
 /** On (debug); from which player level its button shows; a free spin's wait (s); the button's size, where (share of the height). */
-export const DIG_WHEEL = { on: true, fromLevel: 2, freeEvery: 300, button: 96, at: 0.5 };
+export const DIG_WHEEL = { on: true, fromLevel: 1, freeEvery: 300, button: 96, at: 0.5 };
 
 /** The rewarded chest under the wheel's button (core/ui/chest): on (debug); a video opens it for so many cash chests' worth. */
-export const DIG_CHEST = { on: true, chests: 2, size: 88, gap: 150 };
+export const DIG_CHEST = { on: true, chests: 2, size: 88, gap: 140 };
 
 /** The pockets round the wheel: cash (so many chests' worth) or a power surge, how likely, the icon (the UI atlas). */
 const POCKETS: { kind: 'cash' | 'surge'; chests: number; weight: number; icon: string }[] = [
@@ -45,6 +45,8 @@ export interface DigWheelActions {
     moneyAt(): PIXI.IPointData | null;
     hold(amount: number): void;
     release(amount: number): void;
+    /** Where the wheel's button goes (its centre), clear of the HUD; null: the right edge, mid-height. */
+    spot(width: number, above: number, chestGap: number, chestBelow: number): PIXI.IPointData | null;
     surge(): void;
 }
 
@@ -169,10 +171,14 @@ export class DigWheel extends PIXI.Container {
     public tick(delta: number): void {
         const screen = Game.overlayScreenData;
         if (screen) {
-            this.button.position.set(screen.topLeft.x + screen.width - 20 - DIG_WHEEL.button / 2, screen.topLeft.y + screen.height * DIG_WHEEL.at);
+            // (Its reach: the "!" over it, the pill under it; the chest's under that.)
+            const size = DIG_WHEEL.button;
+            const spot = this.actions.spot(size * 1.12, size * 0.6, DIG_CHEST.gap, DIG_CHEST.size * 0.62);
+            if (spot) this.button.position.set(spot.x, spot.y);
+            else this.button.position.set(screen.topLeft.x + screen.width - 20 - size / 2, screen.topLeft.y + screen.height * DIG_WHEEL.at);
             this.popup.reposition({ x: screen.topLeft.x, y: screen.topLeft.y, width: screen.width, height: screen.height });
         }
-        const shown = DIG_WHEEL.on && DigProgress.level >= DIG_WHEEL.fromLevel && !this.blocked() && !this.popup.open;
+        const shown = DIG_WHEEL.on && DigProgress.tutorialOver && DigProgress.level >= DIG_WHEEL.fromLevel && !this.blocked() && !this.popup.open;
         this.button.show(shown);
         this.chest.position.set(this.button.x, this.button.y + DIG_CHEST.gap);
         this.chest.show(shown && DIG_CHEST.on);

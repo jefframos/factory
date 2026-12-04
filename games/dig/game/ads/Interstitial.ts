@@ -10,9 +10,9 @@ import { Gameplay } from '../data/Gameplay';
 import { GameAnalytics } from '../analytics/GameAnalytics';
 
 /** On; which pauses ask for one; the least time between two asks (s; 0: none, the platform decides). */
-export const INTERSTITIAL = { on: true, onClose: true, onLevel: true, onArea: true, onBuy: false, minGap: 0 };
+export const INTERSTITIAL = { on: true, onClose: true, onLevel: true, onArea: true, onTask: true, onBuy: false, minGap: 0 };
 
-export type InterstitialPause = 'close' | 'level' | 'area';
+export type InterstitialPause = 'close' | 'level' | 'area' | 'task';
 
 let busy = false;
 let lastAt = -Infinity;
@@ -30,6 +30,7 @@ export const Interstitial = {
         if (pause === 'close' && !INTERSTITIAL.onClose) return;
         if (pause === 'level' && !INTERSTITIAL.onLevel) return;
         if (pause === 'area' && !INTERSTITIAL.onArea) return;
+        if (pause === 'task' && !INTERSTITIAL.onTask) return;
         const now = performance.now() / 1000;
         if (now - lastAt < INTERSTITIAL.minGap) return;
         lastAt = now;

@@ -69,6 +69,7 @@ export default class PlatformHandler {
 
     private _platform?: IPlatformConnection;
     public get platform(): IPlatformConnection {
+        if (!this._platform) throw new Error('PlatformHandler must be initialized before accessing its platform');
         return this._platform;
     }
     public set platform(value: IPlatformConnection) {

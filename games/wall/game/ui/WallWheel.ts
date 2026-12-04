@@ -2,7 +2,7 @@
 //
 // WALLBREAK's wheel of fortune (core/ui/wheel: the wheel, its window, its button and their art): a reward always there,
 // its button on the left under the relics'. A free spin every WHEEL.freeEvery seconds; any more for a rewarded video.
-// The prizes grow with the wall: cash (so many of the floating bills' worth), gems, a FRENZY (started once the window's
+// The prizes grow with the wall: cash (so many of the floating bills' worth), bricks (so many walls' worth), a FRENZY (started once the window's
 // closed, so none of it's spent behind it), the chest's jackpot. Given at once, no claim screen.
 
 import * as PIXI from 'pixi.js';
@@ -14,28 +14,28 @@ import { Gameplay } from '../ads/Gameplay';
 import { WallAudio } from '../audio/WallAudio';
 import { WallAnalytics } from '../analytics/WallAnalytics';
 import { WallProgress } from '../data/WallProgress';
-import { short } from '../data/WallConfig';
+import { bricksOf, short } from '../data/WallConfig';
 
 /** On (debug); from which wall its button shows; a free spin's wait (s); the button's size. */
-export const WHEEL = { on: true, fromWall: 4, freeEvery: 300, button: 100 };
+export const WHEEL = { on: true, fromWall: 4, freeEvery: 300, button: 86 };
 
-/** The pockets round the wheel: what each gives (cash: so many bills' worth; gems; a frenzy), how likely, its icon. */
-const POCKETS: { kind: 'cash' | 'gems' | 'frenzy'; amount: number; weight: number; icon: string }[] = [
+/** The pockets round the wheel: what each gives (cash: so many bills' worth; bricks: so many walls' worth; a frenzy), how likely, its icon. */
+const POCKETS: { kind: 'cash' | 'bricks' | 'frenzy'; amount: number; weight: number; icon: string }[] = [
     { kind: 'cash', amount: 2, weight: 18, icon: 'ItemIcon_Money_Bill' },
-    { kind: 'gems', amount: 1, weight: 12, icon: 'Icon_Gem' },
+    { kind: 'bricks', amount: 3, weight: 12, icon: 'Wall_brick' },
     { kind: 'cash', amount: 1, weight: 22, icon: 'ItemIcon_Money_Bill' },
     { kind: 'frenzy', amount: 1, weight: 12, icon: 'ItemIcon_Star_Gold' },
     { kind: 'cash', amount: 3, weight: 14, icon: 'ItemIcon_Money_Bill' },
-    { kind: 'gems', amount: 3, weight: 5, icon: 'ItemIcon_Gem_Diamond_Purple' },
+    { kind: 'bricks', amount: 10, weight: 5, icon: 'Wall_brick' },
     { kind: 'cash', amount: 5, weight: 8, icon: 'ItemIcon_Clover_Green' },
     { kind: 'cash', amount: 10, weight: 2, icon: 'ItemIcon_Chest_Gold' },
 ];
 
-/** What the scene does: a bill's worth of cash now; cash given (flying from `at`); gems given; a frenzy started. */
+/** What the scene does: a bill's worth of cash now; cash given (flying from `at`); bricks won (flying from `at`, counted as they land); a frenzy started. */
 export interface WheelActions {
     bill(): number;
     cash(amount: number, at: PIXI.Point): void;
-    gems(count: number, at: PIXI.Point): void;
+    bricks(count: number, at: PIXI.Point): void;
     frenzy(): void;
 }
 
@@ -101,10 +101,15 @@ export class WallWheel extends PIXI.Container {
         return Math.max(10, Math.round(value / step) * step);
     }
 
+    /** So many walls' bricks, at the best wall there's been. */
+    private bricks(walls: number): number {
+        return Math.max(1, Math.round(bricksOf(Math.max(1, WallProgress.best)) * walls));
+    }
+
     private prizes(): WheelPrize[] {
         return POCKETS.map((pocket, k) => ({
             id: `${k}`,
-            label: pocket.kind === 'cash' ? `$${short(this.cash(pocket.amount))}` : pocket.kind === 'gems' ? `+${pocket.amount}` : 'FRENZY',
+            label: pocket.kind === 'cash' ? `$${short(this.cash(pocket.amount))}` : pocket.kind === 'bricks' ? `+${short(this.bricks(pocket.amount))}` : 'FRENZY',
             icon: pocket.icon,
             weight: pocket.weight,
         }));
@@ -117,9 +122,8 @@ export class WallWheel extends PIXI.Container {
             const amount = this.cash(pocket.amount);
             WallProgress.addCash(amount);
             this.actions.cash(amount, local);
-        } else if (pocket.kind === 'gems') {
-            WallProgress.addGems(pocket.amount);
-            this.actions.gems(pocket.amount, local);
+        } else if (pocket.kind === 'bricks') {
+            this.actions.bricks(this.bricks(pocket.amount), local);
         } else this.frenzyWaiting = true;
         WallAnalytics.wheelPrize(`${pocket.kind}-${pocket.amount}`);
         gsap.delayedCall(4, () => {

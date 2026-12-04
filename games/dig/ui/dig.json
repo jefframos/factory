@@ -1010,6 +1010,37 @@
         "price": 5
       },
       {
+        "id": "MiningHelmet_green",
+        "name": "Green Mining Helmet",
+        "price": 150,
+        "model": "MiningHelmet",
+        "recolor": {
+          "from": 30,
+          "to": 120
+        }
+      },
+      {
+        "id": "MiningHelmet_teal",
+        "name": "Teal Mining Helmet",
+        "price": 200,
+        "model": "MiningHelmet",
+        "recolor": {
+          "from": 30,
+          "to": 175
+        }
+      },
+      {
+        "id": "MiningHelmet_purple",
+        "name": "Purple Mining Helmet",
+        "price": 250,
+        "model": "MiningHelmet",
+        "recolor": {
+          "from": 30,
+          "to": 275
+        },
+        "video": true
+      },
+      {
         "id": "ChefHat",
         "name": "Chef",
         "price": 250
@@ -1020,9 +1051,71 @@
         "price": 300
       },
       {
+        "id": "GreenHat_blue",
+        "name": "Blue Elf",
+        "price": 450,
+        "model": "GreenHat",
+        "recolor": {
+          "from": 120,
+          "to": 215
+        }
+      },
+      {
+        "id": "GreenHat_purple",
+        "name": "Purple Elf",
+        "price": 600,
+        "model": "GreenHat",
+        "recolor": {
+          "from": 120,
+          "to": 275
+        }
+      },
+      {
+        "id": "GreenHat_pink",
+        "name": "Pink Elf",
+        "price": 800,
+        "model": "GreenHat",
+        "recolor": {
+          "from": 120,
+          "to": 322
+        },
+        "video": true
+      },
+      {
         "id": "MexicanHat",
         "name": "Sombrero",
         "price": 400
+      },
+      {
+        "id": "MexicanHat_purple",
+        "name": "Purple Sombrero",
+        "price": 600,
+        "model": "MexicanHat",
+        "recolor": {
+          "from": 0,
+          "to": 275
+        }
+      },
+      {
+        "id": "MexicanHat_green",
+        "name": "Green Sombrero",
+        "price": 800,
+        "model": "MexicanHat",
+        "recolor": {
+          "from": 0,
+          "to": 120
+        }
+      },
+      {
+        "id": "MexicanHat_teal",
+        "name": "Teal Sombrero",
+        "price": 1000,
+        "model": "MexicanHat",
+        "recolor": {
+          "from": 0,
+          "to": 175
+        },
+        "video": true
       },
       {
         "id": "AmericanHat",
@@ -1030,9 +1123,71 @@
         "price": 400
       },
       {
+        "id": "AmericanHat_green",
+        "name": "Green Patriot",
+        "price": 600,
+        "model": "AmericanHat",
+        "recolor": {
+          "from": 0,
+          "to": 120
+        }
+      },
+      {
+        "id": "AmericanHat_teal",
+        "name": "Teal Patriot",
+        "price": 800,
+        "model": "AmericanHat",
+        "recolor": {
+          "from": 0,
+          "to": 175
+        }
+      },
+      {
+        "id": "AmericanHat_purple",
+        "name": "Purple Patriot",
+        "price": 1000,
+        "model": "AmericanHat",
+        "recolor": {
+          "from": 0,
+          "to": 275
+        },
+        "video": true
+      },
+      {
         "id": "CowboyHat",
         "name": "Cowboy",
         "price": 600
+      },
+      {
+        "id": "CowboyHat_teal",
+        "name": "Teal Cowboy",
+        "price": 900,
+        "model": "CowboyHat",
+        "recolor": {
+          "from": 30,
+          "to": 175
+        }
+      },
+      {
+        "id": "CowboyHat_purple",
+        "name": "Purple Cowboy",
+        "price": 1200,
+        "model": "CowboyHat",
+        "recolor": {
+          "from": 30,
+          "to": 275
+        }
+      },
+      {
+        "id": "CowboyHat_pink",
+        "name": "Pink Cowboy",
+        "price": 1500,
+        "model": "CowboyHat",
+        "recolor": {
+          "from": 30,
+          "to": 322
+        },
+        "video": true
       },
       {
         "id": "PoliceHat",
@@ -1040,9 +1195,71 @@
         "price": 600
       },
       {
+        "id": "PoliceHat_pink",
+        "name": "Pink Police",
+        "price": 900,
+        "model": "PoliceHat",
+        "recolor": {
+          "from": 210,
+          "to": 322
+        }
+      },
+      {
+        "id": "PoliceHat_orange",
+        "name": "Orange Police",
+        "price": 1200,
+        "model": "PoliceHat",
+        "recolor": {
+          "from": 210,
+          "to": 28
+        }
+      },
+      {
+        "id": "PoliceHat_green",
+        "name": "Green Police",
+        "price": 1500,
+        "model": "PoliceHat",
+        "recolor": {
+          "from": 210,
+          "to": 120
+        },
+        "video": true
+      },
+      {
         "id": "FiremanHat",
         "name": "Fireman",
         "price": 800
+      },
+      {
+        "id": "FiremanHat_green",
+        "name": "Green Fireman",
+        "price": 1200,
+        "model": "FiremanHat",
+        "recolor": {
+          "from": 0,
+          "to": 120
+        }
+      },
+      {
+        "id": "FiremanHat_teal",
+        "name": "Teal Fireman",
+        "price": 1600,
+        "model": "FiremanHat",
+        "recolor": {
+          "from": 0,
+          "to": 175
+        }
+      },
+      {
+        "id": "FiremanHat_purple",
+        "name": "Purple Fireman",
+        "price": 2000,
+        "model": "FiremanHat",
+        "recolor": {
+          "from": 0,
+          "to": 275
+        },
+        "video": true
       },
       {
         "id": "SantaHat",
@@ -1050,9 +1267,71 @@
         "price": 800
       },
       {
+        "id": "SantaHat_blue",
+        "name": "Blue Santa",
+        "price": 1200,
+        "model": "SantaHat",
+        "recolor": {
+          "from": 0,
+          "to": 215
+        }
+      },
+      {
+        "id": "SantaHat_purple",
+        "name": "Purple Santa",
+        "price": 1600,
+        "model": "SantaHat",
+        "recolor": {
+          "from": 0,
+          "to": 275
+        }
+      },
+      {
+        "id": "SantaHat_green",
+        "name": "Green Santa",
+        "price": 2000,
+        "model": "SantaHat",
+        "recolor": {
+          "from": 0,
+          "to": 120
+        },
+        "video": true
+      },
+      {
         "id": "PirateHat",
         "name": "Pirate",
         "price": 1200
+      },
+      {
+        "id": "PirateHat_green",
+        "name": "Green Pirate",
+        "price": 1800,
+        "model": "PirateHat",
+        "recolor": {
+          "from": 0,
+          "to": 120
+        }
+      },
+      {
+        "id": "PirateHat_teal",
+        "name": "Teal Pirate",
+        "price": 2400,
+        "model": "PirateHat",
+        "recolor": {
+          "from": 0,
+          "to": 175
+        }
+      },
+      {
+        "id": "PirateHat_purple",
+        "name": "Purple Pirate",
+        "price": 3000,
+        "model": "PirateHat",
+        "recolor": {
+          "from": 0,
+          "to": 275
+        },
+        "video": true
       },
       {
         "id": "JesterHat",
@@ -1060,9 +1339,71 @@
         "price": 1200
       },
       {
+        "id": "JesterHat_green",
+        "name": "Green Jester",
+        "price": 1800,
+        "model": "JesterHat",
+        "recolor": {
+          "from": 0,
+          "to": 120
+        }
+      },
+      {
+        "id": "JesterHat_teal",
+        "name": "Teal Jester",
+        "price": 2400,
+        "model": "JesterHat",
+        "recolor": {
+          "from": 0,
+          "to": 175
+        }
+      },
+      {
+        "id": "JesterHat_purple",
+        "name": "Purple Jester",
+        "price": 3000,
+        "model": "JesterHat",
+        "recolor": {
+          "from": 0,
+          "to": 275
+        },
+        "video": true
+      },
+      {
         "id": "BoxingHat",
         "name": "Boxer",
         "price": 1500
+      },
+      {
+        "id": "BoxingHat_purple",
+        "name": "Purple Boxer",
+        "price": 2200,
+        "model": "BoxingHat",
+        "recolor": {
+          "from": 0,
+          "to": 275
+        }
+      },
+      {
+        "id": "BoxingHat_green",
+        "name": "Green Boxer",
+        "price": 3000,
+        "model": "BoxingHat",
+        "recolor": {
+          "from": 0,
+          "to": 120
+        }
+      },
+      {
+        "id": "BoxingHat_teal",
+        "name": "Teal Boxer",
+        "price": 3800,
+        "model": "BoxingHat",
+        "recolor": {
+          "from": 0,
+          "to": 175
+        },
+        "video": true
       },
       {
         "id": "MillitaryHat",
@@ -1070,9 +1411,71 @@
         "price": 2000
       },
       {
+        "id": "MillitaryHat_green",
+        "name": "Green General",
+        "price": 3000,
+        "model": "MillitaryHat",
+        "recolor": {
+          "from": 60,
+          "to": 120
+        }
+      },
+      {
+        "id": "MillitaryHat_teal",
+        "name": "Teal General",
+        "price": 4000,
+        "model": "MillitaryHat",
+        "recolor": {
+          "from": 60,
+          "to": 175
+        }
+      },
+      {
+        "id": "MillitaryHat_purple",
+        "name": "Purple General",
+        "price": 5000,
+        "model": "MillitaryHat",
+        "recolor": {
+          "from": 60,
+          "to": 275
+        },
+        "video": true
+      },
+      {
         "id": "VikingHat",
         "name": "Viking",
         "price": 3000
+      },
+      {
+        "id": "VikingHat_teal",
+        "name": "Teal Viking",
+        "price": 4500,
+        "model": "VikingHat",
+        "recolor": {
+          "from": 30,
+          "to": 175
+        }
+      },
+      {
+        "id": "VikingHat_purple",
+        "name": "Purple Viking",
+        "price": 6000,
+        "model": "VikingHat",
+        "recolor": {
+          "from": 30,
+          "to": 275
+        }
+      },
+      {
+        "id": "VikingHat_pink",
+        "name": "Pink Viking",
+        "price": 8000,
+        "model": "VikingHat",
+        "recolor": {
+          "from": 30,
+          "to": 322
+        },
+        "video": true
       },
       {
         "id": "WarriorHat",

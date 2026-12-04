@@ -36,7 +36,7 @@ try {
     await page.waitForFunction(() => window.customizationThumbnails !== undefined);
     const jobs = await page.evaluate(() => window.customizationThumbnails.jobs());
     for (const job of jobs) {
-        const data = await page.evaluate(({ pack, item }) => window.customizationThumbnails.render(pack, item), job);
+        const data = await page.evaluate(({ pack, item, body }) => window.customizationThumbnails.render(pack, item, body), job);
         const path = resolve(root, 'raw-assets/non-preload', `${job.key}.png`);
         await mkdir(dirname(path), { recursive: true });
         await writeFile(path, Buffer.from(data, 'base64'));

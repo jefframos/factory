@@ -5,6 +5,10 @@ import type { CharacterMetrics } from '../packs/types';
 import type { FreeController, Ladder, Ledge } from './FreeController';
 import { LimbStepper, stepPair } from './LimbStepper';
 import { Body, PhysicsWorld, type Collider } from './Physics';
+import { Hittable } from './Hittable';
+import type { ItemDefinition } from '../weapons/catalog';
+import { FocusShopArea } from '../customization/FocusShopArea';
+import type { CustomizationOptions } from '../customization/Popup';
 
 type PropKind = 'weapon' | 'egg' | 'giant-egg' | 'crate';
 
@@ -34,6 +38,9 @@ export interface GymHost {
     character(): CharacterInstance | undefined;
     status(message: string): void;
     report(error: unknown): void;
+    canShop(): boolean;
+    openShop(section: NonNullable<CustomizationOptions['section']>): Promise<void>;
+    closeShop(): void;
 }
 
 const COLORS = {
@@ -83,6 +90,16 @@ export class Gym {
     private disposed = false;
     private time = 0;
     private prompt = '';
+    private readonly targets: Hittable[] = [];
+    private readonly reactions: { mesh: THREE.Object3D; material?: THREE.MeshStandardMaterial; time: number; direction: THREE.Vector3 }[] = [];
+    private npc?: CharacterInstance;
+    private shopkeeper?: CharacterInstance;
+    private shopArea?: FocusShopArea;
+    private readonly npcAnchor = new THREE.Group();
+    private pendingImpact?: { item: ItemDefinition; remaining: number; character: CharacterInstance };
+    private readonly sparks: THREE.Points;
+    private readonly sparkVelocities: THREE.Vector3[] = [];
+    private sparkTime = 0;
 
     public constructor(private readonly host: GymHost) {
         this.group.name = 'Gym';
@@ -93,9 +110,20 @@ export class Gym {
         this.ring.rotation.x = -Math.PI / 2;
         this.ring.visible = false;
         this.group.add(this.ring);
+        const sparkGeometry = new THREE.BufferGeometry();
+        sparkGeometry.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(24), 3));
+        this.sparks = new THREE.Points(sparkGeometry, new THREE.PointsMaterial({
+            color: '#ffe592', size: 0.13, transparent: true, depthWrite: false,
+        }));
+        this.sparks.visible = false;
+        this.group.add(this.sparks);
+        for (let i = 0; i < 8; i++) this.sparkVelocities.push(new THREE.Vector3());
         this.buildLayout();
         this.spawnEggs();
         this.spawnCrates();
+        this.spawnTargets();
+        void this.spawnNpc().catch(host.report);
+        void this.spawnHatShop().catch(host.report);
         void this.spawnWeapons().catch(host.report);
     }
 
@@ -104,6 +132,125 @@ export class Gym {
     public get promptText(): string { return this.prompt; }
     /** Hanging or on a ladder: the grab action lets go. */
     public get gripping(): boolean { return this.host.controller.mode === 'hang' || this.host.controller.mode === 'ladder'; }
+    public get canThrow(): boolean { return !!this.held || !!this.host.equipment.equippedId; }
+
+    private spawnTargets(): void {
+        this.sign('HIT TARGETS', 0, 3, -6.8);
+        for (const [x, color] of [[-1.6, '#e58a4d'], [1.6, '#5caabc']] as const) {
+            const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.4, 1.2),
+                new THREE.MeshStandardMaterial({ color, roughness: 0.7 }));
+            mesh.position.set(x, 0.7, -6);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            this.group.add(mesh);
+            const bounds = new THREE.Box3().setFromCenterAndSize(mesh.position, new THREE.Vector3(1.2, 1.4, 1.2));
+            this.physics.addStatic(bounds.min.clone(), bounds.max.clone(), false);
+            const reaction = { mesh, material: mesh.material, time: 0, direction: new THREE.Vector3() };
+            this.reactions.push(reaction);
+            this.targets.push(new Hittable('Practice block', () => bounds, (impact) => {
+                reaction.direction.copy(impact.direction);
+                reaction.time = 0.35;
+                mesh.material.emissive.set('#ff9d35');
+                mesh.material.emissiveIntensity = 0.8;
+            }));
+        }
+    }
+
+    private async spawnNpc(): Promise<void> {
+        const [{ default: pack }, { defaults }] = await Promise.all([import('../packs/block'), import('../customization/catalog')]);
+        const npc = await pack.create({ ...defaults(pack), shirt: '#f18536', topPattern: 'stars' });
+        if (this.disposed) { npc.dispose(); return; }
+        this.npc = npc;
+        this.npcAnchor.position.set(3.8, 0, -6);
+        this.npcAnchor.add(npc.root);
+        this.group.add(this.npcAnchor);
+        this.sign('PRACTICE NPC', 3.8, 2.7, -6.2);
+        const reaction = { mesh: npc.root, time: 0, direction: new THREE.Vector3() };
+        this.reactions.push(reaction);
+        this.targets.push(new Hittable('Practice NPC', () => {
+            const center = this.npcAnchor.position;
+            return new THREE.Box3(new THREE.Vector3(center.x - 0.4, center.y, center.z - 0.35),
+                new THREE.Vector3(center.x + 0.4, center.y + npc.metrics.height, center.z + 0.35));
+        }, (impact) => {
+            reaction.direction.copy(impact.direction).applyAxisAngle(UP, -this.npcAnchor.rotation.y);
+            reaction.time = 0.38;
+        }));
+    }
+
+    private async spawnHatShop(): Promise<void> {
+        const [{ default: pack }, { defaults }] = await Promise.all([import('../packs/block'), import('../customization/catalog')]);
+        const hat = pack.fields.find((field) => field.id === 'hat')?.options?.find((option) => option.value !== 'none');
+        if (!hat) throw new Error('Hat shop NPC needs a hat');
+        const keeper = await pack.create({ ...defaults(pack), shirt: '#9b5ce5', topPattern: 'stars', hat: hat.value });
+        if (this.disposed) { keeper.dispose(); return; }
+        this.shopkeeper = keeper;
+        keeper.root.position.set(-5, 0, 4);
+        this.group.add(keeper.root);
+        this.physics.addStatic(new THREE.Vector3(-5.4, 0, 3.65), new THREE.Vector3(-4.6, keeper.metrics.height, 4.35), false);
+        this.sign('HAT SHOP', -5, 2.8, 3.9);
+        const zone = new THREE.Box3(new THREE.Vector3(-6.5, 0, 4.6), new THREE.Vector3(-3.5, 2.5, 7.2));
+        this.shopArea = new FocusShopArea(zone, 'hats',
+            (section) => { void this.host.openShop(section).catch(this.host.report); },
+            () => this.host.closeShop());
+        const pad = new THREE.Mesh(new THREE.PlaneGeometry(3, 2.6), new THREE.MeshStandardMaterial({
+            color: '#b990f4', transparent: true, opacity: 0.65, roughness: 1,
+        }));
+        pad.rotation.x = -Math.PI / 2;
+        pad.position.set(-5, 0.015, 5.9);
+        pad.receiveShadow = true;
+        this.group.add(pad);
+        this.sign('STEP IN TO SHOP', -5, 0.35, 7.1);
+    }
+
+    /** Called only when an equipped action actually starts. */
+    public attack(item: ItemDefinition): void {
+        const character = this.host.character();
+        if (!character) return;
+        const impactPhase = item.swing.windup + (1 - item.swing.recovery - item.swing.windup) * 0.6;
+        this.pendingImpact = { item, character, remaining: item.action === 'shoot' ? 0 : (item.motion === 'procedural'
+            ? item.swing.duration * impactPhase / item.speed : 0.22 / item.speed) };
+    }
+
+    private resolveImpact(item: ItemDefinition): void {
+        const controller = this.host.controller;
+        const origin = controller.position.clone().add(new THREE.Vector3(0, 1, 0));
+        const range = item.action === 'shoot' ? 24 : 2;
+        let best: { target: Hittable; point: THREE.Vector3; distance: number; direction: THREE.Vector3 } | undefined;
+        const angles = item.action === 'shoot' ? [0] : [0, -0.2, 0.2, -0.4, 0.4];
+        for (const angle of angles) {
+            const direction = this.forward().applyAxisAngle(UP, angle);
+            const ray = new THREE.Ray(origin, direction);
+            for (const target of this.targets) {
+                const point = target.intersect(ray, range);
+                if (!point) continue;
+                const distance = point.distanceTo(origin);
+                if (best && distance >= best.distance) continue;
+                const blocked = this.physics.colliders().some((collider) => {
+                    const hit = ray.intersectBox(new THREE.Box3(collider.min, collider.max), new THREE.Vector3());
+                    return hit && hit.distanceTo(origin) + 0.03 < distance;
+                });
+                if (!blocked) best = { target, point, distance, direction };
+            }
+        }
+        if (best) {
+            best.target.hit({ action: item.action, point: best.point, direction: best.direction });
+            this.sparks.position.copy(best.point);
+            this.sparks.visible = true;
+            this.sparkTime = 0.35;
+            const material = this.sparks.material as THREE.PointsMaterial;
+            material.color.set(item.action === 'shoot' ? '#b7ebff' : '#ffe592');
+            material.opacity = 1;
+            const positions = this.sparks.geometry.getAttribute('position');
+            for (let i = 0; i < this.sparkVelocities.length; i++) {
+                const angle = i * Math.PI * 2 / this.sparkVelocities.length;
+                this.sparkVelocities[i].set(Math.cos(angle) * 0.7, 0.5 + (i % 3) * 0.25, Math.sin(angle) * 0.7)
+                    .addScaledVector(best.direction, -0.5);
+                positions.setXYZ(i, 0, 0, 0);
+            }
+            positions.needsUpdate = true;
+            this.host.status(`${item.label} hit ${best.target.label}!`);
+        } else this.host.status(`${item.label}: no target in range`);
+    }
 
     private material(color: string): THREE.MeshStandardMaterial {
         let material = this.materials.get(color);
@@ -165,7 +312,7 @@ export class Gym {
     private buildLayout(): void {
         this.physics.addStatic(new THREE.Vector3(-25, -1, -25), new THREE.Vector3(25, 0, 25), false);
         // Boundary walls cannot be grabbed.
-        for (const [x, z, w, d] of [[0, -24.8, 50, 0.4], [0, 24.8, 50, 0.4], [-24.8, 0, 0.4, 50], [24.8, 0, 0.4, 50]]) {
+        for (const [x, z, w, d] of [[0, -24.8, 50, 0.4], [-15, 24.8, 20, 0.4], [15, 24.8, 20, 0.4], [-24.8, 0, 0.4, 50], [24.8, 0, 0.4, 50]]) {
             this.block(x, z, w, d, 1, COLORS.boundary, 0, false);
         }
         const pad = new THREE.Mesh(new THREE.CircleGeometry(1.1, 40), new THREE.MeshStandardMaterial({ color: '#f3e6c4', roughness: 1 }));
@@ -517,6 +664,40 @@ export class Gym {
     /** Before the character update: choose the arm pose for carrying or hanging. */
     public update(delta: number): void {
         this.time += delta;
+        if (this.pendingImpact) {
+            const pending = this.pendingImpact;
+            pending.remaining -= delta;
+            if (pending.character !== this.host.character() || this.host.equipment.equippedId !== pending.item.id || !pending.character.busy) {
+                this.pendingImpact = undefined;
+            } else if (pending.remaining <= 0) {
+                this.pendingImpact = undefined;
+                this.resolveImpact(pending.item);
+            }
+        }
+        this.npc?.update(delta, 0, true, 0);
+        this.shopkeeper?.update(delta, 0, true, 0);
+        this.shopArea?.update(this.host.controller.position, this.host.controller.settings.bodyRadius,
+            this.host.controller.height, this.host.canShop());
+        if (this.sparkTime > 0) {
+            this.sparkTime = Math.max(0, this.sparkTime - delta);
+            const elapsed = 0.35 - this.sparkTime;
+            const positions = this.sparks.geometry.getAttribute('position');
+            this.sparkVelocities.forEach((velocity, i) => positions.setXYZ(i, velocity.x * elapsed,
+                velocity.y * elapsed - 1.8 * elapsed * elapsed, velocity.z * elapsed));
+            positions.needsUpdate = true;
+            (this.sparks.material as THREE.PointsMaterial).opacity = this.sparkTime / 0.35;
+            this.sparks.visible = this.sparkTime > 0;
+        }
+        for (const reaction of this.reactions) {
+            if (reaction.time <= 0) continue;
+            reaction.time = Math.max(0, reaction.time - delta);
+            if (reaction.material) reaction.material.emissiveIntensity = reaction.time / 0.35 * 0.8;
+            else {
+                const amount = Math.sin(reaction.time / 0.38 * Math.PI) * 0.17;
+                reaction.mesh.position.copy(reaction.direction).multiplyScalar(amount);
+                reaction.mesh.rotation.z = amount * 0.7;
+            }
+        }
         const character = this.host.character();
         const controller = this.host.controller;
         const equipment = this.host.equipment;
@@ -675,6 +856,13 @@ export class Gym {
         });
     }
 
+    public interrupt(): void {
+        if (this.held) this.release(false);
+        this.host.controller.drop();
+        this.host.character()?.cancelAction();
+        this.host.character()?.setHold({ kind: 'none' });
+    }
+
     /** After the character update: move props to their bodies and held props to the hands. */
     public sync(delta: number): void {
         const character = this.host.character();
@@ -708,8 +896,12 @@ export class Gym {
 
     public dispose(): void {
         this.disposed = true;
+        this.npc?.dispose();
+        this.npc = undefined;
+        this.shopkeeper?.dispose();
+        this.shopkeeper = undefined;
         this.group.traverse((object) => {
-            if (object instanceof THREE.Mesh || object instanceof THREE.LineSegments) {
+            if (object instanceof THREE.Mesh || object instanceof THREE.LineSegments || object instanceof THREE.Points) {
                 object.geometry.dispose();
                 for (const material of [object.material].flat()) {
                     for (const value of Object.values(material)) if (value instanceof THREE.Texture) value.dispose();

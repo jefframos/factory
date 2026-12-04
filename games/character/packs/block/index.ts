@@ -9,6 +9,10 @@ import { applyClothingPatterns, CLOTHING_PATTERNS, SHOE_PATTERNS } from '../clot
 import { bodyDefaults } from './defaults';
 
 const starter = bodyDefaults('boy');
+const authoredFaces = new Set([
+    'face-rosy-smile', 'face-sparkle-girl', 'face-playful-wink', 'face-sweet-laugh',
+    'face-confident-girl', 'face-soft-smile', 'face-heart-girl', 'face-cheeky-girl',
+]);
 
 const assets = import.meta.glob<string>('./assets/**/*.{glb,png}', { eager: true, query: '?url', import: 'default' });
 const choices = (folder: string) => Object.keys(assets).filter((name) => name.includes(`/${folder}/`)).map((name) => {
@@ -31,6 +35,7 @@ const fields: CustomizationField[] = [
     { id: 'expression', label: 'Face artwork', default: 'brave', options: [
         { value: 'brave', label: 'Dig adventurous grin' }, { value: 'custom', label: 'Custom eyes / mouth' },
         ...choices('faces').filter((choice) => choice.value !== 'face-brave-1')
+            .sort((a, b) => Number(authoredFaces.has(a.value)) - Number(authoredFaces.has(b.value)))
             .map((choice) => {
                 const label = choice.label.replace(/^face /, '');
                 return { value: choice.value, label: `${label.charAt(0).toUpperCase()}${label.slice(1)}` };
@@ -59,6 +64,7 @@ const fields: CustomizationField[] = [
         { value: 'none', label: 'No back section' }, ...hair.back,
     ] },
     { id: 'hairColor', label: 'Hair color', default: starter.hairColor },
+    { id: 'hairColorTip', label: 'Hair tip color', default: starter.hairColorTip },
     { id: 'hairScale', label: 'Hair fit scale', default: '1.035', range: { min: 0.95, max: 1.15, step: 0.005 } },
     { id: 'glasses', label: 'Glasses', default: 'none', options: [
         { value: 'none', label: 'No glasses' }, { value: 'frames', label: 'Frames (library)' },
@@ -102,6 +108,7 @@ const pack: CharacterPack = {
                 const hatModel = (await loader.loadAsync(requiredAsset(assets, `/hats/${look.hat}.glb`))).scene;
                 // Attach before measuring so a later failure still disposes the loaded accessory.
                 const hat = new THREE.Group();
+                hat.name = 'WardrobeHat';
                 hatSocket.add(hat);
                 hat.add(hatModel);
                 hatModel.updateMatrixWorld(true);

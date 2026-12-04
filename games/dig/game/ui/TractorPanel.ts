@@ -1,7 +1,7 @@
 // TractorPanel.ts
 //
-// The tractor's panel (the wardrobe's twin, in its place on the screen): its COLORS, PAINT and PARTS tabs over a paged 3x2 grid of
-// cards (LookCard), each showing the tractor wearing it. Tapping one puts it on straight away, bought first if it has to be,
+// The tractor's panel (the wardrobe's twin, in its place on the screen): its COLORS, PAINT and PARTS tabs over a paged 3x3 grid of
+// cards (LookCard, 3x3 a page), each showing the tractor wearing it. Tapping one puts it on straight away, bought first if it has to be,
 // or after its rewarded video. What there is and what it costs: ui/tractor.json (TractorSkins).
 
 import * as PIXI from 'pixi.js';
@@ -19,12 +19,13 @@ import { watchRewardedVideo } from '../ads/RewardedVideo';
 import { GameAnalytics } from '../analytics/GameAnalytics';
 
 const WIDTH = 700;
-const HEIGHT = 744;
+/** Tall: a 3x3 page of cards (LOOK_CARD), the pager under them. */
+const HEIGHT = 960;
 export const TRACTOR_PANEL_SIZE = { width: WIDTH, height: HEIGHT };
 /** The content block under the tabs: its top edge and size, and the tabs'. */
 const BLOCK = { top: -HEIGHT / 2 + 160, width: WIDTH - 44, height: HEIGHT - 180, tabWidth: 206, tabHeight: 84 };
 const FIRST_ROW_Y = BLOCK.top + 16 + LOOK_CARD.height / 2;
-const PER_PAGE = 6;
+const PER_PAGE = 9;
 const ART = 150;
 const TAB_ART = 72;
 const TAB_LABELS: Record<TractorKind, StringId> = { colors: 'tabColors', paints: 'tabPaint', parts: 'tabParts' };

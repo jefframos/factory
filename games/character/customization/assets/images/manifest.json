@@ -5,10 +5,36 @@
       "assets": [
         {
           "alias": [
+            "controls"
+          ],
+          "src": [
+            "controls.webp.json"
+          ],
+          "data": {
+            "tags": {
+              "tps": true
+            }
+          }
+        },
+        {
+          "alias": [
             "customization"
           ],
           "src": [
             "customization.webp.json"
+          ],
+          "data": {
+            "tags": {
+              "tps": true
+            }
+          }
+        },
+        {
+          "alias": [
+            "economy"
+          ],
+          "src": [
+            "economy.webp.json"
           ],
           "data": {
             "tags": {

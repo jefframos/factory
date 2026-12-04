@@ -27,6 +27,8 @@ export interface LookCardSpec {
     status?: string;
     /** Its name, small, over the picture. */
     name?: string;
+    /** Not for sale: how it's earned (a lock on it, these words where its price would be). */
+    locked?: string;
 }
 
 export function lookCard(spec: LookCardSpec): PIXI.Container {
@@ -41,6 +43,16 @@ export function lookCard(spec: LookCardSpec): PIXI.Container {
         name.anchor.set(0.5);
         name.y = -HEIGHT / 2 + 22;
         card.addChild(name);
+    }
+    if (!worn && !owned && spec.locked) {
+        const lock = UiKit.sprite('wardrobe', 'lockIcon');
+        lock.scale.set(40 / Math.max(lock.height, 1));
+        lock.position.set(WIDTH / 2 - 26, -HEIGHT / 2 + 26);
+        const words = UiKit.fit(UiKit.text('wardrobe', 'owned', { text: spec.locked }, { fontSize: 22, strokeThickness: 5, fill: 0xffd23f }), WIDTH - 20);
+        words.anchor.set(0.5);
+        words.y = PRICE.y + 4;
+        card.addChild(lock, words);
+        return card;
     }
     if (!worn && !owned) {
         card.addChild(priceButton(spec));

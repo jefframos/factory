@@ -5,6 +5,7 @@
 // the player's own hand in each, taken a few a frame.
 
 import * as PIXI from 'pixi.js';
+import { bakedIcon } from 'core/ui/BakedIcon';
 import gsap from 'gsap';
 import { Game } from 'core/Game';
 import PlatformHandler from 'core/platforms/PlatformHandler';
@@ -405,7 +406,7 @@ export function costStrip({ price, video: forVideo, can }: Cost, width = CARD.wi
     const label = text(video ? 'FREE' : price ? `$${short(price)}` : 'FREE!', 27, 0xffffff, 0x100e18, 6);
     made.addChild(back, label);
     if (video) {
-        const icon = sprite('ItemIcon_Video', 46);
+        const icon = bakedIcon('ItemIcon_Video', 46);
         icon.position.set(-width / 2 + 28, -2);
         made.addChild(icon);
         label.x = 18;

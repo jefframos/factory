@@ -3,6 +3,8 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "node",
+    "baseUrl": "../..",
+    "paths": { "core/*": ["core/*"], "@core/*": ["core/*"] },
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "strict": true,
     "esModuleInterop": true,
@@ -10,5 +12,5 @@
     "skipLibCheck": true,
     "types": ["vite/client", "node"]
   },
-  "include": ["index.ts", "game/**/*.ts", "packs/**/*.ts", "customization/**/*.ts", "tools/thumbnail-page.ts", "tests/**/*.ts", "vite.config.ts"]
+  "include": ["index.ts", "game/**/*.ts", "packs/**/*.ts", "customization/**/*.ts", "tools/thumbnail-page.ts", "tests/**/*.ts", "vite.config.ts", "../../core/platforms/*.d.ts"]
 }

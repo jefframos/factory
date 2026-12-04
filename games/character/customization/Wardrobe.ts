@@ -34,13 +34,15 @@ export class Wardrobe {
                 || !saved.owned.every((id) => typeof id === 'string' && this.items.some((item) => item.id === id))
                 || !this.items.some((item) => item.aura === saved.aura)) throw new Error('Unsupported or invalid wardrobe save');
             const look = { ...defaults(pack), ...saved.look };
+            if (pack.id === 'block' && saved.look.hairColorTip === undefined) look.hairColorTip = look.hairColor;
             // Migrate the original library's default eyeline; custom face fitting stays unchanged.
             if (pack.id === 'block' && look.eyeHeight === '0.055') look.eyeHeight = '0.035';
             validateLook(pack.fields, look);
             const owned = [...new Set([...free, ...saved.owned])];
             for (const [key, value] of Object.entries(look)) {
                 if (defaults(pack)[key] !== value && !this.items.some((item) => owned.includes(item.id)
-                    && [item.look, ...item.variations?.map((variation) => variation.look) ?? []].some((look) => look[key] === value))) {
+                    && [item.look, ...item.variations?.map((variation) => variation.look) ?? []].some((look) => look[key] === value
+                        || (key === 'hairColorTip' && saved.look.hairColorTip === undefined && look.hairColor === value)))) {
                     throw new Error(`Saved cosmetic is not owned: ${key}`);
                 }
             }
@@ -75,21 +77,33 @@ export class Wardrobe {
         } finally { this.busy = false; }
     }
 
-    public async acquire(item: Cosmetic, method: Acquisition): Promise<boolean> {
+    /** Debug/account reset: keep purchases, replace only the equipped appearance. */
+    public async resetAppearance(): Promise<void> {
+        if (this.busy) throw new Error('Wait for the current wardrobe operation');
+        const next = { ...this.snapshot(), look: defaults(this.pack), aura: 'none' as const };
+        this.busy = true;
+        try {
+            await this.host.save(next);
+            this.state = next;
+            await this.host.changed(this.snapshot());
+        } finally { this.busy = false; }
+    }
+
+    public async acquire(item: Cosmetic, method: Acquisition, variation?: number): Promise<boolean> {
         if (this.busy) throw new Error('Wait for the current wardrobe operation');
         if (!this.items.includes(item)) throw new Error('Unknown cosmetic');
-        if (this.owns(item)) return true;
+        if (this.owns(item)) { await this.equip(item, variation); return true; }
         if ((method === 'currency' && item.price === undefined) || (method === 'rewarded' && !item.rewarded)) {
             throw new Error('This acquisition method is unavailable');
         }
+        const next = this.preview(item, variation);
         this.busy = true;
         try {
             if (await this.host.acquire(item, method) !== 'granted') return false;
-            const next = this.snapshot();
             next.owned.push(item.id);
-            // Buying unlocks; wearing remains a separate explicit action.
             await this.host.save(next);
             this.state = next;
+            await this.host.changed(this.snapshot());
             return true;
         } finally { this.busy = false; }
     }

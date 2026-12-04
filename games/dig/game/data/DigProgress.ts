@@ -495,7 +495,7 @@ export const DigProgress = {
         };
         // (Not what's a gift already, earned, or a video's.)
         const miner = pick((Object.keys(DIG.wardrobe) as LookKind[]).flatMap((kind) => DIG.wardrobe[kind]
-            .filter((item) => item.price > 0 && !item.free && !item.unlock && !this.ownsLook(kind, item)).map((item) => ({ who: 'miner' as const, kind, item }))));
+            .filter((item) => item.price > 0 && !item.free && !item.unlock && !item.video && !this.ownsLook(kind, item)).map((item) => ({ who: 'miner' as const, kind, item }))));
         const tractor = this.hasTractor ? pick(TRACTOR_KINDS.flatMap((kind) => TRACTOR_ITEMS[kind]
             .filter((item) => !item.free && !item.video && !this.ownsTractor(kind, item)).map((item) => ({ who: 'tractor' as const, kind, item })))) : undefined;
         return Math.random() < 0.5 ? tractor ?? miner : miner ?? tractor;
@@ -633,7 +633,7 @@ export const DigProgress = {
         return (Object.keys(DIG.wardrobe) as LookKind[]).some((kind) => DIG.wardrobe[kind].some((item) => {
             if (this.ownsLook(kind, item) && !item.unlock) return false;
             if (item.unlock) return this.ownsLook(kind, item) && !state.owned[kind].includes(item.id);
-            if (item.free) return false;
+            if (item.free || item.video) return false;
             return item.price <= state.money && item.price > state.wardrobeBudget;
         }));
     },
@@ -687,7 +687,7 @@ export const DigProgress = {
 
     /** The cheapest hat for sale: the first cosmetic, whose purchase the tutorial forces (DigScene). */
     get starterHat(): WardrobeItem | undefined {
-        return DIG.wardrobe.hats.filter((h) => h.price > 0 && !h.unlock).reduce<WardrobeItem | undefined>((best, h) => (!best || h.price < best.price ? h : best), undefined);
+        return DIG.wardrobe.hats.filter((h) => h.price > 0 && !h.unlock && !h.video).reduce<WardrobeItem | undefined>((best, h) => (!best || h.price < best.price ? h : best), undefined);
     },
 
     /** A hat has been bought (the tutorial's first cosmetic; the first artifact turns up after it). */
@@ -704,7 +704,7 @@ export const DigProgress = {
     /** Buys (if needed) and wears a look; false when it costs more than the money there is, or is still locked. */
     wearLook(kind: LookKind, item: WardrobeItem): boolean {
         if (!this.ownsLook(kind, item)) {
-            if (item.unlock) return false;
+            if (item.unlock || (item.video && !item.free)) return false;
             if (!item.free) {
                 if (state.money < item.price) return false;
                 state.money -= item.price;
@@ -750,6 +750,14 @@ export const DigProgress = {
         const price = this.boostPrice(boost);
         if (price === undefined || state.money < price) return false;
         state.money -= price;
+        state.boosts[boost.id] = this.boostLevel(boost.id) + 1;
+        this.changed();
+        return true;
+    },
+
+    /** Its next level for nothing (a rewarded video's): false at the top. */
+    freeBoost(boost: BoostDef): boolean {
+        if (this.boostPrice(boost) === undefined) return false;
         state.boosts[boost.id] = this.boostLevel(boost.id) + 1;
         this.changed();
         return true;

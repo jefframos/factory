@@ -5,6 +5,7 @@
 // Tapped, it's had; left, it floats off. Nothing stops for it.
 
 import * as PIXI from 'pixi.js';
+import { bakedIcon } from 'core/ui/BakedIcon';
 import gsap from 'gsap';
 import PlatformHandler from 'core/platforms/PlatformHandler';
 import { Game } from 'core/Game';
@@ -57,7 +58,7 @@ export class Floater extends PIXI.Container {
     private readonly shine = sprite('Wall_orb_shine', BUBBLE.size);
     private readonly art = new PIXI.Sprite();
     private readonly label = text('', BUBBLE.words, 0xffffff, 0x14261a, 7);
-    private readonly video = sprite('ItemIcon_Video', BUBBLE.video);
+    private readonly video = bakedIcon('ItemIcon_Video', BUBBLE.video);
     private kind?: FloaterKind;
     private next?: FloaterKind;
     private timer = FLOATING.first;

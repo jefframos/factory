@@ -1,52 +1,54 @@
 // WardrobePanel.ts
 //
-// The hub closet's panel (bandit-controller's wardrobe, for one miner): COLORS / FACES / HATS tabs over
-// a paged 3x3 grid. Each card shows the item (a colour swatch, the face on a head in the current colour,
-// or the hat's model), and whether it's worn, owned, locked (the collection-reward Crown) or its price.
-// Tapping buys it if needed (DigProgress.wearLook) and puts it on straight away. Catalogue and prices:
-// ui/dig.json `wardrobe`; styles: ui/uikit.json (screen "wardrobe").
+// The hub closet's panel, laid out like the tractor's (TractorPanel): COLORS / FACES / HATS tabs, each with its picture,
+// over a paged 3x3 grid of cards (LookCard): the item (a colour swatch, the face on a head in the current colour, or the
+// hat's model), its name, and where it stands (worn, owned, its price, FREE, a video's, or locked: the collection-reward
+// Crown). Tapping buys it if needed (DigProgress.wearLook), or plays its video, and puts it on straight away. Catalogue
+// and prices: ui/dig.json `wardrobe` (hats' colour variants: `model` + `recolor`); styles: ui/uikit.json (screen "wardrobe").
 // While the first hat is forced (setForcedItem) the panel stays on its hat, the hand on it, everything else dimmed.
 
 import * as PIXI from 'pixi.js';
 import * as THREE from 'three';
 import gsap from 'gsap';
+import PlatformHandler from 'core/platforms/PlatformHandler';
 import { UiKit } from './UiKit';
 import { UiAnim } from './UiAnim';
 import { tabbedBlock, tagBadge } from './TabBar';
 import { ModelIcons } from './ModelIcons';
+import { LOOK_CARD, lookCard } from './LookCard';
 import { DIG, WardrobeItem } from '../data/DigConfig';
 import { DigProgress, LookKind } from '../data/DigProgress';
-import MODELS from '../../registry/assetsRegistry/modelsRegistry';
+import { hatItem, hatModel } from '../data/HatLooks';
 import { t, names, type StringId } from '../i18n/Localization';
 import { DigAudio } from '../audio/DigAudio';
+import { watchRewardedVideo } from '../ads/RewardedVideo';
 import { GameAnalytics } from '../analytics/GameAnalytics';
 
-// Same frame and card size as the collection (CollectionPanel), so both panels scale and read alike.
-const WIDTH = 640;
-const HEIGHT = 624;
+// The tractor's frame and grid, so both closets read alike.
+const WIDTH = 700;
+/** Tall: a 3x3 page of cards (LOOK_CARD), the pager under them. */
+const HEIGHT = 960;
 /** Frame size, for the HUD to fit the panel on screen. */
 export const WARDROBE_SIZE = { width: WIDTH, height: HEIGHT };
-/** Cards are wide (filling the panel's width), so prices and labels fit. */
-const CARD = 118;
-const CARD_W = 172;
-const GAP = 14;
-/** Row pitch of the 3x3 grid. */
-const ROW = 128;
-/** The tabs and the content block under them (TabBar): the block's top edge, size and the tabs' size. */
-const BLOCK = { top: -HEIGHT / 2 + 112, width: WIDTH - 48, height: HEIGHT - 138, tabWidth: 168, tabHeight: 52 };
-/** The first card row's centre: just inside the block's top. */
-const FIRST_ROW_Y = BLOCK.top + 18 + CARD / 2;
+/** The content block under the tabs: its top edge and size, and the tabs'. */
+const BLOCK = { top: -HEIGHT / 2 + 160, width: WIDTH - 44, height: HEIGHT - 180, tabWidth: 206, tabHeight: 84 };
+const FIRST_ROW_Y = BLOCK.top + 16 + LOOK_CARD.height / 2;
 const PER_PAGE = 9;
+/** A card's picture, and a tab's. */
+const ART = 136;
+const TAB_ART = 64;
 const TABS: [LookKind, StringId][] = [['colors', 'tabColors'], ['faces', 'tabFaces'], ['hats', 'tabHats']];
 const FACE_BASE = './dig/images/non-preload/';
+/** lookArt's swatch and head are drawn for this size, then scaled. */
+const ART_BASE = 78;
 
 const hex = (color: string): number => new THREE.Color(color).getHex();
 /** Achievement levels the Champion (the Crown's achievement) wants. */
 const crownGoal = (): number => DIG.achievements.find((a) => a.hat)?.tiers.at(-1)?.goal ?? 0;
 
-/** An item itself: a swatch, a face on a head in the current colour, or the hat's model; `size`: a hat's (the rest to match). */
+/** An item itself: a swatch, a face on a head in the current colour, or the hat's model (recoloured, a variant); `size`: a hat's (the rest to match). */
 export function lookArt(kind: LookKind, item: WardrobeItem, size: number): PIXI.Container {
-    const scale = size / (CARD * 0.66);
+    const scale = size / ART_BASE;
     if (kind === 'colors') {
         return new PIXI.Graphics().lineStyle(4 * scale, 0xffffff).beginFill(hex(item.id)).drawCircle(0, 0, 30 * scale).endFill();
     }
@@ -59,14 +61,24 @@ export function lookArt(kind: LookKind, item: WardrobeItem, size: number): PIXI.
         head.addChild(face);
         return head;
     }
-    const model = MODELS.Hats[item.id as keyof typeof MODELS.Hats];
-    return model ? ModelIcons.sprite(`./${model.fullPath}`, size) : new PIXI.Container();
+    const model = hatModel(item);
+    if (!model) return new PIXI.Container();
+    return item.recolor ? ModelIcons.hatSprite(`./${model.fullPath}`, item.recolor, size) : ModelIcons.sprite(`./${model.fullPath}`, size);
+}
+
+/** What a tab shows: what's worn of it (a hat: the worn one, or the first for sale). */
+function tabArt(kind: LookKind): PIXI.Container {
+    const look = DigProgress.look;
+    const id = kind === 'colors' ? look.color : kind === 'faces' ? look.face : look.hat;
+    const item = (kind === 'hats' ? hatItem(id) : DIG.wardrobe[kind].find((entry) => entry.id === id)) ?? DigProgress.starterHat ?? DIG.wardrobe[kind][0];
+    return lookArt(kind === 'hats' ? 'hats' : kind, item, TAB_ART);
 }
 
 export class WardrobePanel extends PIXI.Container {
     private readonly body = new PIXI.Container();
     private tab: LookKind = 'hats';
     private page = 0;
+    private watching = false;
     /** The tutorial's forced first hat (DigHud.setForced): only it can be tapped. */
     private forcedItem?: string;
 
@@ -109,22 +121,20 @@ export class WardrobePanel extends PIXI.Container {
         this.body.addChild(this.tabs());
         const pages = Math.ceil(this.items.length / PER_PAGE);
         this.page = Math.min(this.page, pages - 1);
-        const shown = this.items.slice(this.page * PER_PAGE, (this.page + 1) * PER_PAGE);
-        shown.forEach((item, i) => {
+        this.items.slice(this.page * PER_PAGE, (this.page + 1) * PER_PAGE).forEach((item, i) => {
             const card = this.card(item);
-            card.position.set(((i % 3) - 1) * (CARD_W + GAP), FIRST_ROW_Y + Math.floor(i / 3) * ROW);
+            card.position.set(((i % 3) - 1) * (LOOK_CARD.width + LOOK_CARD.gap), FIRST_ROW_Y + Math.floor(i / 3) * (LOOK_CARD.height + LOOK_CARD.gap));
             this.body.addChild(card);
         });
-        if (pages > 1 && !this.forcedItem) {
-            const y = BLOCK.top + BLOCK.height - 44;
-            const label = UiKit.text('wardrobe', 'page', { page: this.page + 1, pages });
-            label.anchor.set(0.5);
-            label.y = y;
-            this.body.addChild(label, this.arrow('arrowLeft', -140, y, -1, pages), this.arrow('arrowRight', 140, y, 1, pages));
-        }
+        if (pages <= 1 || this.forcedItem) return;
+        const y = BLOCK.top + BLOCK.height - 44;
+        const label = UiKit.text('wardrobe', 'page', { page: this.page + 1, pages }, { fontSize: 28, strokeThickness: 6 });
+        label.anchor.set(0.5);
+        label.y = y;
+        this.body.addChild(label, this.arrow('arrowLeft', -150, y, -1, pages), this.arrow('arrowRight', 150, y, 1, pages));
     }
 
-    /** The tabs over the content block (TabBar); while a hat is forced they don't switch. */
+    /** The tabs over the content block (TabBar), each with its picture; while a hat is forced they don't switch. */
     private tabs(): PIXI.Container {
         for (const [kind] of TABS) if (DigProgress.freeLookBadge(kind)) GameAnalytics.giftBadgeShown(kind);
         const block = tabbedBlock({
@@ -132,7 +142,12 @@ export class WardrobePanel extends PIXI.Container {
             height: BLOCK.height,
             tabWidth: BLOCK.tabWidth,
             tabHeight: BLOCK.tabHeight,
-            tabs: TABS.map(([kind, label]) => ({ id: kind, label: t(label), badge: DigProgress.freeLookBadge(kind) ? t('free') : undefined })),
+            tabs: TABS.map(([kind, label]) => ({
+                id: kind,
+                label: t(label),
+                icon: () => tabArt(kind),
+                badge: DigProgress.freeLookBadge(kind) ? t('free') : undefined,
+            })),
             active: this.tab,
             onSelect: (id) => {
                 if (this.forcedItem) return;
@@ -149,7 +164,10 @@ export class WardrobePanel extends PIXI.Container {
 
     private arrow(id: string, x: number, y: number, step: number, pages: number): PIXI.Container {
         const arrow = UiKit.sprite('wardrobe', id);
-        arrow.scale.set(44 / Math.max(arrow.height, 1));
+        // (Its touch area much bigger than it: a thumb's.)
+        const height = Math.max(arrow.height, 1);
+        arrow.hitArea = new PIXI.Rectangle(-height, -height * 0.7, height * 2, height * 1.4);
+        arrow.scale.set(58 / height);
         arrow.position.set(x, y);
         this.tappable(arrow, () => {
             this.page = (this.page + step + pages) % pages;
@@ -165,43 +183,30 @@ export class WardrobePanel extends PIXI.Container {
     }
 
     private card(item: WardrobeItem): PIXI.Container {
-        const card = new PIXI.Container();
         const worn = this.worn(item);
         const owned = DigProgress.ownsLook(this.tab, item);
-        card.addChild(UiKit.image('wardrobe', worn ? 'cardWorn' : 'card', CARD_W, CARD));
-        const art = lookArt(this.tab, item, CARD * 0.66);
-        art.y = -8;
-        card.addChild(art);
-
-        let status: PIXI.DisplayObject;
-        if (worn || owned) {
-            status = UiKit.text('wardrobe', 'owned', { text: worn ? t('wearing') : t('owned') });
-        } else if (item.unlock) {
-            const lock = UiKit.sprite('wardrobe', 'lockIcon');
-            lock.scale.set(30 / Math.max(lock.height, 1));
-            lock.position.set(CARD_W / 2 - 18, -CARD / 2 + 18);
-            card.addChild(lock);
-            status = UiKit.text('wardrobe', 'owned', { text: t('crownLock', { count: crownGoal() }) }, { fill: 0xffd23f });
-        } else if (item.free) {
-            // A gift: "FREE" instead of a price; on a return visit (freeLookBadge) it also wears the tag and pulses.
-            status = UiKit.text('wardrobe', 'owned', { text: t('free') }, { fill: 0x7dff8f });
-            if (DigProgress.freeLookBadge(this.tab) && !this.forcedItem) {
-                card.addChild(tagBadge(t('free'), CARD_W / 2 - 28, -CARD / 2 + 10));
-                UiAnim.pulse(card, 0.05, 0.6);
-            }
-        } else {
-            const affordable = DigProgress.money >= item.price;
-            status = UiKit.text('wardrobe', 'price', { price: item.price.toLocaleString('en-US') }, affordable ? {} : { fill: 0xff8a7a });
+        const video = !!item.video && !item.free && PlatformHandler.ENABLE_VIDEO_ADS;
+        const card = lookCard({
+            art: lookArt(this.tab, item, ART),
+            name: item.name ? names.look(item.name).toUpperCase() : undefined,
+            worn,
+            owned,
+            affordable: !item.unlock && (!!item.free || !!item.video || DigProgress.money >= item.price),
+            price: item.price,
+            free: item.free || (!!item.video && !video),
+            video,
+            locked: !owned && item.unlock ? t('crownLock', { count: crownGoal() }) : undefined,
+        });
+        // A gift on a return visit (freeLookBadge): the FREE tag, and it pulses.
+        if (!owned && item.free && DigProgress.freeLookBadge(this.tab) && !this.forcedItem) {
+            card.addChild(tagBadge(t('free'), LOOK_CARD.width / 2 - 34, -LOOK_CARD.height / 2 + 12));
+            UiAnim.pulse(card, 0.05, 0.6);
         }
-        (status as PIXI.Text).anchor.set(0.5, 1);
-        status.y = CARD / 2 - 4;
-        UiKit.fit(status as PIXI.Text, CARD_W - 16);
-        card.addChild(status);
         if (this.forcedItem && item.id !== this.forcedItem) {
             card.alpha = 0.35;
             return card;
         }
-        this.tappable(card, () => this.choose(item, card));
+        this.tappable(card, () => void this.choose(item, card));
         if (this.forcedItem) {
             UiAnim.pulse(card, 0.06, 0.5);
             card.addChild(this.pointingHand());
@@ -214,32 +219,47 @@ export class WardrobePanel extends PIXI.Container {
         const holder = new PIXI.Container();
         holder.eventMode = 'none';
         const hand = PIXI.Sprite.from('handHud');
-        hand.width = hand.height = 72;
-        hand.position.set(20 - 72 * 0.22, 10 - 72 * 0.16);
+        hand.width = hand.height = 80;
+        hand.position.set(20 - 80 * 0.22, 10 - 80 * 0.16);
         holder.addChild(hand);
         gsap.to(holder, { y: 10, duration: 0.45, ease: 'sine.inOut', yoyo: true, repeat: -1 });
         return holder;
     }
 
-    private choose(item: WardrobeItem, card: PIXI.Container): void {
-        if (this.worn(item)) return;
-        const wasOwned = DigProgress.ownsLook(this.tab, item);
-        const badged = DigProgress.freeLookBadge(this.tab);
-        if (!DigProgress.wearLook(this.tab, item)) {
+    private async choose(item: WardrobeItem, card: PIXI.Container): Promise<void> {
+        if (this.watching || this.worn(item)) return;
+        const kind = this.tab;
+        const wasOwned = DigProgress.ownsLook(kind, item);
+        const badged = DigProgress.freeLookBadge(kind);
+        if (!wasOwned && item.video && !item.free) {
+            // (A video's: watched, it's theirs and on.)
+            this.watching = true;
+            const watched = await watchRewardedVideo(`look ${item.id}`);
+            this.watching = false;
+            if (this.destroyed) return;
+            if (!watched) {
+                GameAnalytics.lookVideo(kind, item.id, 'no-video');
+                this.say('NO VIDEO RIGHT NOW', 0xff9a8a);
+                if (!card.destroyed) UiAnim.shake(card, 8, 0.35);
+                return;
+            }
+            GameAnalytics.lookVideo(kind, item.id, 'unlocked');
+            DigProgress.giveCosmetic({ who: 'miner', kind, item }, true);
+        } else if (!DigProgress.wearLook(kind, item)) {
             this.say(item.unlock ? t('earnCrown', { count: crownGoal() }) : t('notEnoughCash'), 0xff8a7a);
             DigAudio.play('error');
             UiAnim.shake(card, 8, 0.35);
             return;
+        } else if (wasOwned) {
+            GameAnalytics.lookEquipped(kind, item.id);
+        } else {
+            GameAnalytics.lookBought(kind, item.id);
+            if (item.free) GameAnalytics.giftClaimed(kind, badged);
         }
-        if (!wasOwned) {
-            this.say(t('lookBought', { name: (item.name ? names.look(item.name) : t('newLook')).toUpperCase() }), 0x9cff9c);
-        }
-        if (wasOwned) GameAnalytics.lookEquipped(this.tab, item.id);
-        else GameAnalytics.lookBought(this.tab, item.id);
-        if (!wasOwned && item.free) GameAnalytics.giftClaimed(this.tab, badged);
         if (wasOwned) {
             DigAudio.play('item');
         } else {
+            this.say(t('lookBought', { name: (item.name ? names.look(item.name) : t('newLook')).toUpperCase() }), 0x9cff9c);
             DigAudio.play('buyCash');
             DigAudio.play('buyStar');
         }

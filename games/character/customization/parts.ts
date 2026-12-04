@@ -17,8 +17,45 @@ export class WardrobeParts {
         plane.position.set(-width / 2, -height / 2);
         return plane;
     }
-    public button(color: 'Yellow' | 'Green' | 'Pink' | 'Blue' | 'DarkGray', width: number, height: number): PIXI.NineSlicePlane {
+    public button(color: 'Yellow' | 'Green' | 'Pink' | 'Blue' | 'DarkGray' | 'Red' | 'Purple', width: number, height: number): PIXI.NineSlicePlane {
         return this.frame(`Button01_s_${color}`, [26, 26, 26, 28], width, height, 0.5);
+    }
+    public panelFrame(width: number, height: number, color: number): PIXI.NineSlicePlane {
+        const frame = this.frame('CardFrame03_n_Bg', [30, 29, 30, 33], width, height, 0.8);
+        frame.position.set(0, 0);
+        frame.tint = color;
+        return frame;
+    }
+    public panelPattern(parent: PIXI.Container, width: number, height: number, opacity = 0.1,
+        texture = this.texture('Pattern_stars')): PIXI.TilingSprite {
+        const mask = new PIXI.Graphics().beginFill(0xffffff).drawRoundedRect(9, 9, width - 18, height - 18, 30).endFill();
+        const pattern = new PIXI.TilingSprite(texture, width - 18, height - 18);
+        pattern.name = 'panel-pattern';
+        pattern.position.set(9, 9);
+        pattern.alpha = opacity;
+        pattern.mask = mask;
+        pattern.eventMode = 'none';
+        parent.addChild(pattern, mask);
+        return pattern;
+    }
+    public ribbonTitle(label: string, panelWidth: number, ribbonY: number, color: 'Purple' | 'Orange' | 'Yellow' | 'Sky' = 'Purple',
+        width = Math.min(440, panelWidth - 170)): { ribbon: PIXI.NineSlicePlane; title: PIXI.Text } {
+        const ribbon = this.frame(`Title_Ribbon01_${color}`, [150, 25, 150, 55], width, 74, 0.5);
+        ribbon.position.set((panelWidth - width) / 2, ribbonY);
+        const title = this.text(label, 36, 0xffffff, width - 120);
+        title.position.set(panelWidth / 2, ribbonY + 34);
+        return { ribbon, title };
+    }
+    public closeButton(name: string, action: () => void): PIXI.Container {
+        const close = new PIXI.Container();
+        close.name = name;
+        close.addChild(this.sprite('Button_Round06_Red', 54), this.sprite('Icon_Close02', 26));
+        close.eventMode = 'static';
+        close.cursor = 'pointer';
+        close.hitArea = new PIXI.Rectangle(-38, -38, 76, 76);
+        close.on('pointerdown', event => event.stopPropagation());
+        close.on('pointertap', event => { event.stopPropagation(); action(); });
+        return close;
     }
     public sprite(name: string, size: number): PIXI.Sprite {
         const sprite = new PIXI.Sprite(this.texture(name));

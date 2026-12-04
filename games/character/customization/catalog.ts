@@ -8,8 +8,23 @@ export interface CosmeticVariation {
     look: CharacterLook;
 }
 
-export type Section = 'body' | 'hair' | 'face' | 'skin' | 'top' | 'pants' | 'shoes' | 'hats' | 'accessories' | 'aura';
-export type AuraId = 'none' | 'sunset-trail' | 'ocean-trail' | 'sparkles' | 'embers';
+export type Section = 'body' | 'hair' | 'hairColor' | 'face' | 'skin' | 'top' | 'pants' | 'shoes' | 'hats' | 'headAccessories' | 'handAccessories' | 'aura';
+export const AURA_STYLES = {
+    none: { label: 'No aura', colors: ['#ffffff'] },
+    'sunset-trail': { label: 'Sunset trail', colors: ['#ff9862'] },
+    'ocean-trail': { label: 'Ocean trail', colors: ['#61cafa'] },
+    sparkles: { label: 'Starlight', colors: ['#e9cb58'] },
+    embers: { label: 'Embers', colors: ['#ff6347'] },
+    'rainbow-trail': { label: 'Rainbow trail', colors: ['#ff516d', '#ffbc38', '#ffee58', '#55eaa5', '#45bfff', '#a370ff'] },
+    'candy-trail': { label: 'Candy swirl', colors: ['#ff65c5', '#a87dff', '#63edff'] },
+    'aurora-trail': { label: 'Aurora trail', colors: ['#43ffc6', '#48a7ff', '#bf77ff'] },
+    confetti: { label: 'Confetti', colors: ['#ff5189', '#ffdf46', '#53eab0', '#6fa6ff', '#bc77ff'] },
+    galaxy: { label: 'Galaxy glow', colors: ['#8c68ff', '#ed7dff', '#6fddff'] },
+} as const;
+export type AuraId = keyof typeof AURA_STYLES;
+export function isAuraId(value: unknown): value is AuraId {
+    return typeof value === 'string' && Object.prototype.hasOwnProperty.call(AURA_STYLES, value);
+}
 export interface Cosmetic {
     id: string;
     label: string;
@@ -20,19 +35,31 @@ export interface Cosmetic {
     price?: number;
     rewarded?: boolean;
     color?: string;
+    colors?: readonly string[];
     icon?: string;
     thumbnail?: string;
+    thumbnailsByBody?: Readonly<Record<'boy' | 'girl', string>>;
+    /** Presentation hint only; never restricts ownership or equipping. */
+    preferredBody?: 'boy' | 'girl';
     pattern?: string;
     variations?: readonly CosmeticVariation[];
     hidden?: boolean;
 }
-export const SECTIONS: readonly Section[] = ['body', 'hair', 'face', 'skin', 'top', 'pants', 'shoes', 'hats', 'accessories', 'aura'];
+export const SECTIONS: readonly Section[] = ['body', 'hair', 'hairColor', 'face', 'skin', 'top', 'pants', 'shoes', 'hats', 'headAccessories', 'handAccessories', 'aura'];
 export const LABELS: Record<Section, string> = {
-    body: 'Body', hair: 'Hair', face: 'Faces', skin: 'Skin', top: 'Top', pants: 'Pants', shoes: 'Shoes', hats: 'Hats', accessories: 'Accessories', aura: 'Aura',
+    body: 'Body', hair: 'Hair', hairColor: 'Hair color', face: 'Faces', skin: 'Skin', top: 'Top', pants: 'Pants', shoes: 'Shoes', hats: 'Hats',
+    headAccessories: 'Head', handAccessories: 'Hands', aura: 'Aura',
 };
 export const SECTION_ICONS: Partial<Record<Section, string>> = {
-    top: 'Wardrobe_Shirt_Base', pants: 'Wardrobe_Trousers_Base', hats: 'Wardrobe_Hat_Base',
+    top: 'Category_Top', pants: 'Category_Pants', hats: 'Category_Hats',
+    body: 'Category_Skin', hair: 'Category_Hair', hairColor: 'Category_HairColor', face: 'Category_Face', skin: 'Category_Skin',
+    shoes: 'Category_Shoes', headAccessories: 'Category_HeadAccessories', handAccessories: 'Category_HandAccessories', aura: 'Category_Aura',
 };
+const LEGACY_FACES = new Set([
+    'cat', 'clown', 'dog', 'panda', 'devil', 'custom', 'face-bandit-1',
+    'cool', 'face-glasses-1', 'face-sunglasses-2', 'face-mustache-1',
+]);
+export function hiddenFace(value: string): boolean { return LEGACY_FACES.has(value); }
 const PALETTE = ['#eef1ed', '#263044', '#36a3bd', '#e86d73', '#9c78ce', '#e6bb55', '#497c55', '#33466b'];
 const SKIN = ['#eab084', '#f4d2b6', '#d5966c', '#ac704c', '#77472e', '#4c3025',
     '#af75ef', '#7250ce', '#71bfff', '#3482df', '#70dd95', '#21aa88', '#ff92c4', '#ed6592', '#ffd34e', '#ff9854'];
@@ -42,6 +69,20 @@ const HAIR_COLORS = ['#593825', '#201d22', '#b87538', '#ead092', '#e9e9ef', '#db
 
 export function defaults(pack: CharacterPack): CharacterLook {
     return Object.fromEntries(pack.fields.map((field) => [field.id, field.default]));
+}
+
+export function cosmeticThumbnail(item: Cosmetic, body?: string): string | undefined {
+    return (body === 'boy' || body === 'girl' ? item.thumbnailsByBody?.[body] : undefined) ?? item.thumbnail;
+}
+
+/** Reorder only: matching styles, shared styles, then other styles. Keep starter hair first. */
+export function cosmeticsForBody(items: readonly Cosmetic[], body?: string): Cosmetic[] {
+    const rank = (item: Cosmetic): number => {
+        if (body !== 'boy' && body !== 'girl') return 0;
+        if (item.section === 'hair' && item.id === `block:hairPreset:${body === 'girl' ? 'pony' : 'quick-crop'}`) return -1;
+        return item.preferredBody === body ? 0 : item.preferredBody === undefined ? 1 : 2;
+    };
+    return [...items].sort((a, b) => rank(a) - rank(b));
 }
 
 /** Only metadata and URLs are imported here; thumbnails are requested by the visible section. */
@@ -58,14 +99,35 @@ export function catalogFor(pack: CharacterPack): Cosmetic[] {
         for (const [i, option] of field('body')!.options!.entries()) add('body', 'body', option.value, option.label, i, { thumbnail: `block/body/${option.value}` });
     }
     if (pack.id === 'block') {
-        HAIR_PRESETS.forEach((preset, i) => add('hair', 'hairPreset', preset.id, preset.label, i, {
-            look: { hair: preset.front, hairBack: preset.back, hairScale: String(preset.scale) }, thumbnail: `block/hair/${preset.id}`,
+        const starterHair = (preset: typeof HAIR_PRESETS[number]) => preset.id === 'quick-crop' || preset.id === 'pony';
+        const presets = [...HAIR_PRESETS.filter(starterHair), ...HAIR_PRESETS.filter((preset) => !starterHair(preset))];
+        presets.forEach((preset) => add('hair', 'hairPreset', preset.id, preset.label, HAIR_PRESETS.indexOf(preset), {
+            look: { hair: preset.front, hairBack: preset.back, hairScale: String(preset.scale) },
+            thumbnail: preset.id === 'none' ? undefined : `block/hair/${preset.id}`, icon: preset.id === 'none' ? 'Category_None' : undefined,
+            preferredBody: preset.preferredBody,
+            thumbnailsByBody: preset.id === 'none' ? undefined : {
+                boy: `block/hair/boy/${preset.id}`, girl: `block/hair/girl/${preset.id}`,
+            },
             free: ['none', 'messy', 'quick-crop', 'pony'].includes(preset.id),
         }));
-        [field('hairColor')!.default, '#382335', ...HAIR_COLORS].filter((color, i, all) => all.indexOf(color) === i)
-            .forEach((color, i) => add('hair', 'hairColor', color, `Hair color ${i + 1}`, i, { color, free: true, price: undefined, rewarded: false }));
+        [field('hairColor')!.default, '#302139', '#382335', ...HAIR_COLORS].filter((color, i, all) => all.indexOf(color) === i)
+            .forEach((color, i) => add('hairColor', 'hairColor', color, `Solid ${i + 1}`, i, {
+                look: { hairColor: color, hairColorTip: color }, color, free: true, price: undefined, rewarded: false,
+            }));
+        [
+            ['dark-pink', 'Midnight pink', '#201d22', '#ff65b5'],
+            ['dark-blue', 'Midnight blue', '#201d22', '#4f8dff'],
+            ['dark-purple', 'Violet tips', '#201d22', '#a87dff'],
+            ['blue-ice', 'Blue ice', '#243c85', '#7feaff'],
+            ['sunset', 'Sunset dip', '#713c55', '#ffb65c'],
+            ['mint', 'Mint ends', '#263044', '#66efbc'],
+            ['rose', 'Rose gold', '#b87544', '#ffd3e5'],
+        ].forEach(([id, label, top, tip], i) => add('hairColor', 'hairDye', id, label, i, {
+            look: { hairColor: top, hairColorTip: tip }, color: top, colors: [top, tip],
+            free: true, price: undefined, rewarded: false,
+        }));
     } else if (field('hair') && !field('hair')!.options) {
-        HAIR_COLORS.forEach((color, i) => add('hair', 'hair', color, `Hair color ${i + 1}`, i, { color, free: true, price: undefined, rewarded: false }));
+        HAIR_COLORS.forEach((color, i) => add('hairColor', 'hair', color, `Hair color ${i + 1}`, i, { color, free: true, price: undefined, rewarded: false }));
     }
     for (const section of ['skin', 'top', 'pants', 'shoes'] as const) {
         const key = section === 'skin' ? (field('skin') ? 'skin' : 'color')
@@ -116,7 +178,14 @@ export function catalogFor(pack: CharacterPack): Cosmetic[] {
     }
     field('expression')?.options?.forEach((option, i) => add('face', 'expression', option.value, option.label, i, {
         thumbnail: `${pack.id}/face/${option.value}`,
-        free: i < 2 || option.value === 'face-smile-1' || option.value === 'face-cutie-1',
+        preferredBody: pack.id === 'block' ? (['face-rosy-smile', 'face-sparkle-girl', 'face-playful-wink', 'face-sweet-laugh',
+            'face-confident-girl', 'face-soft-smile', 'face-heart-girl', 'face-cheeky-girl'].includes(option.value) ? 'girl' : 'boy') : undefined,
+        thumbnailsByBody: pack.id === 'block' ? {
+            boy: `block/face/boy/${option.value}`, girl: `block/face/girl/${option.value}`,
+        } : undefined,
+        hidden: hiddenFace(option.value),
+        free: i < 2 || option.value === 'face-smile-1' || option.value === 'face-cutie-1'
+            || option.value === 'face-rosy-smile' || option.value === 'face-playful-wink',
     }));
     for (const [section, key] of [['top', 'topPattern'], ['pants', 'pantsPattern']] as const) {
         field(key)?.options?.forEach((option, i) => add(section, key, option.value, `${option.label} pattern`, i, {
@@ -178,7 +247,7 @@ export function catalogFor(pack: CharacterPack): Cosmetic[] {
     if (pack.id === 'block') {
         for (const body of ['boy', 'girl']) {
             const look = bodyDefaults(body);
-            for (const key of ['shirt', 'pants', 'topPattern', 'hair', 'hairBack', 'hairColor']) {
+            for (const key of Object.keys(look)) {
                 if (!items.some((item) => item.free && item.look[key] === look[key])) {
                     add('body', `starter-${key}`, look[key], `${body} starter`, 0, { look: { [key]: look[key] }, hidden: true });
                 }
@@ -187,20 +256,21 @@ export function catalogFor(pack: CharacterPack): Cosmetic[] {
     }
     for (const key of ['outfit', 'hat', 'glasses', 'watch', 'face']) {
         const source = field(key);
-        source?.options?.forEach((option, i) => add(key === 'outfit' ? 'top' : key === 'face' ? 'face' : key === 'hat' ? 'hats' : 'accessories', key, option.value, option.label, i, {
-            free: option.value === source.default || i === 0,
-            thumbnail: `${pack.id}/${key}/${option.value}`,
-            icon: key === 'hat' ? 'Wardrobe_Hat_Base' : undefined,
+        source?.options?.forEach((option, i) => add(key === 'outfit' ? 'top' : key === 'face' ? 'face' : key === 'hat' ? 'hats'
+            : key === 'watch' ? 'handAccessories' : 'headAccessories', key, option.value, option.label, i, {
+            free: option.value === source.default || i < 2,
+            thumbnail: option.value === 'none' ? undefined : `${pack.id}/${key}/${option.value}`,
+            ...(option.value === 'none' ? { icon: 'Category_None' } : {}),
+            hidden: key === 'face' && hiddenFace(option.value),
         }));
     }
-    const auras: { id: AuraId; label: string; color?: string }[] = [
-        { id: 'none', label: 'No aura' }, { id: 'sunset-trail', label: 'Sunset trail', color: '#ff9862' },
-        { id: 'ocean-trail', label: 'Ocean trail', color: '#61cafa' },
-        { id: 'sparkles', label: 'Starlight', color: '#e9cb58' }, { id: 'embers', label: 'Embers', color: '#ff6347' },
-    ];
-    auras.forEach((aura, i) => items.push({
-        id: `aura:${aura.id}`, section: 'aura', label: aura.label, look: {}, aura: aura.id, color: aura.color,
-        free: i === 0, price: i ? i * 200 : undefined, rewarded: i > 0,
-    }));
+    Object.entries(AURA_STYLES).forEach(([id, aura], i) => {
+        if (!isAuraId(id)) throw new Error(`Unknown aura: ${id}`);
+        items.push({
+            id: `aura:${id}`, section: 'aura', label: aura.label, look: {}, aura: id,
+            color: id === 'none' ? undefined : aura.colors[0], colors: id === 'none' ? undefined : aura.colors,
+            free: i === 0, price: i ? i * 200 : undefined, rewarded: i > 0,
+        });
+    });
     return items;
 }

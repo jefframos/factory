@@ -3,6 +3,8 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { loader, requiredAsset } from '../runtime';
 import type { CharacterLook } from '../types';
 import { addHair } from './hair';
+import { colorHair } from './hair-colors';
+import { STUDIO_EYE_LINE } from '../face-layout';
 
 function socket(model: THREE.Object3D, name: string): THREE.Object3D {
     const found = model.getObjectByName(name);
@@ -23,11 +25,14 @@ export async function addAccessories(model: THREE.Object3D, look: Readonly<Chara
         if (style !== 'none') {
             await addHair(socket(model, 'HairSocket'), style, look.hairColor, assets, Number(look.hairScale ?? '1.035'));
         }
+        colorHair(socket(model, 'HairSocket'), look.hairColor, look.hairColorTip ?? look.hairColor);
     }
     if (look.glasses !== 'none') {
         const file = look.glasses === 'frames' ? 'Glasses_004' : 'Glasses_006';
         const glasses = (await loader.loadAsync(requiredAsset(assets, `/accessories/${file}.glb`))).scene;
         glasses.name = 'Glasses';
+        // Lens/frame centers measured in the adapted accessory GLBs.
+        glasses.position.y = STUDIO_EYE_LINE - (look.glasses === 'frames' ? 0.0415123 : 0.0350917);
         socket(model, 'FaceSocket').add(glasses);
         glasses.traverse((object) => {
             if (!(object instanceof THREE.Mesh)) return;
@@ -90,6 +95,7 @@ export async function addAccessories(model: THREE.Object3D, look: Readonly<Chara
         const strap = new THREE.Mesh(strapGeometry, solid(look.accessoryColor));
         watch.add(strap);
         const dialRoot = new THREE.Group();
+        dialRoot.name = 'WatchDial';
         const localBack = new THREE.Vector3(back.dot(across), 0, back.dot(front)).normalize();
         const radius = 0.107 / (Math.abs(localBack.x) ** 3.7 + Math.abs(localBack.z) ** 3.7) ** (1 / 3.7);
         dialRoot.position.copy(localBack).multiplyScalar(radius + 0.012);

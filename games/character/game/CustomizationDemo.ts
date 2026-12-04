@@ -1,7 +1,9 @@
 import type { CharacterPack } from '../packs/types';
-import { defaults } from '../customization/catalog';
+import { defaults, isAuraId } from '../customization/catalog';
 import { Wardrobe, type WardrobeSave } from '../customization/Wardrobe';
-import { CustomizationPopup, type CustomizationTheme } from '../customization/Popup';
+import { CustomizationPopup, type CustomizationTheme, type PopupMount } from '../customization/Popup';
+import type { Economy } from '../economy/Economy';
+import type { DemoStorage } from '../economy/demo';
 
 function readSave(raw: string): WardrobeSave {
     const data: unknown = JSON.parse(raw);
@@ -9,8 +11,7 @@ function readSave(raw: string): WardrobeSave {
         || !('pack' in data) || typeof data.pack !== 'string'
         || !('owned' in data) || !Array.isArray(data.owned) || !data.owned.every((id): id is string => typeof id === 'string')
         || !('look' in data) || !data.look || typeof data.look !== 'object'
-        || !('aura' in data) || (data.aura !== 'none' && data.aura !== 'sunset-trail' && data.aura !== 'ocean-trail'
-            && data.aura !== 'sparkles' && data.aura !== 'embers')) throw new Error('Invalid saved demo wardrobe');
+        || !('aura' in data) || !isAuraId(data.aura)) throw new Error('Invalid saved demo wardrobe');
     const look: Record<string, string> = {};
     for (const [key, value] of Object.entries(data.look)) {
         if (typeof value !== 'string') throw new Error('Invalid saved appearance value');
@@ -19,46 +20,29 @@ function readSave(raw: string): WardrobeSave {
     return { version: 1, pack: data.pack, owned: data.owned, look, aura: data.aura };
 }
 
-/** Explicit local-only demo integration; production games supply their own WardrobeHost. */
-export function createCustomizationDemo(
-    pack: CharacterPack, changed: (save: WardrobeSave) => Promise<void>, toggled: (open: boolean) => void,
-    report: (error: unknown) => void, theme: Partial<CustomizationTheme>,
-): CustomizationPopup {
+/** Demo catalog integration with host-supplied platform storage. */
+export async function createCustomizationDemo(
+    pack: CharacterPack, economy: Economy, changed: (save: WardrobeSave) => Promise<void>, toggled: (open: boolean) => void,
+    report: (error: unknown) => void, theme: Partial<CustomizationTheme>, mount?: PopupMount,
+    dev = false, account: DemoStorage = localStorage,
+): Promise<CustomizationPopup> {
     const key = `character.wardrobe.v1.${pack.id}`;
-    const accountKey = 'character.wardrobe.demo-account.v1';
-    const saved = localStorage.getItem(key);
-    let coins = 2000;
-    let grants: string[] = [];
-    const account = localStorage.getItem(accountKey);
-    if (account) {
-        const data: unknown = JSON.parse(account);
-        if (!data || typeof data !== 'object' || !('coins' in data) || typeof data.coins !== 'number'
-            || !Number.isSafeInteger(data.coins) || data.coins < 0 || !('grants' in data) || !Array.isArray(data.grants)
-            || !data.grants.every((id): id is string => typeof id === 'string')) throw new Error('Invalid demo account');
-        coins = data.coins;
-        grants = data.grants;
-    }
+    const saved = await account.getItem(key);
     const host = {
         async acquire(item: Wardrobe['items'][number], method: 'currency' | 'rewarded'): Promise<'granted' | 'cancelled'> {
-            if (grants.includes(item.id)) return 'granted';
-            const price = item.price ?? 0;
-            if (method === 'currency' && coins < price) throw new Error(`Not enough demo coins (${coins} available). Try the simulated reward ad.`);
-            const approved = window.confirm(method === 'rewarded'
-                ? `DEMO ONLY: simulate a completed rewarded ad to unlock ${item.label}? Cancel simulates an incomplete ad.`
-                : `Buy ${item.label} for ${price} demo coins? Balance: ${coins}.`);
-            if (!approved) return 'cancelled';
-            const remaining = method === 'currency' ? coins - price : coins;
-            const nextGrants = [...grants, item.id];
-            localStorage.setItem(accountKey, JSON.stringify({ coins: remaining, grants: nextGrants }));
-            coins = remaining;
-            grants = nextGrants;
-            return 'granted';
+            if (economy.hasEntitlement(item.id)) return 'granted';
+            if (method === 'currency') {
+                if (item.price === undefined) throw new Error('This item has no currency price');
+                if (!window.confirm(`Buy ${dev ? item.label : 'this item'} for ${item.price} Coins? Balance: ${economy.balance('coins')}.`)) return 'cancelled';
+                return economy.acquireEntitlement(item.id, { currency: 'coins', amount: item.price });
+            }
+            return economy.acquireEntitlement(item.id, 'rewarded');
         },
-        async save(state: WardrobeSave): Promise<void> { localStorage.setItem(key, JSON.stringify(state)); },
+        async save(state: WardrobeSave): Promise<void> { await account.setItem(key, JSON.stringify(state)); },
         changed, report,
     };
     const wardrobe = new Wardrobe(pack, host, saved ? readSave(saved) : undefined);
     const state = wardrobe.snapshot();
-    state.owned = [...new Set([...state.owned, ...grants.filter((id) => wardrobe.items.some((item) => item.id === id))])];
-    return new CustomizationPopup(new Wardrobe(pack, host, { ...state, look: saved ? state.look : defaults(pack) }), toggled, theme);
+    state.owned = [...new Set([...state.owned, ...economy.snapshot().entitlements.filter((id) => wardrobe.items.some((item) => item.id === id))])];
+    return new CustomizationPopup(new Wardrobe(pack, host, { ...state, look: saved ? state.look : defaults(pack) }), toggled, theme, mount);
 }

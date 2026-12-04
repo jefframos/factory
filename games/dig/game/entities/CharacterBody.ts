@@ -65,6 +65,8 @@ export interface HatSpec {
     offsetZ?: number;
     /** Yaw, degrees — turn a hat whose front isn't the model's +Z. Unset = 0. */
     rotationDeg?: number;
+    /** Changes the loaded model before it's worn (a colour variant's recolour). */
+    paint?: (object: THREE.Object3D) => void;
 }
 
 /** Fallback carrier cube size (rig units, same convention as HEAD_CUBE_SIZE) — only built when PlayerCarrierConfig.models is empty/unresolvable (see mountCarrier()). */
@@ -545,6 +547,7 @@ export default class CharacterBody {
                 if (token !== this.hatToken || holder !== this.headCubeHolder) {
                     return; // hat changed / head remounted while loading
                 }
+                spec.paint?.(object);
                 object.traverse(child => {
                     if (child instanceof THREE.Mesh) {
                         const materials = Array.isArray(child.material) ? child.material : [child.material];

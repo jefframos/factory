@@ -90,8 +90,11 @@ export default class GamePixPlatform implements IPlatformConnection {
             // Signal to GamePix that the game is ready to be played
             this.gamepix.loaded();
         }
+
         return Promise.resolve();
     }
+
+    public async firstFrameReady(): Promise<void> {}
 
     public async initialize(): Promise<void> {
         console.debug("GamePix Platform: Initializing...");
@@ -124,23 +127,23 @@ export default class GamePixPlatform implements IPlatformConnection {
         }
     }
 
-    public async showRewardedVideo(): Promise<void> {
+    public async showRewardedVideo(): Promise<boolean> {
         console.debug("GamePix Platform: Showing rewarded video...");
 
         if (this.gamepix) {
             SoundManager.instance.muteAllSounds();
 
-            return new Promise((resolve, reject) => {
+            return new Promise<boolean>((resolve, reject) => {
                 this.gamepix.rewardAd().then((res: any) => {
                     // GamePix returns a success boolean in the promise
                     if (res && res.success) {
                         console.log("Rewarded ad finished - granting reward");
                         SoundManager.instance.restoreSound();
-                        resolve();
+                        resolve(true);
                     } else {
                         console.log("Rewarded ad skipped or failed");
                         SoundManager.instance.restoreSound();
-                        reject(new Error("Reward not granted"));
+                        resolve(false);
                     }
                 }).catch((error: any) => {
                     console.error("Rewarded ad error:", error);
@@ -149,6 +152,8 @@ export default class GamePixPlatform implements IPlatformConnection {
                 });
             });
         }
+        console.warn("GamePix Platform: Rewarded video unavailable; SDK not loaded.");
+        return false;
     }
 
     public async setPlayerScore(score: number): Promise<void> {

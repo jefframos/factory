@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { CharacterLook } from '../types';
 import { faceSurface } from './headSurface';
 import { requiredAsset } from '../runtime';
+import { faceArtworkOffset, STUDIO_FACE_SIZE, STUDIO_FACE_Y } from '../face-layout';
 
 function artwork(draw: (context: CanvasRenderingContext2D) => void): THREE.Texture {
     const canvas = document.createElement('canvas');
@@ -100,7 +101,7 @@ export async function addFace(parent: THREE.Object3D, look: Readonly<CharacterLo
         const file = look.expression === 'brave' ? 'face-brave-1' : look.expression;
         const texture = await new THREE.TextureLoader().loadAsync(requiredAsset(assets, `/faces/${file}.png`));
         texture.colorSpace = THREE.SRGBColorSpace;
-        decal(parent, 'AdventurousFace', texture, 0, -0.015, 0.39, 0.39);
+        decal(parent, 'AdventurousFace', texture, 0, STUDIO_FACE_Y + faceArtworkOffset(file) * STUDIO_FACE_SIZE, STUDIO_FACE_SIZE, STUDIO_FACE_SIZE);
         return;
     }
     const size = Number(look.eyeSize);

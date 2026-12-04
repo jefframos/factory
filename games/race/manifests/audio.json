@@ -109,6 +109,22 @@
         },
         {
           "alias": [
+            "music-garage.ogg"
+          ],
+          "src": [
+            "music-garage.mp3"
+          ]
+        },
+        {
+          "alias": [
+            "music-race.ogg"
+          ],
+          "src": [
+            "music-race.mp3"
+          ]
+        },
+        {
+          "alias": [
             "music.ogg"
           ],
           "src": [

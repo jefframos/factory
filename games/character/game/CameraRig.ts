@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { Collider } from './Physics';
 import { RearCamera } from './RearCamera';
+import type { MeshCollision } from './MeshCollision';
 
 export type CameraMode = 'third' | 'rear' | 'top' | 'iso' | 'side' | 'orbit';
 
@@ -27,6 +28,7 @@ export class CameraRig {
     public height = 2.8;
     public yaw = Math.PI;
     public pitch = 0.32;
+    public surfaces?: MeshCollision;
     private readonly rear = new RearCamera();
     private readonly target = new THREE.Vector3();
     private readonly look = new THREE.Vector3();
@@ -40,29 +42,60 @@ export class CameraRig {
 
     public constructor(
         private readonly camera: THREE.PerspectiveCamera,
-        canvas: HTMLCanvasElement,
+        private readonly canvas: HTMLCanvasElement,
         private readonly orbit: OrbitControls,
-        blocked: () => boolean,
+        blocked: (event?: PointerEvent) => boolean,
     ) {
         const options = { signal: this.abort.signal };
         canvas.addEventListener('pointerdown', (event) => {
-            if (this.mode !== 'third' || this.dragging !== undefined || (event.button !== 0 && event.button !== 2)) return;
+            if (this.mouseCaptured || blocked(event) || this.mode !== 'third' || this.dragging !== undefined || (event.button !== 0 && event.button !== 2)) return;
             this.dragging = event.pointerId;
         }, options);
         window.addEventListener('pointermove', (event) => {
-            if (event.pointerId !== this.dragging || blocked()) return;
+            if (this.mouseCaptured || event.pointerId !== this.dragging || blocked()) return;
             this.yaw -= event.movementX * 0.006;
             this.pitch = THREE.MathUtils.clamp(this.pitch + event.movementY * 0.004, -0.35, 1.25);
         }, options);
+        document.addEventListener('mousemove', (event) => {
+            if (!this.mouseCaptured || blocked()) return;
+            this.yaw -= event.movementX * 0.006;
+            this.pitch = THREE.MathUtils.clamp(this.pitch + event.movementY * 0.004, -0.35, 1.25);
+        }, options);
+        document.addEventListener('pointerlockchange', () => {
+            this.dragging = undefined;
+            if (this.mouseCaptured && (!this.canCaptureMouse || blocked())) this.releaseMouse();
+        }, options);
+        window.addEventListener('keydown', (event) => { if (event.code === 'Escape') this.releaseMouse(); }, options);
+        window.addEventListener('blur', () => { this.dragging = undefined; this.releaseMouse(); }, options);
         for (const name of ['pointerup', 'pointercancel'] as const) {
             window.addEventListener(name, (event) => { if (event.pointerId === this.dragging) this.dragging = undefined; }, options);
         }
         canvas.addEventListener('contextmenu', (event) => { if (this.mode === 'third') event.preventDefault(); }, options);
         canvas.addEventListener('wheel', (event) => {
-            if (this.mode !== 'third' && this.mode !== 'rear') return;
+            if (blocked() || this.mode !== 'third' && this.mode !== 'rear') return;
             event.preventDefault();
             this.distance = THREE.MathUtils.clamp(this.distance * Math.exp(event.deltaY * 0.001), 2, 12);
         }, { ...options, passive: false });
+    }
+
+    public get canCaptureMouse(): boolean {
+        return this.mode === 'third' && typeof this.canvas.requestPointerLock === 'function';
+    }
+
+    public get mouseCaptured(): boolean { return document.pointerLockElement === this.canvas; }
+
+    public async toggleMouseCapture(): Promise<void> {
+        if (this.mouseCaptured) {
+            this.releaseMouse();
+            return;
+        }
+        if (!this.canCaptureMouse) throw new Error('Mouse capture is available only in the third-person camera.');
+        this.dragging = undefined;
+        await this.canvas.requestPointerLock();
+    }
+
+    public releaseMouse(): void {
+        if (this.mouseCaptured) document.exitPointerLock();
     }
 
     /** Camera-relative movement heading for the controller. */
@@ -76,6 +109,7 @@ export class CameraRig {
     public setMode(mode: CameraMode, position: THREE.Vector3, heading: number): void {
         const current = Math.atan2(position.x - this.camera.position.x, position.z - this.camera.position.z);
         this.mode = mode;
+        if (!this.canCaptureMouse) this.releaseMouse();
         this.orbit.enabled = mode === 'orbit';
         this.dragging = undefined;
         if (mode === 'orbit') {
@@ -149,7 +183,7 @@ export class CameraRig {
     private shorten(from: THREE.Vector3, to: THREE.Vector3, colliders: readonly Collider[]): THREE.Vector3 {
         const ray = new THREE.Ray(from, to.clone().sub(from).normalize());
         const length = from.distanceTo(to);
-        let nearest = length;
+        let nearest = this.surfaces?.rayDistance(ray, length) ?? length;
         const box = new THREE.Box3();
         const hit = new THREE.Vector3();
         for (const collider of colliders) {
@@ -160,5 +194,5 @@ export class CameraRig {
         return nearest < length ? ray.at(Math.max(0.8, nearest - 0.1), new THREE.Vector3()) : to;
     }
 
-    public dispose(): void { this.abort.abort(); }
+    public dispose(): void { this.releaseMouse(); this.abort.abort(); }
 }

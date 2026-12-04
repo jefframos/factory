@@ -115,7 +115,7 @@ export default class YouTubePlayablePlatform implements IPlatformConnection {
             return;
         }
 
-        if (window.ytgame?.game?.loadData) {
+        if (typeof window.ytgame?.game?.loadData === 'function') {
             log("loadData available - requesting save state");
 
             const raw = await this.loadRaw();

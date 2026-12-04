@@ -1,10 +1,14 @@
 import * as THREE from 'three';
+import { KEY_BINDINGS, onControlModeChange, usesTouchControls } from './Controls';
 
 export interface InputActions {
     jump(): void;
     interact(): void;
     throw(): void;
     cycleCamera(): void;
+    customize(): void;
+    toggleMouseCapture(): void;
+    showControls(): void;
 }
 
 export class PlayerInput {
@@ -13,6 +17,7 @@ export class PlayerInput {
     private readonly analog = new THREE.Vector2();
     private readonly output = new THREE.Vector2();
     private pointer: number | null = null;
+    private touchRunning = false;
     private readonly abort = new AbortController();
 
     public constructor(stick: HTMLElement, knob: HTMLElement, jumpButton: HTMLElement, grabButton: HTMLElement, actions: InputActions) {
@@ -21,6 +26,7 @@ export class PlayerInput {
         const clear = () => {
             this.keys.clear();
             this.analog.set(0, 0);
+            this.touchRunning = false;
             if (this.pointer !== null && stick.hasPointerCapture(this.pointer)) stick.releasePointerCapture(this.pointer);
             this.pointer = null;
             knob.style.transform = '';
@@ -28,20 +34,24 @@ export class PlayerInput {
         const editable = (target: EventTarget | null) => target instanceof HTMLElement
             && (target.matches('input, select, textarea, button') || target.isContentEditable);
         window.addEventListener('keydown', (event) => {
-            if (!this.enabled) return;
+            if (!this.enabled || usesTouchControls()) return;
             if (editable(event.target)) return;
             if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) event.preventDefault();
             if (!event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey) {
-                if (event.code === 'Space') jump();
-                else if (event.code === 'KeyF') actions.interact();
-                else if (event.code === 'KeyQ') actions.throw();
-                else if (event.code === 'KeyC') actions.cycleCamera();
+                if (event.code === KEY_BINDINGS.jump) jump();
+                else if (event.code === KEY_BINDINGS.interact) actions.interact();
+                else if (event.code === KEY_BINDINGS.throw) actions.throw();
+                else if (event.code === KEY_BINDINGS.cycleCamera) actions.cycleCamera();
+                else if (event.code === KEY_BINDINGS.customize) actions.customize();
+                else if (event.code === KEY_BINDINGS.mouseCapture) actions.toggleMouseCapture();
+                else if (event.code === KEY_BINDINGS.help) actions.showControls();
             }
             this.keys.add(event.code);
         }, options);
         window.addEventListener('keyup', (event) => this.keys.delete(event.code), options);
         window.addEventListener('blur', clear, options);
         document.addEventListener('visibilitychange', () => { if (document.hidden) clear(); }, options);
+        onControlModeChange(clear, this.abort.signal);
         const move = (event: PointerEvent) => {
             if (event.pointerId !== this.pointer) return;
             const box = stick.getBoundingClientRect();
@@ -82,10 +92,24 @@ export class PlayerInput {
             this.analog.set(0, 0);
             return this.output.set(0, 0);
         }
+        if (usesTouchControls()) return this.output.copy(this.analog);
         const x = Number(this.keys.has('KeyD') || this.keys.has('ArrowRight')) - Number(this.keys.has('KeyA') || this.keys.has('ArrowLeft'));
         const y = Number(this.keys.has('KeyS') || this.keys.has('ArrowDown')) - Number(this.keys.has('KeyW') || this.keys.has('ArrowUp'));
         if (x || y) return this.output.set(x, y).normalize();
-        return this.output.copy(this.analog);
+        return this.output.set(0, 0);
+    }
+
+    public setAnalog(x: number, y: number): void {
+        if (usesTouchControls()) this.analog.set(x, y).clampLength(0, 1);
+    }
+
+    public get running(): boolean {
+        return this.enabled && (usesTouchControls() ? this.touchRunning
+            : this.keys.has(KEY_BINDINGS.run) || this.keys.has('ShiftRight'));
+    }
+
+    public toggleRunning(): void {
+        if (this.enabled && usesTouchControls()) this.touchRunning = !this.touchRunning;
     }
 
     public dispose(): void {

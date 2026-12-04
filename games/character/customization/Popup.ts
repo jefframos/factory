@@ -1,6 +1,6 @@
 import * as PIXI from 'pixi.js';
 import { loadUiAtlas, loadImageTexture, thumbnailUrl } from './assets';
-import { LABELS, SECTIONS, SECTION_ICONS, type Cosmetic, type Section } from './catalog';
+import { LABELS, SECTIONS, SECTION_ICONS, cosmeticThumbnail, cosmeticsForBody, type Cosmetic, type Section } from './catalog';
 import { WardrobeParts } from './parts';
 import { Preview } from './Preview';
 import { Wardrobe, type Acquisition } from './Wardrobe';
@@ -18,6 +18,14 @@ export const DEFAULT_THEME: CustomizationTheme = {
 export interface PopupMount {
     stage: PIXI.Container;
     screen(): { width: number; height: number };
+}
+export interface CustomizationOptions {
+    /** A single-category focus shop: no category menu or body selector. */
+    section?: Exclude<Section, 'body'>;
+    /** False keeps host gameplay/HUD active. Requires mounting into the host's PIXI stage. */
+    modal?: boolean;
+    /** Show item names. Off for players. */
+    dev?: boolean;
 }
 interface CardPicture { sprite: PIXI.Sprite; key: string; y: number; loading: boolean }
 
@@ -39,7 +47,7 @@ export class CustomizationPopup {
     private readonly buttons = new PIXI.Container();
     private pattern?: PIXI.TilingSprite;
     private status?: PIXI.Text;
-    private section: Section = 'body';
+    private section: Section = 'hair';
     private selected?: Cosmetic;
     private variation?: number;
     private theme: CustomizationTheme;
@@ -71,6 +79,14 @@ export class CustomizationPopup {
     private returnFocus?: HTMLElement;
     private lastSize = '';
     private readonly inertElements = new Map<HTMLElement, boolean>();
+    private options: CustomizationOptions = {};
+    private closeRequested = false;
+
+    public get blocksGameplay(): boolean { return this.isOpen && this.options.modal !== false; }
+
+    public containsPoint(x: number, y: number): boolean {
+        return this.isOpen && (this.blocksGameplay || this.panel.getBounds().contains(x, y));
+    }
 
     public constructor(
         public readonly wardrobe: Wardrobe,
@@ -111,9 +127,16 @@ export class CustomizationPopup {
         } catch (error) { this.error(error); }
     }
 
-    public async open(): Promise<void> {
+    public async open(options: CustomizationOptions = {}): Promise<void> {
         if (this.disposed) throw new Error('Customization popup is disposed');
         if (this.isOpen) return;
+        if (options.modal === false && !this.mount) throw new Error('Non-modal shops require a host PIXI mount');
+        if (options.section && !this.wardrobe.items.some((item) => item.section === options.section
+            && !item.hidden)) {
+            throw new Error(`This character pack has no ${options.section} shop`);
+        }
+        this.options = { ...options };
+        this.closeRequested = false;
         const token = ++this.token;
         this.isOpen = true;
         this.view.visible = true;
@@ -121,7 +144,8 @@ export class CustomizationPopup {
         this.abort = new AbortController();
         window.addEventListener('keydown', (event) => {
             if (!this.isOpen) return;
-            if (event.code === 'Escape') { event.preventDefault(); this.close(); }
+            if (event.code === 'Escape') { event.preventDefault(); this.close(); event.stopImmediatePropagation(); return; }
+            if (!this.blocksGameplay) return;
             if (event.code === 'Tab' && !this.mount) event.preventDefault();
             event.stopImmediatePropagation();
         }, { capture: true, signal: this.abort.signal });
@@ -136,7 +160,7 @@ export class CustomizationPopup {
             canvas.tabIndex = 0;
             canvas.setAttribute('role', 'dialog');
             canvas.setAttribute('aria-modal', 'true');
-            canvas.setAttribute('aria-label', 'Customize avatar. Drag cards to scroll, drag avatar to rotate. Escape closes.');
+            canvas.setAttribute('aria-label', `${options.section ? LABELS[options.section] : 'Customize avatar'}. Drag cards to scroll, drag avatar to rotate. Escape closes.`);
             for (const child of document.body.children) {
                 if (child instanceof HTMLElement && child.tagName !== 'SCRIPT') {
                     this.inertElements.set(child, child.inert);
@@ -157,7 +181,8 @@ export class CustomizationPopup {
             if (!this.isOpen || token !== this.token) return;
             loading.destroy();
             this.preview = new Preview(this.wardrobe.pack);
-            this.section = SECTIONS.find((section) => this.wardrobe.items.some((item) => item.section === section)) ?? 'aura';
+            this.section = options.section ?? SECTIONS.find((section) => section !== 'body'
+                && this.wardrobe.items.some((item) => item.section === section && this.visibleItem(item))) ?? 'aura';
             this.selected = undefined;
             this.scroll = 0;
             this.message = 'Owned: tap to wear. Locked: tap to try on.';
@@ -170,6 +195,7 @@ export class CustomizationPopup {
 
     /** Host-rendered popups call update each frame; the standalone overlay does this with its own ticker. */
     public readonly update = (): void => {
+        if (this.closeRequested && this.isOpen && !this.working && !this.wardrobe.busy) { this.close(); return; }
         if (!this.isOpen || !this.parts) return;
         const size = this.mount?.screen() ?? this.app?.screen;
         if (!size) return;
@@ -203,46 +229,88 @@ export class CustomizationPopup {
         this.panel.removeFromParent();
         ui.clear(this.panel);
         ui.clear(this.view);
-        const backdrop = new PIXI.Graphics().beginFill(0x0b1021, 0.8).drawRect(0, 0, screen.width, screen.height).endFill();
-        backdrop.eventMode = 'static';
-        backdrop.on('pointertap', () => this.close());
-        this.view.addChild(backdrop, this.panel);
+        if (this.blocksGameplay) {
+            const backdrop = new PIXI.Graphics().beginFill(0x0b1021, 0.8).drawRect(0, 0, screen.width, screen.height).endFill();
+            backdrop.eventMode = 'static';
+            backdrop.on('pointertap', () => this.close());
+            this.view.addChild(backdrop);
+        }
+        this.view.addChild(this.panel);
         const portrait = screen.height > screen.width * 1.05;
-        this.width = portrait ? 700 : 1100;
-        const scale = Math.min((screen.width - 20) / this.width, (screen.height - 20) / (portrait ? 1000 : 620), 1.3);
-        this.height = Math.min(portrait ? 1700 : 820, (screen.height - 20) / scale);
+        const focused = !!this.options.section;
+        const topInset = focused ? Math.max(24, screen.height * 0.16) : Math.max(24, screen.height * 0.09);
+        const availableHeight = screen.height * (focused ? 0.64 : 0.82);
+        this.width = focused ? 700 : portrait ? 700 : 1100;
+        const scale = Math.min((focused ? screen.width - 20 : screen.width * 0.92) / this.width,
+            availableHeight / (focused ? 720 : portrait ? 1000 : 620), 1.3);
+        this.height = focused ? 720 : Math.min(portrait ? 1700 : 820, availableHeight / scale);
         this.panel.scale.set(scale);
-        this.panel.position.set((screen.width - this.width * scale) / 2, (screen.height - this.height * scale) / 2);
+        this.panel.position.set((screen.width - this.width * scale) / 2, topInset + (availableHeight - this.height * scale) / 2);
         const master = PIXI.utils.string2hex(this.theme.masterColor);
-        const back = ui.frame('CardFrame03_n_Bg', [30, 29, 30, 33], this.width, this.height, 0.8);
-        back.position.set(0, 0);
-        back.tint = master;
+        const back = ui.panelFrame(this.width, this.height, master);
         back.eventMode = 'static';
         back.on('pointerdown', (event) => event.stopPropagation());
         this.panel.addChild(back);
         const texture = this.customPattern ?? (this.theme.pattern === 'none' ? undefined : ui.texture(`Pattern_${this.theme.pattern}`));
         if (texture) {
-            const patternMask = new PIXI.Graphics().beginFill(0xffffff).drawRoundedRect(9, 9, this.width - 18, this.height - 18, 30).endFill();
-            this.pattern = new PIXI.TilingSprite(texture, this.width - 18, this.height - 18);
-            this.pattern.position.set(9, 9);
-            this.pattern.alpha = this.theme.patternOpacity;
-            this.pattern.mask = patternMask;
-            this.pattern.eventMode = 'none';
-            this.panel.addChild(this.pattern, patternMask);
+            this.pattern = ui.panelPattern(this.panel, this.width, this.height, this.theme.patternOpacity, texture);
         }
-        const title = ui.text('CUSTOMIZE', 36);
-        title.position.set(this.width / 2, 38);
-        this.panel.addChild(title);
-        const close = new PIXI.Container();
-        close.addChild(ui.sprite('Button_Round06_Red', 54), ui.sprite('Icon_Close02', 26));
+        const ribbonY = Math.max(-26, (2 - this.panel.y) / scale);
+        const heading = this.options.section === 'headAccessories' ? 'HEAD ACCESSORIES'
+            : this.options.section === 'handAccessories' ? 'HAND ACCESSORIES'
+            : this.options.section ? LABELS[this.options.section].toUpperCase() : 'CUSTOMIZE';
+        const { ribbon, title } = ui.ribbonTitle(heading, this.width, ribbonY);
+        ribbon.name = 'wardrobe-title-ribbon';
+        title.name = 'wardrobe-title';
+        this.panel.addChild(ribbon, title);
+        const close = ui.closeButton('wardrobe-close', () => this.close());
         close.position.set(this.width - 40, 38);
-        this.tap(close, () => this.close());
         this.panel.addChild(close);
 
-        const previewRect = portrait
-            ? new PIXI.Rectangle(18, 78, 410, 340)
-            : new PIXI.Rectangle(18, 80, 264, this.height - 106);
+        const bodies = focused ? [] : this.wardrobe.items.filter((item) => item.section === 'body' && this.visibleItem(item));
+        const sections = focused ? [] : SECTIONS.filter((section) => section !== 'body'
+            && this.wardrobe.items.some((item) => item.section === section && this.visibleItem(item)));
+        const tabColumns = portrait ? 2 : Math.max(1, Math.min(4, sections.length));
+        const tabHeight = portrait ? Math.max(68, 44 / scale) : 38;
+        const tabGap = portrait ? 10 : 6;
+        const tabStep = tabHeight + (portrait ? 10 : 4);
+        const tabTop = 80;
+        const tabBottom = tabTop + Math.ceil(sections.length / tabColumns) * tabStep - (portrait ? 10 : 4);
+        const bodyHeight = portrait ? tabHeight : 60;
+        const previewY = bodies.length ? 80 + bodyHeight + 16 : 80;
+        const previewRect = focused
+            ? new PIXI.Rectangle(18, previewY, 178, 300)
+            : portrait
+            ? new PIXI.Rectangle(18, previewY, 332, Math.max(280, tabBottom - previewY))
+            : new PIXI.Rectangle(18, previewY, 264, this.height - previewY - 26);
+        if (bodies.length) {
+            const bodyWidth = (previewRect.width - 10 * (bodies.length - 1)) / bodies.length;
+            bodies.forEach((item, index) => {
+                const toggle = new PIXI.Container();
+                toggle.name = `body:${item.look.body}`;
+                const active = this.wardrobe.wearing(item);
+                toggle.addChild(ui.button(active ? 'Green' : 'Blue', bodyWidth, bodyHeight));
+                const icon = ui.sprite(item.look.body === 'girl' ? 'Category_Girl' : 'Category_Boy', 28);
+                icon.position.set(-bodyWidth / 2 + 25, -2);
+                const label = ui.text(item.label, 25, 0xffffff, bodyWidth - 54);
+                label.position.set(17, -2);
+                toggle.addChild(icon, label);
+                toggle.alpha = active ? 1 : 0.8;
+                toggle.position.set(previewRect.x + bodyWidth / 2 + index * (bodyWidth + 10), 80 + bodyHeight / 2);
+                toggle.hitArea = new PIXI.RoundedRectangle(-bodyWidth / 2, -bodyHeight / 2, bodyWidth, bodyHeight, 18);
+                this.tap(toggle, () => { void this.operation(async () => {
+                    this.selected = undefined;
+                    this.variation = undefined;
+                    await this.wardrobe.equip(item);
+                    this.scroll = 0;
+                    await this.preview?.show(this.wardrobe.snapshot());
+                    this.say(`${item.label} equipped.`);
+                }); });
+                this.panel.addChild(toggle);
+            });
+        }
         const previewBack = ui.frame('CardFrame03_n_InnerBg', [16, 16, 16, 16], previewRect.width, previewRect.height, 0.7);
+        previewBack.name = 'wardrobe-preview';
         previewBack.position.set(previewRect.x, previewRect.y);
         previewBack.tint = 0x182b48;
         previewBack.alpha = 0.45;
@@ -273,22 +341,25 @@ export class CustomizationPopup {
         hint.position.set(previewRect.x + previewRect.width / 2, previewRect.bottom - 12);
         this.panel.addChild(hint);
 
-        this.gridX = portrait ? 18 : 300;
+        this.gridX = focused ? 212 : portrait ? 18 : 300;
         this.gridWidth = this.width - this.gridX - 18;
-        this.columns = portrait ? 4 : 5;
-        const tabY = 99;
-        const sections = SECTIONS.filter((section) => this.wardrobe.items.some((item) => item.section === section));
-        const tabColumns = portrait ? 1 : Math.min(4, sections.length);
-        const tabWidth = portrait ? this.width - previewRect.right - 32 : (this.gridWidth - (tabColumns - 1) * 6) / tabColumns;
-        const tabStep = portrait ? Math.min(43, (previewRect.height - 28) / sections.length) : 42;
-        const tabStartX = portrait ? previewRect.right + 14 : this.gridX;
-        const tabStartY = portrait ? previewRect.y + 20 : tabY;
+        this.columns = focused ? 3 : portrait ? 4 : 5;
+        const tabStartX = portrait ? previewRect.right + 18 : this.gridX;
+        const tabWidth = (this.width - tabStartX - 18 - (tabColumns - 1) * tabGap) / tabColumns;
         sections.forEach((section, index) => {
             const tab = new PIXI.Container();
-            const face = ui.frame('CardFrame03_n_Bg', [30, 29, 30, 33], tabWidth, Math.min(38, tabStep - 4), 0.4);
-            face.tint = section === this.section ? 0xf6c84c : 0x253c63;
-            tab.addChild(face, ui.text(LABELS[section].toUpperCase(), 21, section === this.section ? 0xfff1b1 : 0xffffff, tabWidth - 12));
-            tab.position.set(tabStartX + tabWidth / 2 + (index % tabColumns) * (tabWidth + 6), tabStartY + Math.floor(index / tabColumns) * tabStep);
+            tab.name = `section:${section}`;
+            const active = section === this.section;
+            tab.addChild(ui.button(active ? 'Yellow' : 'Blue', tabWidth, tabHeight));
+            const icon = ui.sprite(SECTION_ICONS[section] ?? 'Wardrobe_None', portrait ? Math.min(42, tabHeight * 0.48) : 25);
+            icon.position.set(portrait ? 0 : -tabWidth / 2 + 24, portrait ? -13 : -2);
+            const label = ui.text(LABELS[section], portrait ? 20 : 21, 0xffffff, tabWidth - (portrait ? 12 : 54));
+            label.position.set(portrait ? 0 : 17, portrait ? Math.min(24, tabHeight / 2 - 16) : -2);
+            tab.addChild(icon, label);
+            tab.alpha = active ? 1 : 0.85;
+            tab.hitArea = new PIXI.RoundedRectangle(-tabWidth / 2, -tabHeight / 2, tabWidth, tabHeight, 18);
+            tab.position.set(tabStartX + tabWidth / 2 + (index % tabColumns) * (tabWidth + tabGap),
+                tabTop + tabHeight / 2 + Math.floor(index / tabColumns) * tabStep);
             this.tap(tab, () => {
                 this.section = section;
                 this.selected = undefined;
@@ -298,10 +369,10 @@ export class CustomizationPopup {
             });
             this.panel.addChild(tab);
         });
-        this.gridY = portrait ? previewRect.bottom + 12 : tabY + Math.ceil(sections.length / tabColumns) * tabStep - 14;
+        this.gridY = focused ? 80 : portrait ? Math.max(previewRect.bottom, tabBottom) + 12 : tabBottom + 14;
         const hasActions = this.selected && !this.wardrobe.wearing(this.selected);
         this.footerY = this.height - (hasActions ? 105 : 49);
-        this.gridHeight = this.footerY - this.gridY - (this.selected?.variations ? 78 : this.selected ? 23 : 8);
+        this.gridHeight = this.footerY - this.gridY - (this.selected?.variations ? 78 : this.selected && this.options.dev ? 23 : 8);
         this.mask.clear().beginFill(0xffffff).drawRect(this.gridX - 4, this.gridY, this.gridWidth + 8, this.gridHeight).endFill();
         this.cards.mask = this.mask;
         this.panel.addChild(this.mask, this.cards, this.scrollbar, this.buttons);
@@ -313,6 +384,7 @@ export class CustomizationPopup {
         this.panel.eventMode = 'static';
         this.panel.removeAllListeners();
         this.panel.on('pointerdown', (event: PIXI.FederatedPointerEvent) => {
+            event.stopPropagation();
             const point = this.panel.toLocal(event.global);
             if (point.x < this.gridX || point.y < this.gridY || point.y > this.gridY + this.gridHeight) return;
             this.drag = { pointer: event.pointerId, y: point.y, scroll: this.scroll, moved: false };
@@ -347,9 +419,11 @@ export class CustomizationPopup {
         const gap = 9;
         const columns = this.columns;
         this.cardWidth = (this.gridWidth - gap * (columns - 1)) / columns;
-        const items = this.wardrobe.items.filter((item) => item.section === this.section && !item.hidden);
+        const body = this.wardrobe.snapshot().look.body;
+        const items = cosmeticsForBody(this.wardrobe.items.filter((item) => item.section === this.section && this.visibleItem(item)), body);
         for (const [index, item] of items.entries()) {
             const card = new PIXI.Container();
+            card.name = `cosmetic:${item.id}`;
             const owned = this.wardrobe.owns(item);
             const wearing = this.wardrobe.wearing(item);
             const selected = this.selected === item;
@@ -359,9 +433,10 @@ export class CustomizationPopup {
             card.addChild(face);
             const picture = new PIXI.Sprite(PIXI.Texture.EMPTY);
             picture.anchor.set(0.5);
-            picture.y = -22;
+            picture.y = this.options.dev ? -22 : -10;
             picture.alpha = owned ? 1 : 0.6;
-            const url = item.thumbnail ? thumbnailUrl(item.thumbnail) : undefined;
+            const thumbnail = cosmeticThumbnail(item, body);
+            const url = thumbnail ? thumbnailUrl(thumbnail) : undefined;
             if (url) {
                 this.pictures.push({ sprite: picture, key: url, y: Math.floor(index / columns) * (this.cardHeight + gap), loading: false });
             } else if (item.color && (item.section === 'top' || item.section === 'pants')) {
@@ -372,6 +447,22 @@ export class CustomizationPopup {
                 art.y = -22;
                 art.alpha = owned ? 1 : 0.65;
                 card.addChild(art);
+            } else if (item.colors && item.colors.length > 1) {
+                const swatch = new PIXI.Graphics();
+                const steps = 40;
+                for (let step = 0; step < steps; step++) {
+                    const t = step / (steps - 1) * (item.colors.length - 1);
+                    const index = Math.min(item.colors.length - 2, Math.floor(t));
+                    const blend = t - index;
+                    const start = PIXI.utils.hex2rgb(PIXI.utils.string2hex(item.colors[index]));
+                    const end = PIXI.utils.hex2rgb(PIXI.utils.string2hex(item.colors[index + 1]));
+                    const color = PIXI.utils.rgb2hex(start.map((value, i) => value + (end[i] - value) * blend));
+                    const y = -54 + step * 64 / steps;
+                    const halfWidth = Math.sqrt(Math.max(0, 32 ** 2 - (y + 22 + 32 / steps) ** 2));
+                    swatch.beginFill(color).drawRect(-halfWidth, y, halfWidth * 2, 64 / steps + 0.5).endFill();
+                }
+                swatch.lineStyle(3, 0xffffff, 0.9).drawCircle(0, -22, 32);
+                card.addChild(swatch);
             } else if (item.color) {
                 const color = new PIXI.Graphics().lineStyle(3, 0xffffff, 0.9).beginFill(PIXI.utils.string2hex(item.color)).drawCircle(0, -22, 29).endFill();
                 card.addChild(color);
@@ -380,9 +471,18 @@ export class CustomizationPopup {
                 picture.scale.set(84 / Math.max(picture.texture.width, picture.texture.height));
             }
             card.addChild(picture);
-            const label = ui.text(item.label, 20, 0xffffff, this.cardWidth - 16);
-            label.position.set(0, this.cardHeight / 2 - 49);
-            card.addChild(label);
+            if (item.preferredBody) {
+                const badge = ui.sprite(item.preferredBody === 'girl' ? 'Category_Girl' : 'Category_Boy', 23);
+                badge.name = `style:${item.preferredBody}`;
+                badge.position.set(-this.cardWidth / 2 + 20, -this.cardHeight / 2 + 21);
+                card.addChild(badge);
+            }
+            if (this.options.dev) {
+                const label = ui.text(item.label, 20, 0xffffff, this.cardWidth - 16);
+                label.name = 'item-name';
+                label.position.set(0, this.cardHeight / 2 - 49);
+                card.addChild(label);
+            }
             const state = new PIXI.Container();
             state.addChild(ui.button(!owned ? 'Yellow' : wearing ? 'Green' : 'Blue', this.cardWidth - 16, 31),
                 ui.text(wearing ? 'WEARING' : owned ? 'OWNED' : `${item.price ?? 'REWARD'}`, 21, 0xffffff, this.cardWidth - 25));
@@ -459,11 +559,11 @@ export class CustomizationPopup {
                         await this.wardrobe.equip(item, index);
                         await this.preview?.show(this.wardrobe.snapshot());
                     } else await this.preview?.show(this.wardrobe.preview(item, index));
-                    this.say(`${item.label}: ${variation.label}${this.wardrobe.owns(item) ? '' : ' (try-on)'}`);
+                    this.say(this.itemMessage(item, `${variation.label}${this.wardrobe.owns(item) ? '' : ' (try-on)'}`));
                 }); });
                 this.buttons.addChild(chip);
             });
-        } else if (item) {
+        } else if (item && this.options.dev) {
             const info = ui.text(item.label, 22, 0xffffff, this.gridWidth);
             info.position.set(this.gridX + this.gridWidth / 2, this.footerY - 5);
             this.buttons.addChild(info);
@@ -482,7 +582,7 @@ export class CustomizationPopup {
                 actions.push({ label: 'WEAR', color: 'Green', run: async () => {
                     await this.wardrobe.equip(item, this.variation);
                     await this.preview?.show(this.wardrobe.snapshot());
-                    this.say(`${item.label} equipped.`);
+                    this.say(this.itemMessage(item, 'equipped.'));
                 } });
             }
         }
@@ -491,6 +591,7 @@ export class CustomizationPopup {
         const total = actions.length * (width + gap) - gap;
         actions.forEach((action, index) => {
             const button = new PIXI.Container();
+            button.name = `action:${action.label}`;
             button.addChild(ui.button(action.color, width, 44));
             const label = ui.text(action.label, 23, 0xffffff, width - (action.icon ? 45 : 14));
             label.position.set(action.icon ? 16 : 0, -3);
@@ -519,16 +620,23 @@ export class CustomizationPopup {
             if (this.wardrobe.owns(item)) {
                 await this.wardrobe.equip(item);
                 await this.preview?.show(this.wardrobe.snapshot());
-                this.say(`${item.label} equipped.`);
+                this.say(this.itemMessage(item, 'equipped.'));
             } else {
                 await this.preview?.show(this.wardrobe.preview(item));
-                this.say(`Trying ${item.label}. Not equipped or saved.`);
+                this.say(this.itemMessage(item, 'Try-on only. Buy to wear and save.'));
             }
         });
     }
     private async acquire(item: Cosmetic, method: Acquisition): Promise<void> {
         this.say(method === 'currency' ? 'Confirming purchase...' : 'Waiting for rewarded ad...');
-        this.say(await this.wardrobe.acquire(item, method) ? `${item.label} unlocked. Tap Wear to equip.` : 'Cancelled. Nothing was unlocked.');
+        if (await this.wardrobe.acquire(item, method, this.variation)) {
+            await this.preview?.show(this.wardrobe.snapshot());
+            this.say(this.itemMessage(item, 'Unlocked and equipped.'));
+        } else this.say('Cancelled. Nothing was unlocked.');
+    }
+    private visibleItem(item: Cosmetic): boolean { return !item.hidden; }
+    private itemMessage(item: Cosmetic, message: string): string {
+        return this.options.dev ? `${item.label}: ${message}` : message;
     }
     private async operation(task: () => Promise<void>): Promise<void> {
         if (this.working) return;
@@ -537,7 +645,10 @@ export class CustomizationPopup {
         try { await task(); } catch (error) { this.error(error); }
         finally {
             this.working = false;
-            if (!this.disposed && this.isOpen) this.build();
+            if (!this.disposed && this.isOpen) {
+                if (this.closeRequested) this.close();
+                else this.build();
+            }
         }
     }
     private say(message: string, error = false): void {
@@ -555,7 +666,11 @@ export class CustomizationPopup {
     }
     public close(): void {
         if (!this.isOpen) return;
-        if (this.working || this.wardrobe.busy) { this.say('Please wait for the current operation.'); return; }
+        if (this.working || this.wardrobe.busy) {
+            this.closeRequested = true;
+            this.say('Finishing the current operation...');
+            return;
+        }
         this.release();
         this.toggled(false);
         this.returnFocus?.focus();

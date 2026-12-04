@@ -9,6 +9,7 @@ import * as PIXI from 'pixi.js';
 import gsap from 'gsap';
 import { LuckyWheel, wheelArt, type WheelPrize } from './LuckyWheel';
 import { smoothPill, greenPill } from '../SmoothPill';
+import { bakedIcon } from '../BakedIcon';
 
 /** The little wheel shows the prizes' icons only (their words don't read that small). */
 const iconsOnly = (prizes: WheelPrize[]): WheelPrize[] => prizes.map((prize) => ({ ...prize, label: '' }));
@@ -25,16 +26,15 @@ export class LuckyWheelButton extends PIXI.Container {
     /** `size`: across (px); `font`: the words'; `freeText`: on the green button while a spin's free. */
     constructor(prizes: WheelPrize[], private readonly size: number, font: string, freeText = 'FREE') {
         super();
-        this.mini = new LuckyWheel(iconsOnly(prizes));
+        this.mini = new LuckyWheel(iconsOnly(prizes), undefined, size / 940);
         this.mini.scale.set(size / 940);
         this.mini.setButton(false, '');
         this.mini.eventMode = 'none';
         const badge = new PIXI.Sprite(wheelArt('Button_Round06_Red'));
         badge.anchor.set(0.5);
         badge.scale.set(34 / 94);
-        const mark = new PIXI.Sprite(wheelArt('Icon_Exclamation'));
-        mark.anchor.set(0.5);
-        mark.scale.set(0.75);
+        // (Its art is 15 x 29: three quarters of it, a fixed size; read off the texture it can still be loading, 1 px.)
+        const mark = bakedIcon(wheelArt('Icon_Exclamation'), 22);
         mark.y = -2;
         const bounce = new PIXI.Container();
         bounce.addChild(badge, mark);

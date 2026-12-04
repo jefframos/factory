@@ -35,6 +35,8 @@ export const rewindKnown = (): boolean => WallProgress.best >= MEDAL.wall || Wal
 // ---------------------------------------------------------------- the button
 
 export class RewindButton extends PIXI.Container {
+    /** Its size at rest (the HUD's left column shrinks it); a tap's pop comes back to it. */
+    public rest = 1;
     private readonly focus = frame('ItemFrame_FocusLine', [36, 35, 36, 35], BUTTON.size + 14, BUTTON.size + 14);
     private readonly medal = sprite('ItemIcon_Badge_Gold', BUTTON.icon);
     private readonly medalScale = this.medal.scale.x;
@@ -99,8 +101,8 @@ export class RewindButton extends PIXI.Container {
     public got(count: number): void {
         this.shown += count;
         gsap.killTweensOf(this.scale);
-        this.scale.set(1.22);
-        gsap.to(this.scale, { x: 1, y: 1, duration: 0.45, ease: 'elastic.out(1, 0.4)' });
+        this.scale.set(1.22 * this.rest);
+        gsap.to(this.scale, { x: this.rest, y: this.rest, duration: 0.45, ease: 'elastic.out(1, 0.4)' });
     }
 
     /** `flying`: some are on their way (not counted till they're here). */
@@ -138,6 +140,7 @@ export interface FlyLook {
     ring: number;
 }
 const MEDAL_FLY: FlyLook = { icon: 'ItemIcon_Badge_Gold', glow: 0xffd23c, label: 0xffe14a, stroke: 0x7a3a00, ring: 0xfff3b0 };
+export const BRICK_FLY: FlyLook = { icon: 'Wall_brick', glow: 0xff8a4a, label: 0xffd0a8, stroke: 0x5a1e08, ring: 0xffd9c0 };
 export const GEM_FLY: FlyLook = { icon: 'ItemIcon_Gem_Diamond_Purple', glow: 0xb46bff, label: 0xe6b8ff, stroke: 0x3a0f6a, ring: 0xeed8ff };
 
 export class MedalFly extends PIXI.Container {
@@ -149,7 +152,7 @@ export class MedalFly extends PIXI.Container {
         glow.tint = look.glow;
         const big = sprite(look.icon, FLY.big);
         const size = big.scale.x;
-        const label = text(`+${count}`, 84, look.label, look.stroke, 13);
+        const label = text(`+${short(count)}`, 84, look.label, look.stroke, 13);
         for (const child of [rays, glow, big]) child.position.copyFrom(from);
         label.position.set(from.x, from.y + FLY.big * 0.62);
         this.addChild(rays, glow, big, label);

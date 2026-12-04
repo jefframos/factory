@@ -206,6 +206,8 @@ export function paintMetal(model: THREE.Object3D, color: string, glow: number): 
         }
         mesh.geometry.setAttribute('color', new THREE.BufferAttribute(painted, 3));
         const material = mesh.material as THREE.MeshStandardMaterial;
+        // (Its colour's in the vertices: the material's own white, whatever a holo blade left on it.)
+        material.color.set(0xffffff);
         material.roughness = glow > 0 ? 0.35 : 0.6;
         material.emissive.copy(tint).multiplyScalar(glow * 0.25);
     });

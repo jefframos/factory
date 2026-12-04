@@ -54,6 +54,8 @@ export default class PokiPlatform implements IPlatformConnection {
         await Promise.resolve();
     }
 
+    public async firstFrameReady(): Promise<void> {}
+
     public async loadFinished(): Promise<void> {
         console.debug("Poki Platform: Load finished.");
         PokiSDK.gameLoadingFinished();
@@ -73,8 +75,8 @@ export default class PokiPlatform implements IPlatformConnection {
         // Example Poki SDK commercial break
         if (window['PokiSDK']) {
             SoundManager.instance.muteAllSounds()
-            await window['PokiSDK'].commercialBreak();
-            SoundManager.instance.restoreSound()
+            try { await window['PokiSDK'].commercialBreak(); }
+            finally { SoundManager.instance.restoreSound(); }
         } else {
             await Promise.resolve();
         }

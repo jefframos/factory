@@ -63,6 +63,7 @@ import gsap from 'gsap';
 import PlatformHandler from 'core/platforms/PlatformHandler';
 import { Gameplay } from '../data/Gameplay';
 import { Interstitial, INTERSTITIAL } from '../ads/Interstitial';
+import { REWARDED_BOOSTS } from '../ui/DigHud';
 import { DigWheel, DIG_WHEEL, DIG_CHEST } from '../ui/DigWheel';
 import { LuckyWheel } from 'core/ui/wheel/LuckyWheel';
 import { RewardChest, REWARD_CHEST } from 'core/ui/chest/RewardChest';
@@ -128,7 +129,8 @@ const MAX_FRAME_SEC = 0.1;
 const STEP_DISTANCE = 0.9;
 /** Commercial breaks (after a BUY tap only): at most one this often, and none this soon after the session starts. */
 /** A level's interstitial: this long after its fanfare (s). */
-const DIG_AD_PAUSE = { levelDelay: 1.6 };
+/** After a level / a new zone / an achievement paid: the wait (s) before its interstitial, so the moment plays first. */
+const DIG_AD_PAUSE = { levelDelay: 1.6, zoneDelay: 1.6, taskDelay: 1.8 };
 const AD_BREAK_COOLDOWN_MS = 3 * 60 * 1000;
 /** Wait after the BUY tap, so the purchase's fanfare plays before the break. */
 const AD_BREAK_DELAY_MS = 900;
@@ -324,6 +326,7 @@ export default class DigScene extends ThreeScene {
                 },
                 surge: () => this.openChest('power', this.currentZone, true),
                 moneyAt: () => this.hud.moneyPoint(),
+                spot: (width, above, chestGap, chestBelow) => this.hud.sideSpot(width, above, chestGap, chestBelow),
                 hold: (amount) => this.hud.holdSale(amount, 0),
                 release: (amount) => this.hud.releaseSale(amount, 0),
             }, () => this.hud.busy || this.tractorOfferOpen);
@@ -534,6 +537,11 @@ export default class DigScene extends ThreeScene {
             DigProgress.addXp(DIG.levels.xp.zone * zone);
             this.hud.say(t('newZone', { name }), 0x8fe3ff);
             DigAudio.play('quest');
+            // (A new zone: a natural pause, an interstitial once it's been said.)
+            const id = DIG.zones[zone].id;
+            gsap.delayedCall(DIG_AD_PAUSE.zoneDelay, () => {
+                if (!this.sceneDestroyed && DigProgress.tutorialOver && !this.hud.busy) void Interstitial.show('area', id);
+            });
         } else {
             this.hud.say(name, 0xd8e6f0);
         }
@@ -548,6 +556,9 @@ export default class DigScene extends ThreeScene {
         panel.toggle(INTERSTITIAL, 'on', { label: 'Interstitials' });
         panel.toggle(INTERSTITIAL, 'onClose', { label: 'Interstitial: a window closed' });
         panel.toggle(INTERSTITIAL, 'onLevel', { label: 'Interstitial: a level reached' });
+        panel.toggle(INTERSTITIAL, 'onArea', { label: 'Interstitial: a new zone reached' });
+        panel.toggle(INTERSTITIAL, 'onTask', { label: 'Interstitial: an achievement done' });
+        panel.toggle(REWARDED_BOOSTS, 'on', { label: 'Power-ups: a level for a video (no cash)' });
         panel.toggle(INTERSTITIAL, 'onBuy', { label: 'Interstitial: after a buy (old, 3 min apart)' });
         panel.monitor('Interstitials asked', () => Interstitial.asked);
         panel.toggle(DIG_WHEEL, 'on', { label: 'Lucky wheel' });
@@ -1081,7 +1092,13 @@ export default class DigScene extends ThreeScene {
         this.achievementsIn -= delta;
         if (this.achievementsIn <= 0 && !this.hud.busy && !this.leaving && DigProgress.tutorialOver) {
             this.achievementsIn = ACHIEVEMENTS_SEC;
-            this.hud.payAchievements();
+            const done = this.hud.payAchievements();
+            // (A task done and paid: an interstitial once the cash has flown in.)
+            if (done) {
+                gsap.delayedCall(DIG_AD_PAUSE.taskDelay, () => {
+                    if (!this.sceneDestroyed && !this.hud.busy) void Interstitial.show('task', done);
+                });
+            }
         }
         const card = this.skinOffer;
         const { offered } = card;

@@ -2,8 +2,16 @@ import SoundManager from "core/audio/SoundManager";
 import { IPlatformConnection } from "./IPlatformConnection";
 import PlatformHandler from "./PlatformHandler";
 
+declare global {
+    interface Window {
+        GD_OPTIONS?: { gameId: string; onEvent(event: { name: string }): void };
+        gdsdk?: { showAd(type?: string): Promise<void> };
+    }
+}
+
 export default class GameDistributionPlatform implements IPlatformConnection {
     public isGameplayActive = false;
+    private rewardReceived = false;
     constructor() {
     }
 
@@ -42,7 +50,7 @@ export default class GameDistributionPlatform implements IPlatformConnection {
             // GD requires global options to be set before the script loads
             window["GD_OPTIONS"] = {
                 gameId: PlatformHandler.GAME_ID,
-                onEvent: (event: any) => {
+                onEvent: (event) => {
                     switch (event.name) {
                         case "SDK_READY":
                             console.log("GD SDK loaded successfully");
@@ -51,6 +59,9 @@ export default class GameDistributionPlatform implements IPlatformConnection {
                         case "SDK_ERROR":
                             console.error("Failed to load GD SDK");
                             reject(new Error("GD SDK Error"));
+                            break;
+                        case "SDK_REWARDED_WATCH_COMPLETE":
+                            this.rewardReceived = true;
                             break;
                     }
                 },
@@ -75,6 +86,8 @@ export default class GameDistributionPlatform implements IPlatformConnection {
         await Promise.resolve();
     }
 
+    public async firstFrameReady(): Promise<void> {}
+
     public async initialize(): Promise<void> {
         console.debug("GD Platform: Initializing...");
         await this.startLoadSDK();
@@ -84,40 +97,26 @@ export default class GameDistributionPlatform implements IPlatformConnection {
         console.debug("GD Platform: Showing commercial break...");
         if (window["gdsdk"] && typeof window["gdsdk"].showAd === "function") {
             SoundManager.instance.muteAllSounds();
-
-            return new Promise((resolve) => {
-                window["gdsdk"].showAd()
-                    .then(() => {
-                        SoundManager.instance.restoreSound();
-                        resolve();
-                    })
-                    .catch(() => {
-                        SoundManager.instance.restoreSound();
-                        resolve(); // Resolve anyway to not break game flow
-                    });
-            });
+            try { await window.gdsdk.showAd(); }
+            finally { SoundManager.instance.restoreSound(); }
         }
         return Promise.resolve();
     }
 
-    public async showRewardedVideo(): Promise<void> {
+    public async showRewardedVideo(): Promise<boolean> {
         console.debug("GD Platform: Showing rewarded video...");
-        if (window["gdsdk"] && typeof window["gdsdk"].preloadAd === "function") {
+        if (window.gdsdk) {
             SoundManager.instance.muteAllSounds();
-
-            return new Promise((resolve) => {
-                window["gdsdk"].showAd("rewarded")
-                    .then(() => {
-                        SoundManager.instance.restoreSound();
-                        resolve();
-                    })
-                    .catch(() => {
-                        SoundManager.instance.restoreSound();
-                        resolve();
-                    });
-            });
+            this.rewardReceived = false;
+            try {
+                await window.gdsdk.showAd("rewarded");
+                return this.rewardReceived;
+            } finally {
+                SoundManager.instance.restoreSound();
+            }
         }
-        return Promise.resolve();
+        console.warn("GD Platform: Rewarded video unavailable; SDK not loaded.");
+        return false;
     }
 
     public async setPlayerScore(score: number): Promise<void> {

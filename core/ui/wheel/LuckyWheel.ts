@@ -13,6 +13,7 @@
 
 import * as PIXI from 'pixi.js';
 import gsap from 'gsap';
+import { bakedIcon, smoothDownscale } from '../BakedIcon';
 import Roulette_Button from './assets/Roulette_Button.png';
 import Roulette_Edge from './assets/Roulette_Edge.png';
 import Roulette_Edge_InnerShadow from './assets/Roulette_Edge_InnerShadow.png';
@@ -42,6 +43,9 @@ export interface WheelPrize {
     icon?: PIXI.Texture | string;
     weight: number;
     color?: number;
+    labelSize?: number;
+    iconSize?: number;
+    shine?: boolean;
 }
 
 /** How it looks: the pockets' two colours in turn, the dividers', the inner shadow's, the words' font and colours. */
@@ -76,8 +80,15 @@ const ART = { reach: 425, rimScale: 2, hubX: 0.4935, hubY: 0.796, iconAt: -318, 
 export class LuckyWheel extends PIXI.Container {
     /** Loads the wheel's art (once; before building one). */
     public static load(): Promise<unknown> {
-        return PIXI.Assets.load(Object.values(urls));
+        // (Mipmapped: the little wheel on the HUD draws this ~940 px art at a tenth of it.)
+        return PIXI.Assets.load(Object.values(urls)).then((loaded) => {
+            for (const url of Object.values(urls)) smoothDownscale(PIXI.Texture.from(url));
+            return loaded;
+        });
     }
+
+    /** How big the wheel ends up on screen (its container's scale): its icons are baked down for it. */
+    private shown = 1;
 
     /** Each divider passing the pointer while it turns (a click). */
     public onTick: (() => void) | null = null;
@@ -97,8 +108,10 @@ export class LuckyWheel extends PIXI.Container {
     private prizes: WheelPrize[] = [];
     private turningNow = false;
 
-    constructor(prizes: WheelPrize[], private readonly look: LuckyWheelLook = LUCKY_WHEEL_LOOK) {
+    /** `shown`: the scale it'll be drawn at (the HUD's little one: ~0.1), so its icons are baked for that. */
+    constructor(prizes: WheelPrize[], private readonly look: LuckyWheelLook = LUCKY_WHEEL_LOOK, shown = 1) {
         super();
+        this.shown = shown;
         const rim = new PIXI.Sprite(wheelArt('Roulette_Edge'));
         rim.anchor.set(0.5);
         rim.scale.set(ART.rimScale);
@@ -154,21 +167,30 @@ export class LuckyWheel extends PIXI.Container {
             this.backs.push(back);
             this.tints.push(back.tint as number);
             const prizeArt = new PIXI.Container();
+            if (prize?.shine) {
+                const shine = new PIXI.Sprite(wheelArt('Image_Effect_Rotate'));
+                shine.name = `wheel-prize-shine:${prize.id}`;
+                shine.anchor.set(0.5);
+                shine.y = ART.iconAt;
+                shine.tint = 0xffe994;
+                shine.alpha = 0.75;
+                shine.scale.set((prize.iconSize ?? ART.icon) * 1.65 / Math.max(1, shine.texture.width));
+                prizeArt.addChild(shine);
+            }
             if (prize?.icon) {
-                const icon = typeof prize.icon === 'string' ? PIXI.Sprite.from(prize.icon) : new PIXI.Sprite(prize.icon);
-                icon.anchor.set(0.5);
-                const fit = () => icon.scale.set(ART.icon / Math.max(1, icon.texture.width, icon.texture.height));
-                fit();
-                if (!icon.texture.baseTexture.valid) icon.texture.baseTexture.once('loaded', fit);
+                const size = prize.iconSize ?? ART.icon;
+                const icon = bakedIcon(prize.icon, size, size * this.shown);
+                icon.name = `wheel-prize-icon:${prize.id}`;
                 icon.y = ART.iconAt;
                 prizeArt.addChild(icon);
             }
             if (prize?.label) {
                 const words = new PIXI.Text(prize.label, {
-                    fontFamily: this.look.font, fontSize: ART.label, fill: this.look.labelColor,
+                    fontFamily: this.look.font, fontSize: prize.labelSize ?? ART.label, fill: this.look.labelColor,
                     stroke: this.look.labelStroke, strokeThickness: 10, fontWeight: '900',
                 });
                 words.anchor.set(0.5);
+                words.name = `wheel-prize-label:${prize.id}`;
                 words.y = ART.labelAt;
                 // (As wide as the pocket is there, less a margin: the next pocket's words never touch it.)
                 const room = 2 * Math.abs(ART.labelAt) * Math.tan(Math.PI / 8) * 0.78;

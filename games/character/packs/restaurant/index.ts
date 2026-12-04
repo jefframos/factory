@@ -69,6 +69,7 @@ const pack: CharacterPack = {
                     hat.traverse((object) => { if (object instanceof THREE.SkinnedMesh) meshes.push(object); });
                     if (!meshes.length) throw new Error('Restaurant hat has no skinned mesh');
                     for (const mesh of meshes) {
+                        mesh.name = 'WardrobeHat';
                         const original = mesh.skeleton;
                         const mapped = original.bones.map((bone) => {
                             const target = bones.get(bone.name);

@@ -34,6 +34,8 @@ export interface UpgradeRow {
     price?: number;
     affordable: boolean;
     buy(): boolean;
+    /** Can't afford it: its next level for a rewarded video instead (resolves true once given). */
+    video?(): Promise<boolean>;
 }
 
 export interface UpgradeListSpec {
@@ -48,6 +50,8 @@ export interface UpgradeListSpec {
     footer(): string;
     action?: { label(): string; enabled(): boolean; tap(): void };
     notEnough(): void;
+    /** A row's video didn't play (or wasn't watched). */
+    noVideo?(): void;
     bought(id: string): void;
 }
 
@@ -141,6 +145,10 @@ export class UpgradeList extends PIXI.Container {
             button.addChild(UiKit.image('upgrades', 'lockedButton', AT.buttonWidth, 62), UiKit.text('upgrades', 'maxLabel'));
             return line;
         }
+        if (!row.affordable && row.video) {
+            this.videoButton(button, row);
+            return line;
+        }
         const price = UiKit.text('upgrades', 'buyLabel', { price: '' });
         const { prefix = '', icon } = this.spec.currency;
         price.text = `${prefix}${shortNumber(row.price)}`;
@@ -164,6 +172,33 @@ export class UpgradeList extends PIXI.Container {
             UiAnim.shake(button, 8, 0.35);
         });
         return line;
+    }
+
+    /** The green FREE button with the video's icon: the row's next level for a rewarded video. */
+    private videoButton(button: PIXI.Container, row: UpgradeRow): void {
+        const play = this.sprite('ItemIcon_Video', 38, -AT.buttonWidth / 2 + 28, -2);
+        const words = UiKit.text('upgrades', 'buyLabel', { price: '' });
+        words.text = 'FREE';
+        UiKit.fit(words, AT.buttonWidth - 66);
+        words.x = 16;
+        button.addChild(UiKit.image('upgrades', 'buyButton', AT.buttonWidth, 62), play, words);
+        UiAnim.pulse(button, 0.05, 0.6);
+        let busy = false;
+        this.tappable(button, () => {
+            if (busy) return;
+            busy = true;
+            void row.video!().then((given) => {
+                busy = false;
+                if (this.destroyed) return;
+                if (!given) {
+                    this.spec.noVideo?.();
+                    return;
+                }
+                DigAudio.play('buyShine');
+                this.spec.bought(row.id);
+                this.refresh();
+            });
+        });
     }
 
     /** Its level: a segment each when they're few, one bar toward the next milestone when they're many. */

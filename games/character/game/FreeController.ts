@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Collider } from './Physics';
 import type { CharacterMetrics } from '../packs/types';
+import type { MeshCollision } from './MeshCollision';
 
 export const CONTROLLER_SETTINGS = {
     speed: 4.5,
@@ -61,6 +62,7 @@ export class FreeController {
     private readonly platformDelta = new THREE.Vector3();
     private coyote = 0;
     private jumpBuffer = 0;
+    public surfaces?: MeshCollision;
 
     public constructor(settings: Partial<typeof CONTROLLER_SETTINGS> = {}, abilities: Partial<MovementAbilities> = {}) {
         this.settings = { ...CONTROLLER_SETTINGS, ...settings };
@@ -173,6 +175,14 @@ export class FreeController {
         this.previous.copy(this.position);
         this.previousHeading = this.heading;
     }
+    public teleport(position: THREE.Vector3, heading = Math.PI): void {
+        this.reset();
+        this.position.copy(position);
+        this.previous.copy(position);
+        this.heading = this.previousHeading = heading;
+        this.mode = 'air';
+        this.grounded = false;
+    }
 
     public step(delta: number, input: Readonly<THREE.Vector2>, cameraHeading: number, colliders: readonly Collider[] = []): void {
         if (!Number.isFinite(delta) || delta <= 0) throw new Error('Controller delta must be positive and finite');
@@ -217,6 +227,7 @@ export class FreeController {
             this.heading += difference * (1 - Math.exp(-14 * delta));
         }
         this.resolveHorizontal(colliders, this.mode === 'ground' ? this.settings.stepHeight : 0.02);
+        if (this.surfaces) this.verticalVelocity = this.surfaces.resolve(this.position, this.height, this.settings.bodyRadius, this.verticalVelocity);
         const limit = this.settings.radius;
         this.position.x = THREE.MathUtils.clamp(this.position.x, -limit, limit);
         this.position.z = THREE.MathUtils.clamp(this.position.z, -limit, limit);
@@ -271,7 +282,7 @@ export class FreeController {
     }
 
     private support(colliders: readonly Collider[], maxTop: number): number {
-        let top = -Infinity;
+        let top = this.surfaces?.ground(this.position.x, this.position.z, maxTop) ?? -Infinity;
         this.supportCollider = undefined;
         for (const box of colliders) {
             if (box.max.y <= maxTop && box.max.y > top && this.distanceTo(box).distance < this.settings.bodyRadius * 0.7) {

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { CharacterInstance, CharacterPack } from '../packs/types';
-import { Aura } from './Aura';
+import { Aura, torsoPosition } from './Aura';
 import type { WardrobeSave } from './Wardrobe';
 
 /** Offscreen THREE preview uploaded into a PIXI sprite. All visible UI stays in the PIXI layout. */
@@ -45,7 +45,10 @@ export class Preview {
         this.camera.lookAt(target);
         this.character?.update(delta, 0, true, 0);
         if (this.character) {
-            this.effectPosition.set(Math.sin(this.time * 2) * 0.45, 0, Math.cos(this.time * 2) * 0.45);
+            torsoPosition(this.character, this.effectPosition);
+            const radius = Math.max(0.75, this.character.metrics.shoulderWidth / 2 + 0.4);
+            this.effectPosition.x += Math.sin(this.time * 2) * radius;
+            this.effectPosition.z += Math.cos(this.time * 2) * radius;
             this.aura.update(delta, this.effectPosition, true);
         }
         this.renderer.render(this.scene, this.camera);

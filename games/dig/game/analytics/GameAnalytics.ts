@@ -235,6 +235,10 @@ export const GameAnalytics = {
     },
 
     /** `kind` is the wardrobe tab (hats / faces / colors). */
+    /** A look for a rewarded video in the wardrobe: watched (it's theirs), or not. */
+    lookVideo(kind: string, id: string, what: 'unlocked' | 'no-video'): void {
+        send('shop', `${lookId(kind, id)}-video`, what === 'unlocked' ? 'bought' : 'cancel');
+    },
     lookBought(kind: string, id: string): void {
         send('shop', lookId(kind, id), 'bought');
     },
@@ -351,6 +355,10 @@ export const GameAnalytics = {
     /** The rewarded chest: opened for a video, or not watched. */
     rewardChest(what: 'video' | 'no-video'): void {
         send('reward-chest', what, 'interact');
+    },
+    /** A power-up's level for a rewarded video: watched, or not. */
+    rewardedBoost(boostId: string, what: 'video' | 'no-video'): void {
+        send('rewarded-boost', `${boostId}-${what}`, 'complete');
     },
     wheelPrize(prize: string): void {
         send('wheel-prize', prize, 'reached');
