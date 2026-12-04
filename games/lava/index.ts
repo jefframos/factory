@@ -53,7 +53,7 @@ import platformConfig from './platforms.config.json';
 import { LavaCourse, STAGES } from './game/LavaCourse';
 import { LavaProgress, PROGRESS_KEY } from './game/LavaProgress';
 import { ECONOMY_KEY, LAVA_ECONOMY } from './game/LavaEconomy';
-import { CAMERA, CHEST, COINS, FORGIVING, GEMS, LAVA, LAVA_FX, LEVELS, TROPHIES } from './game/LavaConfig';
+import { CAMERA, CHEST, COINS, SKY_HUB, FORGIVING, GEMS, LAVA, LAVA_FX, LEVELS, TROPHIES } from './game/LavaConfig';
 import { LevelBurst, LevelFx, RespawnFx } from './game/LevelFx';
 import './style.css';
 
@@ -141,7 +141,9 @@ async function start(): Promise<() => void> {
 
     // ---- state shared by the callbacks ----
     /** Into a new wing: the camera eases round to look down it (LAVA_FX.cornerCamera). */
-    const cornerTurn: { room: number; to?: number } = { room: 0 };
+    /** The camera easing round (into a new wing, after a respawn) to `to`; `set`: the yaw it left last frame (moved since:
+     * the player's dragging it, so the easing stops and leaves it to them). */
+    const cornerTurn: { room: number; to?: number; set?: number } = { room: 0 };
     let character: CharacterInstance | undefined;
     let wardrobePopup: CustomizationPopup | undefined;
     let economyShop: EconomyShop | undefined;
@@ -441,9 +443,9 @@ async function start(): Promise<() => void> {
             for (const level of progress.collect(gem ? GEMS.xp : 1)) levelUp(level);
         },
         trophy: (stage) => {
-            const summit = stage === STAGES;
+            // (The last stage is the sky hub (no trophy): the tower's before it is the summit's gold.)
+            const summit = stage === STAGES - 1;
             audio.play(summit ? 'win' : 'reward');
-            if (summit) progress.finishRun();
             earn(() => economy.earn({ currencies: { coins: TROPHIES.reward[stage - 1], cash: TROPHIES.cash[stage - 1] }, items: { trophies: 1 } }, {
                 title: summit ? 'SUMMIT! GOLD TROPHY' : `CHECKPOINT ${stage}!`, icon: 'Economy_Trophy', confetti: true }));
         },
@@ -476,10 +478,20 @@ async function start(): Promise<() => void> {
         respawned: () => {
             endRagdoll();
             respawnFx.play(controller.position);
-            cameraRig.yaw = controller.heading;
+            // (No snap round: it eases to face the way on, and a drag stops that at once.)
             cornerTurn.room = course?.roomAt(controller.position.x, controller.position.z) ?? 0;
-            cornerTurn.to = undefined;
+            cornerTurn.to = LAVA_FX.cornerCamera ? controller.heading : undefined;
+            cornerTurn.set = undefined;
             cameraRig.update(controller.position, controller.heading, 0, physics.statics, true);
+        },
+        hubUnlocked: () => progress.skyHub,
+        hubReached: () => {
+            audio.play('win');
+            progress.finishRun();
+            // (Saved now: the hallway's teleporter up here unlocked. The first time, a prize.)
+            if (!progress.reachSkyHub()) return;
+            earn(() => economy.earn({ currencies: { coins: SKY_HUB.coins, cash: SKY_HUB.cash } }, {
+                title: 'SKY HUB UNLOCKED!', icon: 'Economy_Trophy', confetti: true }));
         },
         wardrobe: () => { void openWardrobe(); },
         leftWardrobe: () => undefined,
@@ -492,7 +504,7 @@ async function start(): Promise<() => void> {
     const runnerFx = new RespawnFx();
     scene.add(runnerFx.view);
     const runners = new Runners(blockPack, course.route, () => controller.settings.speed, reportError,
-        () => course!.checkpoints, at => runnerFx.play(at));
+        () => course!.checkpoints, at => runnerFx.play(at), () => course!.runnerHub);
     scene.add(runners.view);
     hud.progression.set('main', { value: progress.xp, max: progress.needed, label: `LEVEL ${progress.level}` }, false);
     hud.progression.set('secondary', { value: 0, max: 100, label: 'STAGE 1' }, false);
@@ -643,16 +655,19 @@ async function start(): Promise<() => void> {
             cornerTurn.room = room;
             cornerTurn.to = LAVA_FX.cornerCamera ? FRAMES[room - 1].turns * Math.PI / 2 : undefined;
         }
+        // (The player turned the camera since last frame: theirs now, no more easing.)
+        if (cornerTurn.set !== undefined && Math.abs(cameraRig.yaw - cornerTurn.set) > 1e-4) cornerTurn.to = undefined;
         if (cornerTurn.to !== undefined && !stopped) {
             const turn = Math.atan2(Math.sin(cornerTurn.to - cameraRig.yaw), Math.cos(cornerTurn.to - cameraRig.yaw));
             if (Math.abs(turn) < 0.01) cornerTurn.to = undefined;
-            else cameraRig.yaw += turn * Math.min(1, delta * 3.5);
+            else cameraRig.yaw += turn * Math.min(1, delta * CAMERA.turnRate);
         }
         if (!stopped) cameraRig.update(renderPosition, heading, delta, physics.statics, false, controller.mode !== 'air');
+        cornerTurn.set = cameraRig.yaw;
         renderer.render(scene, camera);
         hud.progression.set('main', { value: progress.xp, max: progress.needed, label: `LEVEL ${progress.level}` });
         hud.progression.set('secondary', { value: Math.round(course!.progress * 100), max: 100,
-            label: course!.won ? 'SUMMIT! PORTAL HOME' : `STAGE ${course!.stage}` });
+            label: course!.won ? 'SKY HUB' : `STAGE ${course!.stage}` });
         hud.update('', false, undefined, false, '', {
             camera: cameraRig.mode, canCaptureMouse: !usesTouchControls() && cameraRig.canCaptureMouse && !popupOpen(),
             mouseCaptured: cameraRig.mouseCaptured, canRoll: false, running: true,

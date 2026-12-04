@@ -4,14 +4,16 @@
 // each in a random look from the wardrobe's catalog, with a name over their head. One turns up every few seconds a few
 // steps of the way behind the player (popping in), or on a checkpoint as if back from the lava (`appeared`: the respawn
 // sparkles there), runs the way from there (along each top, jumping the gaps,
-// climbing the tall blocks), now and then misses a jump and sinks in the lava, and goes when it's far off or at the top.
+// climbing the tall blocks), now and then misses a jump and sinks in the lava, and goes when it's far off or at the end of
+// the way. Made it to the sky hub: it wanders round it a while (strolling, stopping), then walks onto the teleporter and
+// is gone in its sparkles.
 // They touch nothing: no collisions, no coins, no trophies. LAVA_FX.runners off: none.
 
 import * as THREE from 'three';
 import type { CharacterInstance, CharacterLook, CharacterPack } from '../../character/packs/types';
 import { catalogFor, defaults, type Section } from '../../character/customization/catalog';
 import { LAVA_FX, RUNNERS } from './LavaConfig';
-import { centreOf, hop, topOf, type RouteStep } from './Wing';
+import { centreOf, footprint, hop, topOf, type RouteStep } from './Wing';
 
 const NAMES = ['LavaLeaper', 'toastyfeet', 'Pixel_Pip', 'mira.jpg', 'kai_jumps', 'Jellybean', 'Zed', 'sunny_d', 'FloorIsLava99',
     'hopscotch', 'NotOnTheFloor', 'Bubbles', 'Captain_Couch', 'Marsh', 'ninjacat', 'Lulu', 'TheRealTomas', 'speedy.g', 'Momo',
@@ -49,7 +51,14 @@ interface Runner {
     grow: number;
     leaving: number;
     lastY: number;
+    /** In the sky hub: seconds of wandering left. */
+    wander?: number;
+    /** On its way onto the hub's teleporter (there: gone). */
+    toPad?: boolean;
 }
+
+/** The sky hub, for the runners: its floor's step of the way, its teleporter (world). */
+export interface RunnerHub { step: RouteStep; pad: THREE.Vector3 }
 
 export class Runners {
     public readonly view = new THREE.Group();
@@ -63,8 +72,10 @@ export class Runners {
         private readonly report: (error: unknown) => void,
         /** Where players come back (world): the hub's spawn and each built wing's checkpoint. */
         private readonly checkpoints: () => readonly THREE.Vector3[] = () => [],
-        /** One turned up on a checkpoint, there. */
-        private readonly appeared?: (at: THREE.Vector3) => void) {
+        /** One turned up on a checkpoint (or went through the teleporter), there. */
+        private readonly appeared?: (at: THREE.Vector3) => void,
+        /** The sky hub, once built. */
+        private readonly hub: () => RunnerHub | undefined = () => undefined) {
         this.view.name = 'Runners';
     }
 
@@ -129,6 +140,8 @@ export class Runners {
     private plan(runner: Runner): void {
         const from = runner.character.root.position.clone();
         const next = runner.step + 1;
+        const hub = this.hub();
+        if (hub && this.route[runner.step] === hub.step) { this.wander(runner, hub, from); return; }
         if (next >= this.route.length) {
             // (The end of the way (as far as it's built): stand a while, then go.)
             runner.leg = { kind: 'wait', from, to: from.clone(), time: 0, duration: 2.5, apex: 0 };
@@ -201,7 +214,14 @@ export class Runners {
         root.scale.setScalar(Math.max(0.01, scale));
         runner.tag.visible = root.position.distanceTo(player) < 24;
         runner.character.update(delta, moving, grounded, grounded ? 0 : vertical);
+        if (runner.wander !== undefined) runner.wander -= delta;
         if (t < 1) return;
+        if (runner.toPad) {
+            // (On the teleporter: gone, in its sparkles.)
+            this.appeared?.(this.position.clone());
+            this.remove(runner);
+            return;
+        }
         if (leg.kind === 'sink' || (leg.kind === 'wait' && runner.leaving > 0)) { this.remove(runner); return; }
         if (leg.kind === 'jump' && runner.leaving === 0) {
             // (Missed: sinking.)
@@ -214,6 +234,26 @@ export class Runners {
             return;
         }
         this.plan(runner);
+    }
+
+    /** In the sky hub: stroll to a spot on its floor, stand a moment, again; time up, onto the teleporter. */
+    private wander(runner: Runner, hub: RunnerHub, from: THREE.Vector3): void {
+        runner.wander ??= THREE.MathUtils.randFloat(RUNNERS.wander[0], RUNNERS.wander[1]);
+        const stroll = this.playerSpeed() * runner.speed * 0.4;
+        let to: THREE.Vector3;
+        if (runner.wander <= 0) {
+            runner.toPad = true;
+            to = hub.pad.clone();
+        } else if (runner.leg.kind === 'run') {
+            runner.leg = { kind: 'wait', from, to: from.clone(), time: 0, duration: THREE.MathUtils.randFloat(0.6, 2.6), apex: 0 };
+            return;
+        } else {
+            const { min, max } = footprint(hub.step);
+            const inset = 1.6;
+            to = new THREE.Vector3(THREE.MathUtils.randFloat(min.x + inset, max.x - inset), 0, THREE.MathUtils.randFloat(min.y + inset, max.y - inset));
+        }
+        to.y = topOf(hub.step, to.x, to.z);
+        runner.leg = { kind: 'run', from, to, time: 0, duration: Math.max(0.2, from.distanceTo(to) / stroll), apex: 0 };
     }
 
     private nameTag(name: string): THREE.Sprite {

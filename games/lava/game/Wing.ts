@@ -13,6 +13,13 @@ import * as THREE from 'three';
 import type { Collider } from '../../character/game/Physics';
 import type { MovingPlatform, Parkour, PropBox } from '../../character/game/Parkour';
 
+/**
+ * How a wing's coins are laid out (WingKit.autoCoins): a grid over each top, `spacing` apart, `inset` from its edges, at
+ * most `perSide` a side, none over a top bigger than `biggest` (m², floors); an arc over each jump, a coin every `arcStep`
+ * of it (2 to 5), its curve `lift` over the higher end; never two closer than `near`, none within `clear` of a trophy.
+ */
+export const COIN_LAYOUT = { spacing: 0.9, inset: 0.5, perSide: 2, biggest: 24, arcStep: 0.75, lift: 1, near: 0.6, clear: 1.3 };
+
 /** Half a wing's width (inside the walls), the walls' thickness, the ceiling's height. */
 export const HALF = 7.85;
 export const WALL = 0.3;
@@ -54,12 +61,15 @@ export interface Hazard {
 
 /** What a wing's builder gives back (world): its checkpoint's trophy, where it puts you back and facing which way. */
 export interface WingResult {
-    trophy: THREE.Vector3;
+    /** Its checkpoint's trophy (a hub has none). */
+    trophy?: THREE.Vector3;
     spawn: THREE.Vector3;
     heading: number;
     hazards?: Hazard[];
     /** The last wing's: the way home. */
     portal?: THREE.Vector3;
+    /** A hub (safe, a save point): its teleporter's pad (world). */
+    hub?: { pad: THREE.Vector3 };
     /** Its own way out, shut till the next wing's built (default: a door in the DOOR gap, for all but the last). */
     door?: { mesh: THREE.Object3D; collider: Collider };
 }
@@ -181,12 +191,18 @@ export class WingKit {
     /** The frame's floor height (world): every y here is up from it. */
     public readonly base: number;
     public static readonly FLOAT = 0.95;
+    /** The toy blocks laid (their colliders), and where this wing's steps of the way and gems start in the sink. */
+    private readonly toys: Collider[] = [];
+    private readonly firstStep: number;
+    private readonly firstGem: number;
 
     public constructor(public readonly kit: Parkour, public readonly frame: Frame, private readonly models: Record<string, THREE.Object3D>,
         public readonly sink: WingSink, public readonly wing: number) {
         this.angle = angleOf(frame);
         this.odd = frame.turns % 2 === 1;
         this.base = frame.y ?? 0;
+        this.firstStep = sink.route.length;
+        this.firstGem = sink.gems.length;
         this.group.position.set(frame.x, this.base, frame.z);
         this.group.rotation.y = this.angle;
         kit.group.add(this.group);
@@ -258,6 +274,7 @@ export class WingKit {
         const collider = this.kit.rounded(at.x, at.y, w, d, top - base, color, base + this.base, 0.22);
         this.jitter(this.last(), false);
         if (top >= 2.5) this.sink.climbable.push(collider);
+        this.toys.push(collider);
         return collider;
     }
 
@@ -295,10 +312,8 @@ export class WingKit {
     }
 
     /** A toy block on the way. */
-    public hop(x: number, z: number, width: number, depth: number, top: number, color: string, arc = false): RouteStep {
-        const step = this.path([this.toy(x, z, width, depth, top, color)], top);
-        if (arc) this.arc();
-        return step;
+    public hop(x: number, z: number, width: number, depth: number, top: number, color: string): RouteStep {
+        return this.path([this.toy(x, z, width, depth, top, color)], top);
     }
 
     /** `count` steps up along +z from (x, z), each `rise` higher and `run` long: low enough to walk up (0.36 at most). */
@@ -346,15 +361,51 @@ export class WingKit {
         }
     }
 
-    /** Three coins arcing high over the jump onto the last step of the way: the middle one needs a full jump. */
-    public arc(): void {
-        const route = this.sink.route;
-        if (route.length < 2) return;
-        const { from, to } = hop(route[route.length - 2], route[route.length - 1], 0);
-        for (const t of [0.25, 0.5, 0.75]) {
-            this.sink.coins.push([THREE.MathUtils.lerp(from.x, to.x, t),
-                THREE.MathUtils.lerp(from.y, to.y, t) + WingKit.FLOAT + 1.15 * 4 * t * (1 - t), THREE.MathUtils.lerp(from.z, to.z, t)]);
+    /**
+     * The wing's coins, laid out from what's built (call once it's all laid): a neat grid over every block's top (up to
+     * 2 by 2, COIN_LAYOUT.spacing apart, in from the edges) and an arc over every jump along the way, following the jump's
+     * curve (up over the higher end). None where there's one (or a gem) already: never two in the same place. Not over
+     * floors (big tops), ramps, moving things or climbs, and none within `clear` of these spots (world: a trophy, a pad).
+     */
+    public autoCoins(keepClear: readonly THREE.Vector3[] = []): void {
+        const { spacing, inset, perSide, near, arcStep, lift, biggest, clear } = COIN_LAYOUT;
+        const placed = this.sink.gems.slice(this.firstGem).map(([x, y, z]) => new THREE.Vector3(x, y, z));
+        const add = (x: number, y: number, z: number) => {
+            const at = new THREE.Vector3(x, y, z);
+            if (placed.some(other => other.distanceTo(at) < near)) return;
+            if (keepClear.some(spot => Math.hypot(spot.x - x, spot.z - z) < clear && Math.abs(spot.y - y) < 2.5)) return;
+            placed.push(at);
+            this.sink.coins.push([x, y, z]);
+        };
+        const along = (from: number, to: number) => {
+            const count = THREE.MathUtils.clamp(Math.floor((to - from - inset * 2) / spacing) + 1, 1, perSide);
+            if (count === 1) return [(from + to) / 2];
+            const middle = (from + to) / 2, half = Math.min(spacing * (count - 1), to - from - inset * 2) / 2;
+            return Array.from({ length: count }, (_, i) => middle - half + (half * 2 * i) / (count - 1));
+        };
+        const grid = (minX: number, minZ: number, maxX: number, maxZ: number, top: number) => {
+            if ((maxX - minX) * (maxZ - minZ) > biggest) return;
+            for (const x of along(minX, maxX)) for (const z of along(minZ, maxZ)) add(x, top + WingKit.FLOAT, z);
+        };
+        const route = this.sink.route.slice(this.firstStep);
+        // (The arcs first: the grids fill in round them.)
+        for (let i = 1; i < route.length; i++) {
+            const a = route[i - 1], b = route[i];
+            if (a.moving || b.moving) continue;
+            const { from, to, gap } = hop(a, b, 0);
+            const rise = to.y - from.y;
+            if (gap < 0.4 && Math.abs(rise) <= 0.4 || rise > 1.25) continue;
+            const count = THREE.MathUtils.clamp(Math.round(from.distanceTo(to) / arcStep), 2, 5);
+            const peak = Math.max(from.y, to.y) + lift;
+            for (let k = 1; k <= count; k++) {
+                const t = k / (count + 1);
+                const base = THREE.MathUtils.lerp(from.y, to.y, t);
+                add(THREE.MathUtils.lerp(from.x, to.x, t), base + WingKit.FLOAT + (peak - (from.y + to.y) / 2) * 4 * t * (1 - t),
+                    THREE.MathUtils.lerp(from.z, to.z, t));
+            }
         }
+        for (const step of route) if (!step.moving && !step.topAt) grid(step.min.x, step.min.y, step.max.x, step.max.y, step.top);
+        for (const toy of this.toys) grid(toy.min.x, toy.min.z, toy.max.x, toy.max.z, toy.max.y);
     }
 
     /** Something seen only, placed in the frame. */

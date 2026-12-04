@@ -68,6 +68,9 @@ export const WINGS: readonly WingDef[] = [
         } },
     { name: 'TOWER', length: 34, load: () => import('./wings/Tower'),
         models: ['arrow_A', 'crate', 'lamp_standing', 'pictureframe_large_A'] },
+    // (Out of the tower's door, level with its summit: the second hub, a save point.)
+    { name: 'SKY HUB', length: 20, load: () => import('./wings/SkyHub'),
+        models: ['rug_rectangle_A', 'armchair', 'table_low', 'lamp_standing', 'cactus_medium_A', 'pictureframe_large_A'] },
 ];
 
 /** Each wing's place: the first runs on from the hallway (+Z), each next one a quarter turn on from the one before. */
@@ -83,6 +86,8 @@ export const HUB = { back: -15.85, top: 0.5 };
 export const HUB_SPAWN = new THREE.Vector3(1.5, HUB.top, -10);
 /** The wardrobe's pad in the hallway (its middle). */
 export const WARDROBE = { x: -5, z: -6 };
+/** The hallway's teleporter up to the sky hub (locked till it's been reached). */
+export const HUB_PAD = new THREE.Vector3(4.6, HUB.top, -4.2);
 
 /** Every room's floor (the hub's, then each wing's), world. */
 export const ROOMS: readonly THREE.Box2[] = [

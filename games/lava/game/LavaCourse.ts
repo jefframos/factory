@@ -22,7 +22,7 @@ import goldUrl from '../assets/models/trophy-gold.glb?url';
 import { boxesDistance } from 'core/three/ShoreSea';
 import { createLava } from './LavaSurface';
 import { COINS, GEMS, KNOCK, LAVA, LAVA_FX, TROPHIES } from './LavaConfig';
-import { FRAMES, HUB_MODELS, HUB_SPAWN, ROOMS, WARDROBE, WINGS, buildHub, loadModels } from './House';
+import { FRAMES, HUB_MODELS, HUB_PAD, HUB_SPAWN, ROOMS, WARDROBE, WINGS, buildHub, loadModels } from './House';
 import { WingKit, centreOf, toLocal, topOf, type Hazard, type RouteStep, type WingResult, type WingSink } from './Wing';
 
 export interface LavaCourseHost {
@@ -40,6 +40,10 @@ export interface LavaCourseHost {
     knocked(push: THREE.Vector3): void;
     /** Back at a checkpoint (after the lava, or home through the portal). */
     respawned(): void;
+    /** The sky hub's been reached before (the hallway's teleporter up works). */
+    hubUnlocked(): boolean;
+    /** Into the sky hub (once a run): save it as reached. */
+    hubReached(): void;
     /** On the wardrobe's pad (and off it). */
     wardrobe(): void;
     leftWardrobe(): void;
@@ -79,6 +83,11 @@ export class LavaCourse {
     /** Wings on their way (index: its build). */
     private readonly loading = new Map<number, Promise<void>>();
     private readonly failed = new Set<number>();
+    /** The teleporters (the hallway's up, the sky hub's down), the sky hub's wing (-1: not built yet). */
+    private readonly pads: { view: THREE.Group; ring: THREE.Mesh; material: THREE.MeshStandardMaterial; at: THREE.Vector3; up: boolean }[] = [];
+    private hubWing = -1;
+    private teleporting = false;
+    private padRest = 0;
     /** The upstairs lava's floors (not somewhere to stand: the debug map leaves them out). */
     public readonly lavaFloors = new Set<Collider>();
     private readonly coins: Coin[] = [];
@@ -98,7 +107,8 @@ export class LavaCourse {
         const [hub, [coin, gem, bronze, silver, gold]] = await Promise.all([loadModels(HUB_MODELS),
             Promise.all([coinUrl, gemUrl, bronzeUrl, silverUrl, goldUrl].map(url => loader.loadAsync(url)))]);
         // (Bronze first, silver on the way, gold the summit's.)
-        const trophies = WINGS.map((_wing, i) => i === 0 ? bronze.scene : i === WINGS.length - 1 ? gold.scene : silver.scene);
+        // (The last wing's the sky hub: no trophy; the tower's before it is the gold.)
+        const trophies = WINGS.map((_wing, i) => i === 0 ? bronze.scene : i >= WINGS.length - 2 ? gold.scene : silver.scene);
         const course = new LavaCourse(host, hub, coin.scene, gem.scene, trophies);
         await course.load(0);
         return course;
@@ -118,6 +128,7 @@ export class LavaCourse {
         this.takeBuilt();
         this.buildWardrobe();
         this.buildPortal();
+        this.addPad(HUB_PAD, true);
         this.shop = new FocusShopArea(new THREE.Box3(new THREE.Vector3(WARDROBE.x - 1.5, 0.5, WARDROBE.z - 1.5),
             new THREE.Vector3(WARDROBE.x + 1.5, 2.5, WARDROBE.z + 1.5)), 'hats',
             () => host.wardrobe(), () => host.leftWardrobe());
@@ -129,6 +140,12 @@ export class LavaCourse {
     /** Every checkpoint so far built (world): the hub's spawn, each wing's. */
     public get checkpoints(): THREE.Vector3[] {
         return [HUB_SPAWN, ...this.wings.flatMap(wing => wing ? [wing.result.spawn] : [])];
+    }
+    /** The sky hub for the runners (once built): its floor's step of the way, its teleporter. */
+    public get runnerHub(): { step: RouteStep; pad: THREE.Vector3 } | undefined {
+        const hub = this.wings[this.hubWing]?.result.hub;
+        const step = this.route.find(step => step.wing === this.hubWing + 1);
+        return hub && step ? { step, pad: hub.pad } : undefined;
     }
     /** Where each section starts (world): the hub's spawn, then each built wing's first step of the way (its top's middle). */
     public get sectionStarts(): THREE.Vector3[] {
@@ -199,6 +216,7 @@ export class LavaCourse {
         const platforms = this.parkour.platforms.length;
         const kit = new WingKit(this.parkour, FRAMES[index], models, this.sink, index + 1);
         const result = module.build(kit);
+        kit.autoCoins([result.trophy, result.hub?.pad, result.portal].filter((spot): spot is THREE.Vector3 => !!spot));
         const door = result.door ?? (index < WINGS.length - 1 ? kit.exitDoor(def.length) : undefined);
         // (Its lava: its floor, bright round its own blocks and walls.)
         const moving = new Set(this.parkour.platforms.slice(platforms).map(platform => platform.collider));
@@ -207,7 +225,11 @@ export class LavaCourse {
         const hazards = result.hazards ?? [];
         for (const hazard of hazards) this.view.add(hazard.view);
         this.wings[index] = { result, lava, hazards, door };
-        this.addTrophy(this.trophyModels[index], result.trophy, index);
+        if (result.trophy) this.addTrophy(this.trophyModels[index], result.trophy, index);
+        if (result.hub) {
+            this.hubWing = index;
+            this.addPad(result.hub.pad, false);
+        }
         if (result.portal) this.portalAt = result.portal;
         this.takeBuilt();
         // (The door into it, open now.)
@@ -283,6 +305,21 @@ export class LavaCourse {
         glow.position.copy(at).y += 0.03;
         this.view.add(view, glow);
         this.trophies[index] = { view, glow, at: at.clone(), taken: this.checkpoint > index };
+    }
+
+    /** A teleporter: up (the hallway's, to the sky hub; locked till it's reached) or down (the sky hub's, home). */
+    private addPad(at: THREE.Vector3, up: boolean): void {
+        const material = new THREE.MeshStandardMaterial({ color: '#68dbef', emissive: '#268ebf', emissiveIntensity: 1 });
+        const view = new THREE.Group();
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.16, 12, 40), material);
+        ring.position.y = 1.25;
+        ring.name = 'ring';
+        const pad = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.3, 0.12, 32), material);
+        pad.position.y = 0.06;
+        view.add(ring, pad);
+        view.position.copy(at);
+        this.view.add(view);
+        this.pads.push({ view, ring, material, at: at.clone(), up });
     }
 
     private buildPortal(): void {
@@ -411,6 +448,12 @@ export class LavaCourse {
                 this.host.trophy(i + 1, trophy.view.position.clone().setY(trophy.at.y + 1.2));
             }
         });
+        // (Into the sky hub: reached (once a run): it's the checkpoint now, and saved.)
+        if (this.hubWing >= 0 && this.roomAt(feet.x, feet.z) === this.hubWing + 1 && this.checkpoint < this.hubWing + 1) {
+            this.checkpoint = this.hubWing + 1;
+            this.host.hubReached();
+        }
+        this.updatePads(delta, feet);
         const portal = this.portalAt;
         this.portal.visible = this.won && !!portal;
         if (portal && this.won) {
@@ -450,7 +493,39 @@ export class LavaCourse {
         this.host.respawned();
     }
 
-    /** Through the portal: home to the hub, a new run (the trophies back). */
+    /** The teleporters: the up one grey and still while locked; stood on (grounded, in the ring), away. */
+    private updatePads(delta: number, feet: THREE.Vector3): void {
+        this.padRest = Math.max(0, this.padRest - delta);
+        const unlocked = this.host.hubUnlocked();
+        for (const pad of this.pads) {
+            const open = !pad.up || unlocked;
+            pad.material.color.set(open ? '#68dbef' : '#7a7f88');
+            pad.material.emissive.set(open ? '#268ebf' : '#000000');
+            if (open) pad.ring.rotation.z += delta * 0.6;
+            if (!open || this.teleporting || this.padRest > 0 || !this.host.controller.grounded) continue;
+            if (Math.hypot(feet.x - pad.at.x, feet.z - pad.at.z) > 1.1 || Math.abs(feet.y - pad.at.y) > 0.6) continue;
+            this.padRest = 1;
+            if (pad.up) void this.goUp().catch(this.host.report);
+            else this.goHome();
+        }
+    }
+
+    /** The hallway's teleporter: every wing built up to the sky hub, then there (its checkpoint now). */
+    private async goUp(): Promise<void> {
+        this.teleporting = true;
+        try {
+            await this.buildAll();
+            const hub = this.wings[this.hubWing];
+            if (this.disposed || !hub) return;
+            this.checkpoint = this.hubWing + 1;
+            this.placeAt(hub.result.spawn, hub.result.heading);
+        } finally {
+            this.teleporting = false;
+            this.padRest = 1;
+        }
+    }
+
+    /** Through the portal (or the sky hub's teleporter): home to the hub, a new run (the trophies back). */
     public goHome(): void {
         this.checkpoint = 0;
         for (const trophy of this.trophies) if (trophy) trophy.taken = false;

@@ -41,6 +41,9 @@ export const COINS = {
 export const GEMS = { value: 1, xp: 4, respawn: 25, size: 0.8, spin: 1.6 };
 
 /** The checkpoints' trophies: coins each gives (bronze, silver, gold), their size, how near takes one. */
+/** The sky hub reached the first time: coins and cash. */
+export const SKY_HUB = { coins: 200, cash: 30 };
+
 export const TROPHIES = { reward: [20, 40, 60, 80, 100, 150], cash: [5, 10, 15, 20, 25, 40], size: 1.5, reach: 1.5 };
 
 /** The playroom ramp's boulders: how big, how fast down, how often one comes (seconds), across how many lanes. */
@@ -59,7 +62,9 @@ export const KNOCK = { ragdoll: 1.2 };
 /** The other runners (made up, to feel like company): how many at once at most, how often one turns up, how far they go. */
 export const RUNNERS = { max: 3, every: [3, 7], speed: [0.85, 1.1], fail: 0.07, pause: 0.5, far: 45, behind: [2, 5],
     /** How often one turns up on a checkpoint (as if back from the lava) rather than behind you. */
-    checkpoint: 0.45 };
+    checkpoint: 0.45,
+    /** In the sky hub: how long one wanders round (seconds) before it takes the teleporter. */
+    wander: [8, 18] };
 
 /**
  * The lava: its top (the floor's height), how long sinking takes; its colours (dark crust, crust, hot red, orange,
@@ -80,8 +85,9 @@ export const LAVA = {
  * press a little before landing still jumps (buffer). */
 /** Coyote time and jump buffer, generous; jumpCut: letting go of jump while rising keeps this much of the rise speed
  * (a tap hops about a quarter as high, a hold jumps full: Mario-like). */
-/** The follow camera: how far behind the player, and how steeply it looks down (the package's are 5.5 and 0.32). */
-export const CAMERA = { distance: 7, pitch: 0.36 };
+/** The follow camera: how far behind the player, how steeply it looks down (the package's are 5.5 and 0.32), and how fast
+ * it eases round on its own (into a new wing, after a respawn; per second: lower is gentler). */
+export const CAMERA = { distance: 7, pitch: 0.36, turnRate: 1.6 };
 
 /** The timed chest under the wheel (core's RewardChest, as in mow and dig): coins it gives (by level), its size (px). */
 export const CHEST = { coins: (level: number): number => 60 + level * 15, size: 92 };

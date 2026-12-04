@@ -16,15 +16,13 @@ export function build(w: WingKit): WingResult {
     w.path([w.block(0, 1.2, UPSTAIRS.hole.width, 2.4, landing, COLORS.floor)], landing);
 
     // ---- the right way: steadily up ----
-    w.hop(0.4, 4.2, 2.4, 2.2, 1.2, TOYS.blue, true);
+    w.hop(0.4, 4.2, 2.4, 2.2, 1.2, TOYS.blue);
     w.hop(2.8, 7.2, 2.2, 2.2, 1.9, TOYS.yellow);
-    w.hop(4.8, 10.6, 2, 2, 2.6, TOYS.pink, true);
+    w.hop(4.8, 10.6, 2, 2, 2.6, TOYS.pink);
     w.hop(4.4, 14, 2.2, 2.2, 3.2, TOYS.green);
-    w.hop(2, 17.2, 2.4, 2.2, 3.8, TOYS.teal, true);
+    w.hop(2, 17.2, 2.4, 2.2, 3.8, TOYS.teal);
     w.hop(4.6, 21, 2.2, 2.2, 4.4, TOYS.purple);
-    w.hop(6.4, 25.8, 2.8, 4.4, 4.4, TOYS.yellow, true);
-    w.cluster(4.8, 2.6, 10.6, 2, false);
-    w.cluster(4.4, 3.2, 14, 2);
+    w.hop(6.4, 25.8, 2.8, 4.4, 4.4, TOYS.yellow);
 
     // ---- the left way: round by the wall, back across to the teal block ----
     w.toy(-3, 3.6, 2.2, 2.2, 1, TOYS.green);
@@ -33,7 +31,6 @@ export function build(w: WingKit): WingResult {
     w.toy(-4.4, 13.2, 2.2, 2.2, 3.2, TOYS.yellow);
     w.toy(-1.6, 16.4, 2, 2, 3.6, TOYS.purple);
     w.gem(-5.6, 4.6, 9.8);
-    w.cluster(-4.4, 3.2, 13.2, 3, false);
 
     // (Crates stacked by the walls, to look at.)
     for (const [x, z, high] of [[7, 4, 3], [7.1, 15.6, 2], [-7, 21, 4], [-7.1, 26.4, 2]] as const) {
