@@ -14,6 +14,23 @@ interface Bar {
     height: number;
 }
 
+/**
+ * A slider fill (Layer Lab's Slider_Basic01_Fill_*: 8 px wide, its left half the colour (a light stripe on top, darker
+ * underneath), its right half a black end): only its colour half, sliced across (top 4, bottom 9) and stretched along,
+ * so the bar's one even colour all the way (the whole sprite stretched fades it into the black).
+ */
+function fillPlane(ui: WardrobeParts, name: string, width: number, height: number): PIXI.NineSlicePlane {
+    const texture = ui.texture(name);
+    const frame = texture.frame;
+    const colour = new PIXI.Texture(texture.baseTexture, new PIXI.Rectangle(frame.x, frame.y, Math.max(2, Math.floor(frame.width / 2)), frame.height));
+    const top = Math.min(4, Math.floor(height / 3)), bottom = Math.min(9, Math.floor(height / 3));
+    const plane = new PIXI.NineSlicePlane(colour, 1, top, 1, bottom);
+    plane.width = width;
+    plane.height = height;
+    plane.position.set(-width / 2, -height / 2);
+    return plane;
+}
+
 /** Two passive, bottom-anchored meters. No XP rules, currency coupling or save ownership. */
 export class ProgressionBars extends PIXI.Container {
     private readonly bars: Record<ProgressionSlot, Bar>;
@@ -25,7 +42,7 @@ export class ProgressionBars extends PIXI.Container {
             const view = new PIXI.Container();
             view.name = `progression:${slot}`;
             const background = ui.frame('Slider_Basic01_Bg_Single', [8, 18, 8, 18], width, height, 0.7);
-            const fill = ui.frame(`Slider_Basic01_Fill_${color}`, [1, 3, 1, 3], width - 8, height - 8);
+            const fill = fillPlane(ui, `Slider_Basic01_Fill_${color}`, width - 8, height - 8);
             const clip = new PIXI.Graphics();
             fill.mask = clip;
             const label = ui.text('', slot === 'main' ? 23 : 19, 0xffffff);

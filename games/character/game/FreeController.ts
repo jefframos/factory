@@ -92,6 +92,13 @@ export class FreeController {
     public readonly desired = new THREE.Vector3();
     public heading = Math.PI;
     public verticalVelocity = 0;
+    /** Counters a game watches for sounds and effects (a change since last frame: it happened): jumps launched (a
+     * buffered or coyote jump too), landings from a fall or jump, ledges grabbed. `landingSpeed`: the last landing's
+     * fall speed (m/s, positive). */
+    public jumps = 0;
+    public landings = 0;
+    public landingSpeed = 0;
+    public grabs = 0;
     public grounded = true;
     public movement = 0;
     public mode: ControllerMode = 'ground';
@@ -289,6 +296,8 @@ export class FreeController {
         const support = this.support(colliders, before + 0.05);
         if (this.position.y <= support) {
             this.position.y = support;
+            this.landingSpeed = Math.max(0, -this.verticalVelocity);
+            this.landings++;
             this.verticalVelocity = 0;
             this.mode = 'ground';
             this.consumeJump();
@@ -336,6 +345,7 @@ export class FreeController {
         if (!this.abilities.jump || this.jumpScale <= 0 || this.jumpBuffer <= 0 || (this.mode !== 'ground' && this.coyote <= 0)) return;
         this.verticalVelocity = this.settings.jumpSpeed * Math.sqrt(this.jumpScale);
         this.mode = 'air';
+        this.jumps++;
         this.jumpBuffer = this.coyote = 0;
         this.supportCollider = undefined;
         this.jumpCuttable = this.settings.jumpCut < 1;
@@ -426,6 +436,7 @@ export class FreeController {
         }
         if (!best) return;
         this.mode = 'hang';
+        this.grabs++;
         this.ledge = best;
         this.verticalVelocity = 0;
         this.hangTime = 0;

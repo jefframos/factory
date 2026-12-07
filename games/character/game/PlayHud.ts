@@ -219,7 +219,9 @@ export class PlayHud {
     private lastLayout = '';
     public wallet?: WalletHud;
     private wheelButton?: PIXI.Container;
-    private itemCounter?: { economy: Economy; id: string; view: PIXI.Container; text: PIXI.Text; revision: number };
+    /** The side counters (the trophies, keys...), stacked down the right under the toolbar's button. */
+    private readonly counters: { economy: Economy; id: string; kind: 'item' | 'currency'; view: PIXI.Container; icon: PIXI.Sprite;
+        text: PIXI.Text; width: number; revision: number }[] = [];
     private readonly parts: WardrobeParts;
     /** The wide-screen layout (see HudLandscape); undefined: the original layout everywhere. */
     public landscape?: HudLandscape;
@@ -351,10 +353,21 @@ export class PlayHud {
         this.knob.position.set(0, 0);
         this.actions.move(0, 0);
     }
+    private customizeAllowed = true;
+    private modal = false;
+    /** The wardrobe's button shown (default) or not (a game that opens its wardrobe later on). */
+    public allowCustomize(allowed: boolean): void {
+        if (allowed === this.customizeAllowed) return;
+        this.customizeAllowed = allowed;
+        this.customize.visible = allowed && !this.modal;
+        this.relayout();
+    }
     public setModal(open: boolean, showWallet = false): void {
+        this.modal = open;
         this.view.visible = !open;
         this.toolbar.visible = !open || showWallet;
-        this.customize.visible = this.settingsButton.visible = !open;
+        this.settingsButton.visible = !open;
+        this.customize.visible = !open && this.customizeAllowed;
         if (this.wheelButton) this.wheelButton.visible = !open;
         this.progression.visible = !open;
         if (open) {
@@ -373,31 +386,70 @@ export class PlayHud {
         this.toolbar.addChild(button);
         this.lastLayout = '';
     }
-    public attachItemCounter(economy: Economy, id: string): void {
-        const item = economy.config.items.find(item => item.id === id);
-        if (!item) throw new Error(`Unknown HUD item: ${id}`);
-        this.itemCounter?.view.destroy({ children: true });
+    /** An item's count (the trophies, say) as a side counter. */
+    public attachItemCounter(economy: Economy, id: string): void { this.attachCounter(economy, id); }
+    /**
+     * A side counter down the right: a pill, the item's or currency's icon popping out of its left end, the count; `plus`:
+     * a green + on its right end (tap: that, a currency's shop, say). A currency shown here: leave it out of the wallet
+     * (attachEconomy's `hidden`). The same id again: replaced.
+     */
+    public attachCounter(economy: Economy, id: string, options: { kind?: 'item' | 'currency'; plus?: () => void } = {}): void {
+        const kind = options.kind ?? 'item';
+        const def = kind === 'item' ? economy.config.items.find(item => item.id === id) : economy.config.currencies.find(currency => currency.id === id);
+        if (!def) throw new Error(`Unknown HUD ${kind}: ${id}`);
+        const old = this.counters.findIndex(counter => counter.id === id);
+        if (old >= 0) this.counters.splice(old, 1)[0].view.destroy({ children: true });
+        const width = options.plus ? 158 : 124, height = 48;
         const view = new PIXI.Container();
-        view.name = `item-counter:${id}`;
-        view.eventMode = 'none';
-        const text = this.parts.text('', 29);
-        text.y = 48;
-        view.addChild(this.parts.sprite(item.icon, 70), text);
-        this.itemCounter = { economy, id, view, text, revision: -1 };
+        view.name = `counter:${id}`;
+        const plate = new PIXI.Graphics();
+        plate.lineStyle(3, 0xffffff, 0.22);
+        plate.beginFill(0x182940, 0.94);
+        plate.drawRoundedRect(-width / 2, -height / 2, width, height, height / 2);
+        plate.endFill();
+        const icon = this.parts.sprite(def.icon, 58);
+        icon.position.set(-width / 2 + 18, -3);
+        const text = this.parts.text('', 26, 'color' in def ? def.color : 0xffffff, width - 82);
+        text.x = options.plus ? 2 : 14;
+        view.addChild(plate, icon, text);
+        if (options.plus) {
+            const plus = new PIXI.Container();
+            plus.position.set(width / 2 - 24, 0);
+            plus.addChild(this.parts.button('Green', 36, 36), this.parts.text('+', 30));
+            view.addChild(plus);
+            view.eventMode = 'static';
+            view.cursor = 'pointer';
+            view.hitArea = new PIXI.Rectangle(-width / 2, -height / 2 - 8, width, height + 16);
+            view.on('pointerdown', event => event.stopPropagation());
+            const tap = options.plus;
+            view.on('pointertap', event => { event.stopPropagation(); tap(); });
+        } else view.eventMode = 'none';
+        this.counters.push({ economy, id, kind, view, icon, text, width, revision: -1 });
         this.toolbar.addChild(view);
         this.lastLayout = '';
     }
+    /** Under the last side counter, at its right edge (global): where a game stacks its own buttons on, right aligned. */
+    public countersBottom(): PIXI.Point {
+        const last = this.counters[this.counters.length - 1];
+        return last ? last.view.toGlobal(new PIXI.Point(last.width / 2, 30)) : this.customize.toGlobal(new PIXI.Point(48, 60));
+    }
     public rewardTarget(currency?: string, item?: string): PIXI.Point {
-        return currency && this.wallet ? this.wallet.target(currency)
-            : (this.itemCounter && this.itemCounter.id === item ? this.itemCounter.view : this.customize).toGlobal(new PIXI.Point());
+        const counter = this.counters.find(counter => counter.kind === 'currency' ? counter.id === currency && !item : counter.id === item);
+        if (counter) return counter.icon.toGlobal(new PIXI.Point());
+        return currency && this.wallet ? this.wallet.target(currency) : this.customize.toGlobal(new PIXI.Point());
     }
     public update(prompt: string, grabbing: boolean, action: string | undefined, canThrow: boolean, status: string,
         controls: HudControlState = this.controlState, delta = 1 / 60): void {
         this.controlState = controls;
         this.wallet?.update();
-        if (this.itemCounter && this.itemCounter.revision !== this.itemCounter.economy.revision) {
-            this.itemCounter.revision = this.itemCounter.economy.revision;
-            this.itemCounter.text.text = formatBalance(this.itemCounter.economy.snapshot().inventory[this.itemCounter.id] ?? 0);
+        for (const counter of this.counters) {
+            // (A currency's counts up as its reward lands, like the wallet's.)
+            if (counter.kind === 'item' && counter.revision === counter.economy.revision) continue;
+            counter.revision = counter.economy.revision;
+            const value = counter.kind === 'item' ? counter.economy.snapshot().inventory[counter.id] ?? 0
+                : this.wallet?.displayBalance(counter.id) ?? counter.economy.balance(counter.id);
+            const text = formatBalance(value);
+            if (counter.text.text !== text) counter.text.text = text;
         }
         this.progression.update(delta);
         this.view.eventMode = controls.mouseCaptured ? 'none' : 'auto';
@@ -441,10 +493,13 @@ export class PlayHud {
         const toolbarWidth = width / toolbarScale;
         const compact = toolbarWidth < 920;
         this.wallet?.position.set(toolbarWidth / 2, 52);
-        this.settingsButton.position.set(62, compact && this.wallet ? 164 : 62);
-        this.customize.position.set(toolbarWidth - 62, compact && this.wallet ? 164 : 62);
-        this.wheelButton?.position.set(70, compact && this.wallet ? 302 : 200);
-        this.itemCounter?.view.position.set(toolbarWidth - 70, compact && this.wallet ? 302 : 200);
+        // (Narrow: the buttons go under the wallet, under every row of it (a fourth currency wraps onto a second).)
+        const drop = compact && this.wallet ? (this.wallet.rows - 1) * 86 : 0;
+        this.settingsButton.position.set(62, compact && this.wallet ? 164 + drop : 62);
+        this.customize.position.set(toolbarWidth - 62, compact && this.wallet ? 164 + drop : 62);
+        this.wheelButton?.position.set(70, compact && this.wallet ? 302 + drop : 200);
+        this.counters.forEach((counter, i) => counter.view.position.set(toolbarWidth - 18 - counter.width / 2,
+            (compact && this.wallet ? 260 + drop : 170) + i * 62));
         this.stick.position.set(left + 148, bottom - 154);
         this.jump.position.set(right - 106, bottom - 114);
         this.stick.scale.set(1);
@@ -467,7 +522,7 @@ export class PlayHud {
         this.prompt.style.wordWrapWidth = narrow ? right - left - 64 : right - left - 770;
         this.promptView.position.set(center, bottom - (narrow ? 400 : 54));
         this.status.style.wordWrapWidth = narrow ? right - left - 82 : right - left - 770;
-        this.statusView.position.set(center, top + ((this.wallet ? compact ? 244 : 202 : 144) * toolbarScale) / scale);
+        this.statusView.position.set(center, top + ((this.wallet ? compact ? 244 + drop : 202 : 144) * toolbarScale) / scale);
         for (const [plate, text] of [[this.promptPlate, this.prompt], [this.statusPlate, this.status]] as const) {
             plate.width = Math.max(170, text.width + 48);
             plate.height = text.height + 28;

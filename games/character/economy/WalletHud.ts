@@ -15,6 +15,8 @@ export function formatBalance(amount: number): string {
 export interface WalletOptions {
     /** The chests' button under the balances (default: shown when the economy has a chest lane). */
     chests?: boolean;
+    /** Currencies left out of the wallet (shown elsewhere: the HUD's side counters, say). */
+    hidden?: readonly string[];
 }
 
 /** Design-space canvas wallet; the host controls placement/scaling alongside its own HUD. */
@@ -22,13 +24,17 @@ export class WalletHud extends PIXI.Container {
     private readonly values: { id: string; text: PIXI.Text }[] = [];
     private readonly chestText: PIXI.Text;
     private readonly held = new Map<string, number>();
+    /** How many rows of balances (three to a row): the HUD puts its buttons under them all. */
+    public readonly rows: number;
     public constructor(private readonly economy: Economy, parts: WardrobeParts,
         open: (currency?: string, lane?: string) => void, options: WalletOptions = {}) {
         super();
-        const columns = Math.min(3, economy.config.currencies.length);
+        const shown = economy.config.currencies.filter(currency => !options.hidden?.includes(currency.id));
+        const columns = Math.max(1, Math.min(3, shown.length));
+        this.rows = Math.ceil(shown.length / columns);
         // (A third of the row each, at most 260 wide: one or two currencies don't stretch across the screen.)
         const width = Math.min(660 / columns, 260);
-        economy.config.currencies.forEach((currency, index) => {
+        shown.forEach((currency, index) => {
             const bar = new PIXI.Container();
             bar.name = `wallet:${currency.id}`;
             bar.position.set((index % columns - (columns - 1) / 2) * width, Math.floor(index / columns) * 86);
@@ -59,7 +65,7 @@ export class WalletHud extends PIXI.Container {
         });
         const chest = new PIXI.Container();
         chest.name = 'wallet-chests';
-        chest.position.set(0, Math.ceil(economy.config.currencies.length / columns) * 86 + 2);
+        chest.position.set(0, this.rows * 86 + 2);
         chest.addChild(parts.button('Yellow', 210, 52));
         const art = parts.sprite('Economy_Chest', 56);
         art.x = -77;

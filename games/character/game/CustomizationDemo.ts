@@ -25,6 +25,8 @@ export async function createCustomizationDemo(
     pack: CharacterPack, economy: Economy, changed: (save: WardrobeSave) => Promise<void>, toggled: (open: boolean) => void,
     report: (error: unknown) => void, theme: Partial<CustomizationTheme>, mount?: PopupMount,
     dev = false, account: DemoStorage = localStorage, namespace = 'character',
+    /** The game's own price for an item (default: its catalog price, in coins). */
+    priceOf?: (item: Wardrobe['items'][number]) => { currency: string; amount: number } | undefined,
 ): Promise<CustomizationPopup> {
     const key = `${namespace}.wardrobe.v1.${pack.id}`;
     const saved = await account.getItem(key);
@@ -32,9 +34,10 @@ export async function createCustomizationDemo(
         async acquire(item: Wardrobe['items'][number], method: 'currency' | 'rewarded'): Promise<'granted' | 'cancelled'> {
             if (economy.hasEntitlement(item.id)) return 'granted';
             if (method === 'currency') {
-                if (item.price === undefined) throw new Error('This item has no currency price');
+                const price = priceOf?.(item) ?? (item.price === undefined ? undefined : { currency: 'coins', amount: item.price });
+                if (!price) throw new Error('This item has no currency price');
                 // (No confirm: a tap on BUY buys. Browser dialogs aren't allowed on the web portals.)
-                return economy.acquireEntitlement(item.id, { currency: 'coins', amount: item.price });
+                return economy.acquireEntitlement(item.id, price);
             }
             return economy.acquireEntitlement(item.id, 'rewarded');
         },

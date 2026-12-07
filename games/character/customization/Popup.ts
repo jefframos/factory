@@ -26,6 +26,10 @@ export interface CustomizationOptions {
     modal?: boolean;
     /** Show item names. Off for players. */
     dev?: boolean;
+    /** Only these items listed (default: every item not hidden). A game's own shop elsewhere: the owned ones, say. */
+    visible?: (item: Cosmetic) => boolean;
+    /** How a locked item may be got here (default: its price and its ad, as it has them). */
+    methods?: (item: Cosmetic) => readonly Acquisition[];
 }
 interface CardPicture { sprite: PIXI.Sprite; key: string; y: number; loading: boolean }
 
@@ -485,7 +489,7 @@ export class CustomizationPopup {
             }
             const state = new PIXI.Container();
             state.addChild(ui.button(!owned ? 'Yellow' : wearing ? 'Green' : 'Blue', this.cardWidth - 16, 31),
-                ui.text(wearing ? 'WEARING' : owned ? 'OWNED' : `${item.price ?? 'REWARD'}`, 21, 0xffffff, this.cardWidth - 25));
+                ui.text(wearing ? 'WEARING' : owned ? 'OWNED' : item.price === undefined || !this.allows(item, 'currency') ? 'REWARD' : `${item.price}`, 21, 0xffffff, this.cardWidth - 25));
             state.y = this.cardHeight / 2 - 23;
             card.addChild(state);
             if (!owned) {
@@ -571,8 +575,8 @@ export class CustomizationPopup {
         const actions: { label: string; color: 'Yellow' | 'Pink' | 'Blue' | 'Green'; icon?: string; run(): Promise<void> }[] = [];
         if (item) {
             if (!this.wardrobe.owns(item)) {
-                if (item.price !== undefined) actions.push({ label: `BUY ${item.price}`, color: 'Yellow', icon: 'ItemIcon_Money_Coin', run: () => this.acquire(item, 'currency') });
-                if (item.rewarded) actions.push({ label: 'REWARD AD', color: 'Pink', icon: 'ItemIcon_Video', run: () => this.acquire(item, 'rewarded') });
+                if (item.price !== undefined && this.allows(item, 'currency')) actions.push({ label: `BUY ${item.price}`, color: 'Yellow', icon: 'ItemIcon_Money_Coin', run: () => this.acquire(item, 'currency') });
+                if (item.rewarded && this.allows(item, 'rewarded')) actions.push({ label: 'REWARD AD', color: 'Pink', icon: 'ItemIcon_Video', run: () => this.acquire(item, 'rewarded') });
                 actions.push({ label: 'REMOVE TRY-ON', color: 'Blue', run: async () => {
                     this.selected = undefined;
                     await this.preview?.show(this.wardrobe.snapshot());
@@ -634,7 +638,8 @@ export class CustomizationPopup {
             this.say(this.itemMessage(item, 'Unlocked and equipped.'));
         } else this.say('Cancelled. Nothing was unlocked.');
     }
-    private visibleItem(item: Cosmetic): boolean { return !item.hidden; }
+    private visibleItem(item: Cosmetic): boolean { return !item.hidden && (this.options.visible?.(item) ?? true); }
+    private allows(item: Cosmetic, method: Acquisition): boolean { return this.options.methods?.(item).includes(method) ?? true; }
     private itemMessage(item: Cosmetic, message: string): string {
         return this.options.dev ? `${item.label}: ${message}` : message;
     }
