@@ -38,7 +38,7 @@ export class HudSettings extends PIXI.Container {
     private readonly abort = new AbortController();
 
     public constructor(private readonly parts: WardrobeParts, private readonly actions: SettingsActions,
-        private readonly audio?: AudioSettings) {
+        private readonly audio?: AudioSettings, private readonly soundOnly = false) {
         super();
         this.visible = false;
         this.name = 'hud-settings';
@@ -57,7 +57,8 @@ export class HudSettings extends PIXI.Container {
     public setOpen(open: boolean, help = false, commercial = true): void {
         if (open === this.isOpen && (!open || help === this.help)) return;
         this.isOpen = this.visible = open;
-        this.help = help;
+        // (Sound only: no controls guide either.)
+        this.help = help && !this.soundOnly;
         if (open) { this.actions.releaseMouse(); this.build(); }
         this.actions.toggled(open, commercial);
     }
@@ -134,6 +135,7 @@ export class HudSettings extends PIXI.Container {
                 toggle(audio.sfxOn ? 'PictoIcon_Sound' : 'PictoIcon_Sound_Off', 'SOUNDS', 'settings-sounds', audio.sfxOn,
                     () => { audio.setSfx(!audio.sfxOn); this.build(); });
             }
+            if (this.soundOnly) { this.finish(body, columns, panelWidth, y + 80); return; }
             toggle('PictoIcon_Hand_Touch', 'MOBILE MODE', 'settings-mobile', this.touch, () => {
                 setTouchControls(!this.touch);
                 this.touch = !this.touch;
@@ -162,6 +164,12 @@ export class HudSettings extends PIXI.Container {
             body.addChild(guide);
             y += guide.height;
         }
+        this.finish(body, columns, panelWidth, y);
+    }
+
+    /** The panel round `body` (its content down to `y`): the frame, the title, the close button, fitted to the screen. */
+    private finish(body: PIXI.Container, _columns: number, panelWidth: number, y: number): void {
+        const ui = this.parts;
         const panelHeight = y + 26;
         const scale = Math.min((this.screenWidth - 32) / panelWidth, this.screenHeight * 0.84 / panelHeight, 1);
         this.panel.scale.set(scale);

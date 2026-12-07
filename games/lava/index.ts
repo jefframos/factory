@@ -18,15 +18,16 @@ import { createCustomizationDemo } from '../character/game/CustomizationDemo';
 import { loadControlsAtlas, loadEconomyAtlas, loadUiAtlas } from '../character/customization/assets';
 import { WardrobeParts } from '../character/customization/parts';
 import { LavaTransition } from './game/LavaTransition';
-import { FRAMES, KEY_ROOMS, ROOM_COUNT, ROOM_NUMBER, SUMMIT_TROPHY, TROPHY_NUMBER } from './game/House';
+import { FRAMES, HUB_SPAWN, KEY_ROOMS, PLAN_ROOMS, ROOM_COUNT, ROOM_DIFFICULTIES, ROOM_NUMBER, SUMMIT_TROPHY, TROPHY_NUMBER, WINGS } from './game/House';
 import { HubShop, type DrawIcon, type StandPrompt } from './game/HubShop';
 import { RoomSigns } from './game/RoomSigns';
 import { PORTAL_WINGS, Portals, type PortalPrompt } from './game/Portals';
 import { BodyChoice } from './game/BodyChoice';
+import { MovementTutorial } from './game/MovementTutorial';
 import { LavaGuide } from './game/LavaGuide';
 import { WayArrows } from './game/WayArrows';
 import keyIcon from './assets/images/key.png?url';
-import { IconButton, MapViewer, snapshotMap, type MapSpot } from './game/MapSnapshot';
+import { IconButton, MapViewer, type MapSpot } from './game/MapSnapshot';
 import { Runners } from './game/Runners';
 import { Ragdoll } from '../character/game/Ragdoll';
 import { Aura } from '../character/customization/Aura';
@@ -237,7 +238,7 @@ async function start(): Promise<() => void> {
         releaseMouse: () => cameraRig.releaseMouse(),
         settingsToggled: (_open, commercial) => syncModals(commercial),
         report: reportError,
-    }, controls, { jump: 'Green', grab: 'Yellow', attack: 'Red', throw: 'Purple', customize: 'Blue' }, audio, { grab: false, run: false });
+    }, controls, { jump: 'Green', grab: 'Yellow', attack: 'Red', throw: 'Purple', customize: 'Blue' }, audio, { grab: false, run: false, settings: dev ? 'all' : 'sound' });
     hud.landscape = HUD_LANDSCAPE;
     const parts = new WardrobeParts(controls);
     // (Over everything till the game's drawing: the HUD would show unplaced meanwhile.)
@@ -399,13 +400,17 @@ async function start(): Promise<() => void> {
         }
     }
     loaded(0.5);
+    let knownCosmetics = new Set<string>();
     wardrobePopup = await createCustomizationDemo(blockPack, economy, async (saved) => {
+        if (!wardrobePopup?.isOpen && saved.owned.some(id => !knownCosmetics.has(id))) hud.setCustomizeNotice(true);
+        knownCosmetics = new Set(saved.owned);
         Object.assign(look, saved.look);
         if (!await rebuild()) throw new Error('Could not apply the outfit');
         aura.set(saved.aura);
     }, () => syncModals(), reportError, { masterColor: '#e0662f', pattern: 'diamonds' }, mount, dev, platform, NAMESPACE,
         item => hubShop?.priceOf(item));
     const saved = wardrobePopup.wardrobe.snapshot();
+    knownCosmetics = new Set(saved.owned);
     Object.assign(look, saved.look);
     aura.set(saved.aura);
     if (!await rebuild()) throw new Error('Could not build the character');
@@ -426,6 +431,7 @@ async function start(): Promise<() => void> {
         try {
             await wardrobePopup.open({ dev, visible: item => wardrobe.owns(item) || item === ad,
                 methods: item => item === ad ? ['rewarded'] : [] });
+            hud.setCustomizeNotice(false);
         } catch (error) { reportError(error); }
         finally { opening = false; syncModals(); }
     }
@@ -502,7 +508,7 @@ async function start(): Promise<() => void> {
                 const each = Math.floor(bonus / pieces);
                 for (let i = 0; i < pieces; i++) {
                     const amount = i === pieces - 1 ? bonus - each * (pieces - 1) : each;
-                    if (LAVA_FX.coinFly) flyCoin(middle, amount, 140, 0.45 + i * 0.07);
+                    if (LAVA_FX.coinFly) flyCoin(middle, amount, 32, 0.45 + i * 0.07);
                 }
             });
         });
@@ -655,6 +661,7 @@ async function start(): Promise<() => void> {
     let lastRoom = -1;
     /** The HUD's second bar's label: the room you're in (a safe room: the one you came out of), or the hub. */
     let roomLabel = 'HUB';
+    let roomNumber = 0;
     // (The landing assist aims only for things standing up out of the lava: never the floor under it.)
     controller.landTargets = box => box.max.y > course!.lavaAt((box.min.x + box.max.x) / 2, (box.min.z + box.max.z) / 2) + 0.1;
     // (The made-up other runners, on the way as far as it's built.)
@@ -665,7 +672,7 @@ async function start(): Promise<() => void> {
         () => course!.checkpoints, at => runnerFx.play(at), () => course!.runnerHub);
     scene.add(runners.view);
     hud.progression.set('main', { value: progress.xp, max: progress.needed, label: `LEVEL ${progress.level}` }, false);
-    hud.progression.set('secondary', { value: 0, max: 100, label: roomLabel }, false);
+    hud.progression.set('secondary', { value: roomNumber, max: ROOM_COUNT, label: roomLabel }, false);
     DebugOverlay.instance.initialize(dev, 'lava');
     buildDebug({ cameraRig, camera, hud, applyLevel, progress, collect: (count) => { for (const level of progress.collect(count)) levelUp(level); } });
     buildDevPanel({
@@ -697,26 +704,27 @@ async function start(): Promise<() => void> {
     gameplay.ready();
     loaded(0.95);
 
-    // ---- debug (for now, always shown): a picture of the whole house from above, to drag round ----
-    // (On the HUD's stage, over the HUD: the MAP button down the left, the viewer over everything.)
+    // Debug teleport destinations use the house plan's level numbers and layout difficulty scores.
     const mapViewer = new MapViewer(parts, hud.app.screen);
     mapViewer.onClose = () => { mapOpen = false; };
     mapViewer.teleport = (at) => course!.placeAt(at, controller.heading);
-    // (One spot per section: where each starts.)
-    const mapSpots = (): MapSpot[] => course!.sectionStarts.map(at => ({ at }));
+    const mapSpots = (): MapSpot[] => [
+        { at: HUB_SPAWN, label: 'HUB' },
+        ...PLAN_ROOMS.map((room, index) => ({
+            at: course!.entryOf(index * 2), label: `LEVEL ${room.n}`, difficulty: ROOM_DIFFICULTIES[index],
+        })),
+        { at: course!.entryOf(WINGS.length - 1), label: 'SKY HUB' },
+    ];
     let mapBusy = false;
     // (The map icon (merge1's), under the trophy counter.)
     const mapButton = new IconButton(await PIXI.Assets.load<PIXI.Texture>(mapIcon), () => {
         if (mapBusy || mapOpen) return;
         mapBusy = true;
         mapButton.alpha = 0.5;
-        // (Every wing built first: the whole house in the picture.)
         void course!.buildAll().then(() => {
             if (disposed) return;
-            const { picture } = snapshotMap(renderer, scene, controller.position);
-            renderer.render(scene, camera);
             mapOpen = true;
-            mapViewer.open(picture, mapSpots());
+            mapViewer.open(mapSpots());
         }).catch(reportError).finally(() => { mapBusy = false; mapButton.alpha = 1; });
     });
     // (The HUD's own extras (map, shop, chest, wardrobe) sit with the HUD, under every popup (settings, shop, wheel,
@@ -835,10 +843,14 @@ async function start(): Promise<() => void> {
         return portal?.kind === 'open' ? 'portal-open' : portal?.kind === 'key-cash' || portal?.kind === 'key-ad' ? portal.kind : undefined;
     };
     // (The glove: over the button's right, pointing down at it, tapping, till BUY_FINGER.taps taps on one (saved).)
+    const movementTutorial = new MovementTutorial(parts, await PIXI.Assets.load<PIXI.Texture>(handIcon), hud, controller, cameraRig, progress);
+    hud.app.stage.addChild(movementTutorial.view);
     const finger = new PIXI.Container();
     const hand = new PIXI.Sprite(await PIXI.Assets.load<PIXI.Texture>(handIcon));
     hand.anchor.set(0.18, 0.14);
-    hand.scale.set(0.55, -0.55);
+    // (The glove points up-left: a quarter turn back, it points down-left at the button, the right way round.)
+    hand.scale.set(0.55);
+    hand.rotation = -Math.PI / 2;
     finger.addChild(hand);
     finger.eventMode = 'none';
     finger.visible = false;
@@ -964,9 +976,10 @@ async function start(): Promise<() => void> {
             const room = course!.roomAt(controller.position.x, controller.position.z);
             if (room >= 0 && room !== lastRoom) {
                 lastRoom = room;
-                if (room === 0) roomLabel = 'HUB';
+                if (room === 0) { roomLabel = 'HUB'; roomNumber = 0; }
                 const number = room > 0 ? ROOM_NUMBER[room - 1] : 0;
                 if (number > 0) {
+                    roomNumber = number;
                     roomLabel = `ROOM ${number}`;
                     const before = progress.bestRoom;
                     LavaAnalytics.enterRoom(number);
@@ -1017,7 +1030,7 @@ async function start(): Promise<() => void> {
         corner.settle(cameraRig);
         renderer.render(scene, camera);
         hud.progression.set('main', { value: progress.xp, max: progress.needed, label: `LEVEL ${progress.level}` });
-        hud.progression.set('secondary', { value: Math.round(course!.progress * 100), max: 100,
+        hud.progression.set('secondary', { value: roomNumber, max: ROOM_COUNT,
             label: roomLabel });
         hud.update('', false, undefined, false, '', {
             camera: cameraRig.mode, canCaptureMouse: !usesTouchControls() && cameraRig.canCaptureMouse && !popupOpen(),
@@ -1076,6 +1089,7 @@ async function start(): Promise<() => void> {
         mapViewer.update();
         if (bodyChoice && !bodyChoice.isOpen) { bodyChoice = undefined; syncModals(); }
         bodyChoice?.update();
+        movementTutorial.update(delta, !paused() && !course?.frozen && !!progress.body && !transition);
         transition?.update();
         if (++frames === 2) void transition?.reveal().then(() => { transition = undefined; });
         frame = requestAnimationFrame(tick);
@@ -1104,6 +1118,8 @@ async function start(): Promise<() => void> {
         mapViewer.destroy();
         transition?.destroy();
         transition = undefined;
+        bodyChoice?.destroy();
+        movementTutorial.dispose();
         abort.abort();
         gsap.killTweensOf(hand.position);
         input.dispose();

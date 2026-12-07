@@ -53,6 +53,8 @@ export const DEFAULT_HUD_THEME: HudTheme = {
 export interface HudButtons {
     grab: boolean;
     run: boolean;
+    /** The settings panel: everything (default), or just music and sounds (a release build's). */
+    settings?: 'all' | 'sound';
 }
 /**
  * Optional layout for wide (landscape) screens, off by default (the original layout). Sizes are shares of the screen's
@@ -201,6 +203,7 @@ export class PlayHud {
     private readonly attack: HudButton;
     private readonly throwButton: HudButton;
     private readonly customize: HudButton;
+    private readonly customizeNotice = new PIXI.Container();
     private readonly roll: HudButton;
     private readonly runButton: HudButton;
     private readonly settingsButton: HudButton;
@@ -269,6 +272,14 @@ export class PlayHud {
         this.attack = new HudButton(parts, 'ATTACK', 'PictoIcon_Sword_1', theme.attack, 148, 136, actions.attack, false, keyLabel('attack'));
         this.throwButton = new HudButton(parts, 'THROW', 'PictoIcon_Arrow_Right_1', theme.throw, 132, 120, actions.throw, false, keyLabel('throw'));
         this.customize = new HudButton(parts, '', 'PictoIcon_Clothes', theme.customize, 96, 96, actions.customize, true, keyLabel('customize'));
+        const noticeBack = new PIXI.Graphics().lineStyle(3, 0xffffff).beginFill(0xe52e3e).drawCircle(0, 0, 19).endFill();
+        const noticeText = parts.text('!', 30);
+        noticeText.y = -2;
+        this.customizeNotice.addChild(noticeBack, noticeText);
+        this.customizeNotice.position.set(38, -38);
+        this.customizeNotice.eventMode = 'none';
+        this.customizeNotice.visible = false;
+        this.customize.addChild(this.customizeNotice);
         this.customize.name = 'hud-customize';
         this.roll = new HudButton(parts, 'ROLL', 'PictoIcon_Again_1', 'Blue', 104, 104, actions.roll, false, keyLabel('roll'));
         this.runButton = new HudButton(parts, 'RUN', 'PictoIcon_Boots', 'Green', 104, 104, actions.toggleRun);
@@ -282,7 +293,7 @@ export class PlayHud {
                 actions.settingsToggled?.(open, commercial);
             },
             report: error => { if (actions.report) actions.report(error); else console.error('HUD settings:', error); },
-        }, audio);
+        }, audio, shown.settings === 'sound');
         for (const button of this.buttons()) button.showShortcut(!this.touchMode);
         this.prompt = parts.text('', 36);
         this.status = parts.text('', 29, 0xe6f4ff);
@@ -337,6 +348,9 @@ export class PlayHud {
     }
 
     public get controlsOpen(): boolean { return this.settings.isOpen; }
+    public tutorialTarget(action: 'move' | 'jump'): PIXI.Point {
+        return (action === 'move' ? this.stick : this.jump).toGlobal(new PIXI.Point());
+    }
     public setTheme(theme: Partial<CustomizationTheme>): void { this.settings.setTheme(theme); }
 
     private moveStick(event: PIXI.FederatedPointerEvent): void {
@@ -355,6 +369,8 @@ export class PlayHud {
     }
     private customizeAllowed = true;
     private modal = false;
+    /** Unseen cosmetics acquired by the host; opening the wardrobe acknowledges them. */
+    public setCustomizeNotice(visible: boolean): void { this.customizeNotice.visible = visible; }
     /** The wardrobe's button shown (default) or not (a game that opens its wardrobe later on). */
     public allowCustomize(allowed: boolean): void {
         if (allowed === this.customizeAllowed) return;
