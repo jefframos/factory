@@ -1,0 +1,281 @@
+{
+  "version": 1,
+  "id": "gen-49",
+  "name": "RUN 30",
+  "source": "generated",
+  "filled": true,
+  "difficulty": 1.3,
+  "detour": "spinner",
+  "length": 45.18,
+  "exit": "end",
+  "exitX": 3.45,
+  "spawn": [
+    -3.65,
+    1,
+    1.8
+  ],
+  "heading": 0,
+  "route": [
+    {
+      "kind": "hop",
+      "x": -3.65,
+      "z": 1.8,
+      "w": 3.6,
+      "d": 3.2,
+      "top": 1,
+      "color": "#3a86ff"
+    },
+    {
+      "kind": "hop",
+      "x": 0.55,
+      "z": 5.36,
+      "w": 1.3,
+      "d": 1.33,
+      "top": 1.36,
+      "color": "#ffc93c"
+    },
+    {
+      "kind": "hop",
+      "x": 3.1,
+      "z": 8.58,
+      "w": 1.3,
+      "d": 1.3,
+      "top": 1.91,
+      "color": "#ff5fa2"
+    },
+    {
+      "kind": "mover",
+      "index": 0
+    },
+    {
+      "kind": "hop",
+      "x": 4.98,
+      "z": 15.7,
+      "w": 1.3,
+      "d": 1.3,
+      "top": 2.61,
+      "color": "#1fc8d6"
+    },
+    {
+      "kind": "mover",
+      "index": 1
+    },
+    {
+      "kind": "mover",
+      "index": 2
+    },
+    {
+      "kind": "hop",
+      "x": 6.75,
+      "z": 26.4,
+      "w": 1.3,
+      "d": 1.3,
+      "top": 4.47,
+      "color": "#ffc93c"
+    },
+    {
+      "kind": "hop",
+      "x": 6.75,
+      "z": 29.83,
+      "w": 1.3,
+      "d": 1.35,
+      "top": 5.47,
+      "color": "#ff5fa2"
+    },
+    {
+      "kind": "hop",
+      "x": 1.8,
+      "z": 30.26,
+      "w": 1.3,
+      "d": 1.3,
+      "top": 6.1,
+      "color": "#2ec27e"
+    },
+    {
+      "kind": "hop",
+      "x": 0.68,
+      "z": 33.86,
+      "w": 1.3,
+      "d": 1.3,
+      "top": 6.97,
+      "color": "#1fc8d6"
+    },
+    {
+      "kind": "mover",
+      "index": 3
+    },
+    {
+      "kind": "hop",
+      "x": 2.6,
+      "z": 37,
+      "w": 1.3,
+      "d": 1.3,
+      "top": 7,
+      "color": "#3a86ff"
+    },
+    {
+      "kind": "hop",
+      "x": 3.45,
+      "z": 40.51,
+      "w": 1.3,
+      "d": 1.3,
+      "top": 6.65,
+      "color": "#ffc93c"
+    },
+    {
+      "kind": "hop",
+      "x": 3.45,
+      "z": 43.99,
+      "w": 3.2,
+      "d": 2.38,
+      "top": 6.65,
+      "color": "#1fc8d6"
+    }
+  ],
+  "toys": [
+    {
+      "x": -2.1,
+      "z": 5.36,
+      "w": 1.8,
+      "d": 1.8,
+      "top": 1.96,
+      "color": "#8f5bff",
+      "base": 0
+    },
+    {
+      "x": 2.42,
+      "z": 12.05,
+      "w": 1.8,
+      "d": 1.8,
+      "top": 3.1,
+      "color": "#8f5bff",
+      "base": 0
+    },
+    {
+      "x": -3.47,
+      "z": 33.86,
+      "w": 4.6,
+      "d": 4.6,
+      "top": 6.97,
+      "color": "#ffc93c",
+      "base": 0
+    }
+  ],
+  "blocks": [],
+  "hidden": [],
+  "floors": [],
+  "stairs": [],
+  "props": [],
+  "decor": [
+    {
+      "name": "lamp_standing",
+      "x": 6.8,
+      "y": 0,
+      "z": 2,
+      "turns": 0,
+      "solid": true
+    },
+    {
+      "name": "pictureframe_large_A",
+      "x": -7.8,
+      "y": 3,
+      "z": 22.59,
+      "turns": 1,
+      "solid": false
+    }
+  ],
+  "movers": [
+    {
+      "x": 5.07,
+      "y": 2.1,
+      "z": 12.05,
+      "w": 1.3,
+      "h": 0.8,
+      "d": 1.4,
+      "axis": "x",
+      "amount": 1.68,
+      "speed": 1.4,
+      "model": null,
+      "turns": 0,
+      "color": "#1fc8d6"
+    },
+    {
+      "x": 6.75,
+      "y": 2.43,
+      "z": 19.14,
+      "w": 1.3,
+      "h": 0.8,
+      "d": 1.38,
+      "axis": "y",
+      "amount": 1.05,
+      "speed": 1.29,
+      "model": null,
+      "turns": 0,
+      "color": "#1fc8d6"
+    },
+    {
+      "x": 6.75,
+      "y": 3.07,
+      "z": 22.79,
+      "w": 1.3,
+      "h": 0.8,
+      "d": 1.32,
+      "axis": "x",
+      "amount": 0.3,
+      "speed": 1.35,
+      "model": null,
+      "turns": 0,
+      "color": "#1fc8d6"
+    },
+    {
+      "x": 5.58,
+      "y": 6.6,
+      "z": 34.26,
+      "w": 1.3,
+      "h": 0.8,
+      "d": 1.3,
+      "axis": "y",
+      "amount": 1.05,
+      "speed": 1.31,
+      "model": null,
+      "turns": 0,
+      "color": "#1fc8d6"
+    }
+  ],
+  "gems": [
+    [
+      -2.1,
+      3.06,
+      5.36
+    ],
+    [
+      2.42,
+      4.2,
+      12.05
+    ],
+    [
+      -3.47,
+      8.87,
+      33.86
+    ]
+  ],
+  "coins": [],
+  "clusters": [],
+  "signs": [],
+  "visuals": [],
+  "hazards": [
+    {
+      "kind": "spinners",
+      "defs": [
+        {
+          "x": -3.47,
+          "z": 33.86,
+          "top": 6.97,
+          "armLength": 2.1,
+          "speed": 1.78,
+          "side": true
+        }
+      ]
+    }
+  ]
+}

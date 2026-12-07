@@ -2,7 +2,8 @@
   "version": 1,
   "name": "Gym",
   "features": {
-    "boulders": true
+    "boulders": true,
+    "traps": true
   },
   "ground": {
     "size": 50,
@@ -260,6 +261,55 @@
       "x": -5,
       "y": 0.35,
       "z": 7.1
+    },
+    {
+      "text": "TRAP LANE",
+      "x": 15,
+      "y": 2.8,
+      "z": 6.4,
+      "rotation": 3.1416
+    },
+    {
+      "text": "SWINGING AXE",
+      "x": 15,
+      "y": 5.6,
+      "z": 9.6,
+      "rotation": 3.1416
+    },
+    {
+      "text": "STOMPER",
+      "x": 15,
+      "y": 6.1,
+      "z": 14.1,
+      "rotation": 3.1416
+    },
+    {
+      "text": "ARROWS: GO ON GREEN",
+      "x": 15,
+      "y": 3,
+      "z": 18.4,
+      "rotation": 3.1416
+    },
+    {
+      "text": "SPINNER",
+      "x": -15,
+      "y": 3.4,
+      "z": 8.8,
+      "rotation": 3.1416
+    },
+    {
+      "text": "SAFE ON THE MIDDLE",
+      "x": -15,
+      "y": 2.7,
+      "z": 8.8,
+      "rotation": 3.1416
+    },
+    {
+      "text": "TRAMPOLINES",
+      "x": -6.5,
+      "y": 2.6,
+      "z": 7.9,
+      "rotation": 3.1416
     }
   ],
   "ladders": [

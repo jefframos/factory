@@ -52,11 +52,23 @@ export const BOXES: Record<string, readonly PropBox[]> = {
 /** A hazard's hit (world): where it puts you back, and the shove it gave (the ragdoll's kick). */
 export interface HazardHit { back: THREE.Vector3; push: THREE.Vector3 }
 
-/** Something in a wing that knocks you back (boulders, arrows): `hits` gives where to and how hard (world), if it hit. */
+/** The body a hazard can move (the controller): a trampoline launches it, a spinner throws it. */
+export interface HazardBody {
+    readonly position: THREE.Vector3;
+    readonly grounded: boolean;
+    readonly holdingJump: boolean;
+    readonly height: number;
+    readonly settings: { readonly bodyRadius: number };
+    launch(velocity: Readonly<THREE.Vector3>): void;
+}
+
+/** Something in a wing that knocks you back (boulders, arrows): `hits` gives where to and how hard (world), if it hit.
+ * Or moves you and play goes on (a trampoline, a spinner): `act`, each frame after the hits. */
 export interface Hazard {
     readonly view: THREE.Object3D;
     update(delta: number): void;
     hits(feet: THREE.Vector3, height: number, radius: number): HazardHit | undefined;
+    act?(delta: number, body: HazardBody): void;
     dispose(): void;
 }
 

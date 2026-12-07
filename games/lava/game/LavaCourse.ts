@@ -447,6 +447,8 @@ export class LavaCourse {
                 return;
             }
         }
+        // (The ones that move you and play on: trampolines, spinners.)
+        for (const wing of this.wings) for (const hazard of wing?.hazards ?? []) hazard.act?.(delta, controller);
         this.chest.copy(feet).y += 0.9;
         for (const coin of this.coins) {
             if (coin.away > 0) {

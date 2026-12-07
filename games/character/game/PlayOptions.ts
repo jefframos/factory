@@ -36,6 +36,8 @@ export interface PlayOptions {
     jumpBuffer: number;
     /** Letting go of jump while rising scales the rise by this (1: off, every jump full height). */
     jumpCut: number;
+    /** Jumps before landing again: 1 no double jump, 2 a double jump, 3 a triple... */
+    maxJumps: number;
     /** Into a new area (a level's room, corridor...), the camera eases round to look down it, `cornerRate` a second,
      * till the player turns it. */
     cornerCamera: boolean;
@@ -47,6 +49,7 @@ export const PLAY_OPTIONS: Readonly<PlayOptions> = {
     autoRun: false, autoClimb: false,
     autoSnap: false, snapReach: 1.6, snapSpeed: 3.5, snapAngle: 0.8, snapInset: 0.45,
     coyoteTime: CONTROLLER_SETTINGS.coyoteTime, jumpBuffer: CONTROLLER_SETTINGS.jumpBuffer, jumpCut: CONTROLLER_SETTINGS.jumpCut,
+    maxJumps: CONTROLLER_SETTINGS.maxJumps,
     cornerCamera: false, cornerRate: 1.6,
 };
 
@@ -62,6 +65,7 @@ export function applyPlayOptions(controller: FreeController, options: PlayOption
         landAssist: options.autoSnap ? options.snapReach : 0, landAssistSpeed: options.snapSpeed,
         landAssistAngle: options.snapAngle, landAssistInset: options.snapInset,
         coyoteTime: options.coyoteTime, jumpBuffer: options.jumpBuffer, jumpCut: options.jumpCut,
+        maxJumps: Math.max(1, Math.round(options.maxJumps ?? 1)),
     });
 }
 
@@ -203,6 +207,7 @@ export function addPlayDebug(target: {
     jump.number(options, 'coyoteTime', { label: 'Coyote time (s)', min: 0, max: 0.5, step: 0.01, onChange: apply });
     jump.number(options, 'jumpBuffer', { label: 'Jump buffer (s)', min: 0, max: 0.5, step: 0.01, onChange: apply });
     jump.number(options, 'jumpCut', { label: 'Jump cut (1 = off)', min: 0.1, max: 1, step: 0.05, onChange: apply });
+    jump.number(options, 'maxJumps', { label: 'Jumps (1 = no double jump)', min: 1, max: 5, step: 1, onChange: apply });
 
     const { hud, landscape } = target;
     if (!hud || !landscape) return { camera: view, gameplay: play };

@@ -364,6 +364,38 @@ test('jump rises, refuses an airborne jump, and lands exactly on the ground', ()
     assert.equal(player.grounded, false);
 });
 
+test('maxJumps 2: one jump in the air, no third, and landing gives them back', () => {
+    const player = new FreeController({ maxJumps: 2 });
+    const still = new THREE.Vector2();
+    const air = (steps: number) => { for (let i = 0; i < steps; i++) player.step(1 / 120, still, 0, [floor]); };
+    player.jump();
+    air(1);
+    player.releaseJump();
+    air(30);
+    const falling = player.verticalVelocity;
+    player.jump();
+    air(1);
+    assert.ok(player.verticalVelocity > falling + 3, 'the double jump launched');
+    assert.equal(player.airJumps, 1);
+    player.releaseJump();
+    air(10);
+    const before = player.verticalVelocity;
+    player.jump();
+    air(1);
+    assert.ok(player.verticalVelocity < before, 'no third jump');
+    assert.equal(player.airJumps, 1);
+    player.releaseJump();
+    air(400);
+    assert.equal(player.grounded, true);
+    player.jump();
+    air(1);
+    player.releaseJump();
+    air(30);
+    player.jump();
+    air(1);
+    assert.equal(player.airJumps, 2, 'jumps back after landing');
+});
+
 test('jump integration is frame-rate independent', () => {
     const simulate = (hz: number) => {
         const player = new FreeController();

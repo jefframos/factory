@@ -338,7 +338,8 @@ export class CustomizationPopup {
                 this.rotate.x = event.global.x;
             });
             for (const name of ['pointerup', 'pointerupoutside', 'pointercancel'] as const) art.on(name, () => { this.rotate = undefined; });
-            art.on('wheel', (event: PIXI.FederatedWheelEvent) => { event.preventDefault(); this.preview?.zoom(event.deltaY); });
+            // (No preventDefault: PIXI's wheel listener is passive, the browser warns; the game page doesn't scroll anyway.)
+            art.on('wheel', (event: PIXI.FederatedWheelEvent) => { this.preview?.zoom(event.deltaY); });
             this.panel.addChild(art);
         }
         const hint = ui.text('DRAG TO ROTATE', 18, 0xe4edff, previewRect.width - 20);
@@ -406,7 +407,6 @@ export class CustomizationPopup {
         this.panel.on('wheel', (event: PIXI.FederatedWheelEvent) => {
             const point = this.panel.toLocal(event.global);
             if (point.x < this.gridX || point.y < this.gridY || point.y > this.gridY + this.gridHeight) return;
-            event.preventDefault();
             this.setScroll(this.scroll + event.deltaY / scale);
         });
         this.status = ui.text(this.message, 19, this.failed ? 0xffac9d : 0xffffff, this.gridWidth);

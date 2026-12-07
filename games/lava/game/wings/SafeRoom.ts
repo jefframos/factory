@@ -2,7 +2,7 @@
 // room (no lava to fall in), level with the way in (the room before's last top); stairs up the middle, `rise` high, to a
 // landing across the far end; on the landing the trophy and the big checkpoint pad by the way out: on through the right
 // wall at the far end (an L to the right), or back along the left wall on a raised walk to its doorway near the way in (an
-// L to the left). The rooms before and after can sit at other heights: the stairs make up the difference (the house
+// L to the left), or straight on through the end wall's middle. The rooms before and after can sit at other heights: the stairs make up the difference (the house
 // climbs, room by room).
 
 import * as THREE from 'three';
@@ -15,7 +15,7 @@ const STAIRS = { from: 2.2, length: 6.4, width: 3.4, colors: [TOYS.yellow, TOYS.
 export function build(w: WingKit, def: SafeRoomDef): WingResult {
     const { floor, rise, turn } = def;
     const top = floor + rise;
-    w.walls(SAFE_LENGTH, turn === 'none' ? false : turn, 'SAFE ROOM');
+    w.walls(SAFE_LENGTH, turn === 'none' ? false : turn === 'straight' ? { end: 0 } : turn, 'SAFE ROOM');
     const landingFrom = STAIRS.from + STAIRS.length;
     // (The floor, the way in's side of it.)
     w.path(w.entryFloor(0, HALF * 2, landingFrom, floor, def.entryX), floor);
@@ -29,7 +29,12 @@ export function build(w: WingKit, def: SafeRoomDef): WingResult {
     // (The landing across the far end.)
     w.path([w.block(0, (landingFrom + SAFE_LENGTH) / 2, HALF * 2, SAFE_LENGTH - landingFrom, top, COLORS.floor)], top);
     let spawn: THREE.Vector3, heading: number, pad: THREE.Vector2;
-    if (turn !== 'left') {
+    if (turn === 'straight') {
+        // (On through the end wall: the pad before its doorway, facing it.)
+        pad = new THREE.Vector2(0, SAFE_LENGTH - 2.6);
+        spawn = w.world(pad.x, top, pad.y);
+        heading = w.heading(0);
+    } else if (turn !== 'left') {
         const z = SAFE_LENGTH - (DOOR.from + DOOR.to) / 2;
         pad = new THREE.Vector2(4.4, z);
         spawn = w.world(pad.x, top, pad.y);
@@ -65,5 +70,6 @@ export function build(w: WingKit, def: SafeRoomDef): WingResult {
     // (Two stands on the landing, on the side away from the trophy and the way on: something to get in every safe room.)
     const side = turn === 'left' ? 5.2 : -5.2;
     const stands = [w.world(side, top, landingFrom + 1.8), w.world(side, top, landingFrom + 5)];
-    return { trophy: w.world(turn === 'right' ? 1 : -2.2, top, turn === 'right' ? 12.6 : 11.4), spawn, heading, gate, stands };
+    const trophy = turn === 'straight' ? w.world(3.4, top, 11.4) : w.world(turn === 'right' ? 1 : -2.2, top, turn === 'right' ? 12.6 : 11.4);
+    return { trophy, spawn, heading, gate, stands };
 }

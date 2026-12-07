@@ -57,7 +57,7 @@ const CHUNK_RISE = 2;
 const SAFE_MODELS = ['rug_rectangle_A', 'lamp_standing', 'pictureframe_large_A'];
 /** A safe room (SafeRoom.ts) at floor height `y`: its floor `floor` up (the room before's last top), stairs `rise` up. */
 function safe(y: number, def: SafeRoomDef): WingDef {
-    return { name: 'SAFE ROOM', length: SAFE_LENGTH, models: SAFE_MODELS, y, exit: def.turn === 'none' ? 'right' : def.turn, safe: true,
+    return { name: 'SAFE ROOM', length: SAFE_LENGTH, models: SAFE_MODELS, y, exit: def.turn === 'none' ? 'right' : def.turn === 'straight' ? { end: 0 } : def.turn, safe: true,
         load: async () => { const room = await import('./wings/SafeRoom'); return { build: kit => room.build(kit, def) }; } };
 }
 

@@ -3,6 +3,9 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { FreeController } from './game/FreeController';
 import { CAMERA_MODES, CameraRig, type CameraMode } from './game/CameraRig';
 import { Gym } from './game/Gym';
+import { buildGymTraps } from './game/GymTraps';
+import { DUST_STYLES, MovementDust } from 'core/three/effects/MovementDust';
+import type { Trampoline } from 'core/three/traps/Trampoline';
 import { PlayerInput } from './game/PlayerInput';
 import { disposeObject } from './packs/runtime';
 import type { CharacterInstance, CharacterLook, CharacterPack } from './packs/types';
@@ -272,6 +275,16 @@ async function start(): Promise<() => void> {
     const dev = Boolean(new URLSearchParams(location.search).get('dev') || new URLSearchParams(location.search).get('debug'));
     // (The debug overlay (core's, ?debug): the camera, the play options, the landscape HUD.)
     DebugOverlay.instance.initialize(dev, 'character');
+    // (Smoke from the feet: steps, jumps, double jumps, landings; each switchable (Effects).)
+    // (Soft smoke by default; Effects: cartoon, both or none.)
+    const dust = new MovementDust({ style: 'soft' });
+    scene.add(dust.view);
+    const effects = DebugOverlay.instance.panel('Effects', { id: 'character.effects' });
+    effects.select(dust.options, 'style', DUST_STYLES, { label: 'Dust: style' });
+    effects.toggle(dust.options, 'steps', { label: 'Dust: footsteps' });
+    effects.toggle(dust.options, 'jumps', { label: 'Dust: jumps' });
+    effects.toggle(dust.options, 'airJumps', { label: 'Dust: double jumps' });
+    effects.toggle(dust.options, 'landings', { label: 'Dust: landings' });
     addPlayDebug({ id: 'character', rig: cameraRig, camera, cameraSetup: DEMO_CAMERA, options: DEMO_PLAY,
         apply: () => applyPlayOptions(controller, DEMO_PLAY), hud, landscape: DEMO_HUD });
     const applyModals = () => {
@@ -394,6 +407,17 @@ async function start(): Promise<() => void> {
             applyModals();
         },
     });
+    // (The trap lane and the party pieces: every core trap on the boulder course's knockout; the trampolines stepped here.)
+    let trampolines: Trampoline[] = [];
+    if (course && level.features?.traps) {
+        const lane = new THREE.Group();
+        lane.name = 'GymTraps';
+        course.view.add(lane);
+        const built = buildGymTraps(lane, gym.physics, reportError);
+        course.addTraps(built.traps);
+        trampolines = built.trampolines;
+    }
+    const bounce = new THREE.Vector3();
     cameraRig.surfaces = course?.surfaces;
     if (!course) {
         hud.progression.set('main', { value: 0, max: 100, label: '', visible: false }, false);
@@ -704,6 +728,7 @@ async function start(): Promise<() => void> {
         if (gym.heavy) direction.clampLength(0, 0.6);
         const movementHeading = cameraRig.heading;
         const wasGrounded = controller.grounded;
+        const airJumps = controller.airJumps;
         const paused = platformPaused || pagePaused || !!gameplay?.adPlaying || hud.controlsOpen || !!wardrobePopup?.blocksGameplay || !!economyShop?.isOpen || !!rewardWheel?.isOpen || !!chestOpening?.isOpen;
         const advancing = !!character && !!activePack && (input.enabled || !!course?.knockedOut) && !equipment.frozen && !paused;
         while (accumulator >= fixedDelta) {
@@ -712,12 +737,19 @@ async function start(): Promise<() => void> {
                 afterStep(controller, DEMO_PLAY);
                 gym.fixedUpdate(fixedDelta);
                 course?.step(fixedDelta);
+                for (const trampoline of trampolines) {
+                    const up = course?.knockedOut ? undefined
+                        : trampoline.step(fixedDelta, controller.position, controller.grounded, controller.holdingJump);
+                    if (up) controller.launch(bounce.set(0, up, 0));
+                }
                 // (Fell off the world (no course to catch it): back to the start.)
                 if (!course && controller.position.y < -8) respawn();
             }
             accumulator -= fixedDelta;
         }
         if (advancing && wasGrounded && !controller.grounded && controller.verticalVelocity > 0) audio.play('jump');
+        // (A double jump (and on): its sound too.)
+        else if (advancing && controller.airJumps !== airJumps) audio.play('jump');
         let renderHeading = controller.heading;
         if (advancing && !course?.knockedOut) renderHeading = controller.sampleRenderPose(accumulator / fixedDelta, renderPosition);
         else renderPosition.copy(controller.position);
@@ -737,6 +769,8 @@ async function start(): Promise<() => void> {
         gym.sync(equipment.frozen || paused ? 0 : simulationDelta);
         equipment.update(paused || course?.knockedOut ? 0 : simulationDelta);
         if (character) aura?.follow(delta, character, advancing && controller.movement > 0.05);
+        // (Knocked out (the ragdoll): none from the feet.)
+        if (!paused && !course?.knockedOut) dust.update(delta, controller);
         // (Into a new room or corridor of the level's track: the camera eases round to look down it.)
         const piece = gym.scene.pieceAt(renderPosition.x, renderPosition.y, renderPosition.z);
         if (piece) corner.enter(piece.piece.id, piece.frame.turns * Math.PI / 2, DEMO_PLAY);
@@ -796,6 +830,7 @@ async function start(): Promise<() => void> {
         wardrobePopup?.dispose();
         debugGui.dispose();
         aura?.dispose();
+        dust.dispose();
         cameraRig.dispose();
         orbit.dispose();
         gym.dispose();

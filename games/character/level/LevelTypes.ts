@@ -83,6 +83,9 @@ export interface LevelRoads { tile: number; cells: ([number, number] | [number, 
 export interface LevelFeatures {
     /** The boulder course (game/BoulderCourse: its own place, the gym's north end; it starts you at its foot). */
     boulders?: boolean;
+    /** The trap lane (game/GymTraps: a swinging axe, a stomper, an arrow trap; core/three/traps), with the boulder course
+     * (its knockout and respawn). */
+    traps?: boolean;
 }
 
 export interface SceneLevel {

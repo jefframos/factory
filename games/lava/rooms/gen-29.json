@@ -1,0 +1,252 @@
+{
+  "version": 1,
+  "id": "gen-29",
+  "name": "RUN 18",
+  "source": "generated",
+  "filled": true,
+  "difficulty": 0.9,
+  "detour": "trampoline",
+  "length": 40.13,
+  "exit": "end",
+  "exitX": 3.92,
+  "spawn": [
+    -3.65,
+    1,
+    1.8
+  ],
+  "heading": 0,
+  "route": [
+    {
+      "kind": "hop",
+      "x": -3.65,
+      "z": 1.8,
+      "w": 3.6,
+      "d": 3.2,
+      "top": 1,
+      "color": "#3a86ff"
+    },
+    {
+      "kind": "hop",
+      "x": 0.12,
+      "z": 5.92,
+      "w": 1.54,
+      "d": 1.4,
+      "top": 1.15,
+      "color": "#ffc93c"
+    },
+    {
+      "kind": "mover",
+      "index": 0
+    },
+    {
+      "kind": "mover",
+      "index": 1
+    },
+    {
+      "kind": "hop",
+      "x": 3.52,
+      "z": 16.04,
+      "w": 1.79,
+      "d": 1.73,
+      "top": 1.66,
+      "color": "#1fc8d6"
+    },
+    {
+      "kind": "hop",
+      "x": 5.53,
+      "z": 19.83,
+      "w": 1.76,
+      "d": 1.69,
+      "top": 1.39,
+      "color": "#8f5bff"
+    },
+    {
+      "kind": "mover",
+      "index": 2
+    },
+    {
+      "kind": "hop",
+      "x": 3.77,
+      "z": 26.59,
+      "w": 1.8,
+      "d": 1.61,
+      "top": 2.63,
+      "color": "#ffc93c"
+    },
+    {
+      "kind": "mover",
+      "index": 3
+    },
+    {
+      "kind": "hop",
+      "x": 3.92,
+      "z": 32.97,
+      "w": 1.46,
+      "d": 1.39,
+      "top": 4.33,
+      "color": "#2ec27e"
+    },
+    {
+      "kind": "hop",
+      "x": 3.92,
+      "z": 37.56,
+      "w": 3.2,
+      "d": 5.15,
+      "top": 4.33,
+      "color": "#1fc8d6"
+    }
+  ],
+  "toys": [
+    {
+      "x": -2.54,
+      "z": 12.42,
+      "w": 1.8,
+      "d": 1.8,
+      "top": 2.14,
+      "color": "#8f5bff",
+      "base": 0
+    },
+    {
+      "x": 0.87,
+      "z": 26.59,
+      "w": 1.8,
+      "d": 1.8,
+      "top": 3.23,
+      "color": "#8f5bff",
+      "base": 0
+    },
+    {
+      "x": 0.03,
+      "z": 16.04,
+      "w": 2.8,
+      "d": 2.8,
+      "top": 1.66,
+      "color": "#ff5fa2",
+      "base": 0
+    },
+    {
+      "x": 0.03,
+      "z": 18.84,
+      "w": 1.8,
+      "d": 1.8,
+      "top": 4.11,
+      "color": "#8f5bff",
+      "base": 0
+    }
+  ],
+  "blocks": [],
+  "hidden": [],
+  "floors": [],
+  "stairs": [],
+  "props": [],
+  "decor": [
+    {
+      "name": "lamp_standing",
+      "x": 6.8,
+      "y": 0,
+      "z": 2,
+      "turns": 0,
+      "solid": true
+    },
+    {
+      "name": "pictureframe_large_A",
+      "x": -7.8,
+      "y": 3,
+      "z": 20.07,
+      "turns": 1,
+      "solid": false
+    }
+  ],
+  "movers": [
+    {
+      "x": -2.71,
+      "y": 1.12,
+      "z": 9.11,
+      "w": 1.49,
+      "h": 0.8,
+      "d": 1.45,
+      "axis": "x",
+      "amount": 1.7,
+      "speed": 1.01,
+      "model": null,
+      "turns": 0,
+      "color": "#1fc8d6"
+    },
+    {
+      "x": 0.37,
+      "y": 1.14,
+      "z": 12.42,
+      "w": 1.83,
+      "h": 0.8,
+      "d": 1.89,
+      "axis": "x",
+      "amount": 1.7,
+      "speed": 1.1,
+      "model": null,
+      "turns": 0,
+      "color": "#1fc8d6"
+    },
+    {
+      "x": 5.18,
+      "y": 1.32,
+      "z": 23.25,
+      "w": 1.5,
+      "h": 0.8,
+      "d": 1.43,
+      "axis": "x",
+      "amount": 1.47,
+      "speed": 0.94,
+      "model": null,
+      "turns": 0,
+      "color": "#1fc8d6"
+    },
+    {
+      "x": 1.83,
+      "y": 3.04,
+      "z": 29.84,
+      "w": 1.79,
+      "h": 0.8,
+      "d": 1.67,
+      "axis": "y",
+      "amount": 0.85,
+      "speed": 1.06,
+      "model": null,
+      "turns": 0,
+      "color": "#1fc8d6"
+    }
+  ],
+  "gems": [
+    [
+      -2.54,
+      3.24,
+      12.42
+    ],
+    [
+      0.87,
+      4.33,
+      26.59
+    ],
+    [
+      0.03,
+      5.21,
+      18.84
+    ]
+  ],
+  "coins": [],
+  "clusters": [],
+  "signs": [],
+  "visuals": [],
+  "hazards": [
+    {
+      "kind": "trampolines",
+      "defs": [
+        {
+          "x": 0.03,
+          "z": 16.04,
+          "top": 1.66,
+          "side": true
+        }
+      ]
+    }
+  ]
+}

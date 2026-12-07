@@ -7,6 +7,12 @@ import { MeshCollision } from './MeshCollision';
 import { pathSurface } from './PathSurface';
 import { BoulderSpawner } from './BoulderSpawner';
 import { Ragdoll } from './Ragdoll';
+import type { Trap } from 'core/three/traps/Trap';
+
+/** A timed trap on the course (core/three/traps): a touch ragdolls you (as a boulder does), then puts you back at `back`
+ * (facing `heading`), not the course's start. `knock`: the shove (across, up; m/s). `fling`: no ragdoll, no going back:
+ * just thrown (the controller's launch: a spinner's bar). */
+export interface CourseTrap { trap: Trap; back: THREE.Vector3; heading?: number; knock?: readonly [number, number]; fling?: boolean }
 
 export interface BoulderCourseHost {
     scene: THREE.Scene;
@@ -27,6 +33,8 @@ export const BOULDER_COURSE = {
     portal: new THREE.Vector3(3.2, 13, 68),
     ragdollSeconds: 2.2,
     immunitySeconds: 1.5,
+    /** After a throw (a spinner): no other hit for this long. */
+    flingImmunity: 0.6,
 };
 
 /** Example course; mesh walking, spawner and ragdoll are independent reusable modules. */
@@ -45,6 +53,9 @@ export class BoulderCourse {
     private readonly portalMesh: THREE.Mesh;
     private ragdoll?: { body: Ragdoll; character: CharacterInstance; remaining: number };
     private immunity = 0;
+    private readonly traps: CourseTrap[] = [];
+    /** The trap that knocked you out (the ragdoll's): back to its spot after. */
+    private trapHit?: CourseTrap;
     private awarding = false;
     private trophyContact = false;
     private disposed = false;
@@ -179,13 +190,32 @@ export class BoulderCourse {
         const impulse = this.spawner.step(delta, !this.ragdoll && !this.immunity ? {
             position: controller.position, previous: this.previous, height: controller.height, radius: controller.settings.bodyRadius,
         } : undefined);
-        if (impulse && character) {
+        let hit = impulse;
+        for (const entry of this.traps) {
+            entry.trap.update(delta);
+            if (hit || this.ragdoll || this.immunity) continue;
+            const push = entry.trap.touch(controller.position, controller.height, controller.settings.bodyRadius);
+            if (!push) continue;
+            const [across, up] = entry.knock ?? [7, 4];
+            const flat = Math.hypot(push.x, push.z) || 1;
+            const thrown = new THREE.Vector3(push.x / flat * across, up, push.z / flat * across);
+            if (entry.fling) {
+                // (Thrown, still playing: a moment's grace so the same sweep doesn't throw again.)
+                controller.launch(thrown);
+                this.immunity = BOULDER_COURSE.flingImmunity;
+                continue;
+            }
+            hit = thrown;
+            this.trapHit = entry;
+        }
+        if (hit && !character) this.trapHit = undefined;
+        if (hit && character) {
             this.host.interrupted();
             character.cancelAction();
             character.setHold({ kind: 'none' });
-            this.ragdoll = { body: new Ragdoll(character.root, impulse, (x, z, y) => this.ground(x, z, y)),
+            this.ragdoll = { body: new Ragdoll(character.root, hit, (x, z, y) => this.ground(x, z, y)),
                 character, remaining: BOULDER_COURSE.ragdollSeconds };
-            this.host.status('Boulder hit! Ragdoll... then back to the start.');
+            this.host.status(this.trapHit ? 'Trap hit! Ragdoll... then back before it.' : 'Boulder hit! Ragdoll... then back to the start.');
         }
         if (this.ragdoll) {
             this.ragdoll.body.step(delta);
@@ -227,9 +257,27 @@ export class BoulderCourse {
     }
     public render(): void { this.ragdoll?.body.render(); }
     public cancelRagdoll(): void { this.ragdoll?.body.restore(); this.ragdoll = undefined; }
+    /** Traps (their views go in the course's): updated each step, a touch knocks you out. */
+    public addTraps(traps: readonly CourseTrap[]): void {
+        for (const entry of traps) {
+            this.traps.push(entry);
+            this.view.add(entry.trap.view);
+        }
+    }
+
     public respawn(): void {
         this.cancelRagdoll();
         this.host.interrupted();
+        // (Knocked out by a trap: back before it, the course as it was.)
+        const trap = this.trapHit;
+        this.trapHit = undefined;
+        if (trap) {
+            this.host.controller.teleport(trap.back, trap.heading ?? 0);
+            this.previous.copy(trap.back);
+            this.immunity = BOULDER_COURSE.immunitySeconds;
+            this.host.respawned();
+            return;
+        }
         this.host.controller.teleport(BOULDER_COURSE.start, 0);
         this.previous.copy(BOULDER_COURSE.start);
         this.immunity = BOULDER_COURSE.immunitySeconds;
@@ -242,6 +290,7 @@ export class BoulderCourse {
         this.disposed = true;
         this.cancelRagdoll();
         this.spawner.dispose();
+        for (const entry of this.traps) entry.trap.dispose();
         this.host.controller.surfaces = this.previousSurfaces;
         for (const collider of this.colliders) {
             const index = this.host.physics.statics.indexOf(collider);

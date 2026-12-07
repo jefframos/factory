@@ -12,6 +12,6 @@ export interface SafeRoomDef {
     floor: number;
     /** How far the stairs climb. */
     rise: number;
-    /** Which way it turns ('none': the last room, no way on). */
-    turn: 'right' | 'left' | 'none';
+    /** Which way it turns ('straight': on through its end wall, no turn; 'none': the last room, no way on). */
+    turn: 'right' | 'left' | 'straight' | 'none';
 }

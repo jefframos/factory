@@ -59,11 +59,17 @@ export const BOULDERS = { radius: 0.65, speed: 4, every: 1.3, lanes: 3, knock: [
  */
 /** `beamWarn`: how long before firing its line (the laser) starts blinking (s; under the period). */
 export const ARROWS = { length: 1, speed: 11, warn: 0.6, beamWarn: 1.2, stuck: 0.5, reach: 0.18, knock: [5, 3] };
-/** The swinging axes (core's Pendulum): pivot to head (m), widest swing (rad), a swing there and back (s); a hit's shove
- * (across, up). */
-export const PENDULUMS = { length: 3.6, amplitude: 1.05, period: 2.6, knock: [7, 4] };
+/** The swinging axes (core's Pendulum, a 3 m axe): pivot to head (m), widest swing (rad), a swing there and back (s),
+ * the head's middle over the way at the bottom (m); a hit's shove (across, up). */
+export const PENDULUMS = { length: 4.2, amplitude: 0.95, period: 2.8, head: 1.25, knock: [7, 4] };
 /** The stompers (core's Stomper): how high they're held (m), a cycle (s); a hit's shove (out, up). */
 export const STOMPERS = { rise: 2.6, period: 3.2, knock: [5, 5] };
+/** Trampolines (core Trampoline): the pad's radius, its launch (m/s up: a jump's 7; 9.5 clears about 2.25 m, holding jump
+ * x boost about 3.5 m). */
+export const TRAMPOLINES = { radius: 1.1, bounce: 9.5, boost: 1.25 };
+/** Spinners (core Spinner): the hub (its top's safe), the bars; a bar throws you (`knock`: across, up m/s: no ragdoll, play
+ * on), then a moment's `immune`. */
+export const SPINNERS = { hubRadius: 0.9, hubHeight: 0.9, arms: 2, armLength: 2.2, armHeight: 0.5, speed: 1.3, knock: [8, 5], immune: 0.6 };
 
 /** A hazard's hit: limp (the ragdoll) this long before back at its checkpoint. */
 export const KNOCK = { ragdoll: 1.2 };
@@ -132,13 +138,17 @@ export const GAMEPLAY = {
 export const CHEST = { coins: (level: number): number => 60 + level * 15, size: 92 };
 
 /** jumpCut: a jump let go early keeps this much of its rise (a tap hops a fair way: holding is never required). */
-export const FORGIVING = { coyoteTime: 0.22, jumpBuffer: 0.22, jumpCut: 0.72 };
+/** maxJumps: one jump only, no double jump (the controller's; set here so a package default can't change it). */
+export const FORGIVING = { coyoteTime: 0.22, jumpBuffer: 0.22, jumpCut: 0.72, maxJumps: 1 };
 
 /** Keys to find: the rooms (numbers) whose last gem is a key, the first time through. */
 export const KEYS = { rooms: [2, 4, 6, 8, 10, 12] };
 
 /** The guide's arrows: through the first `stages` stages, till you've reached room `until` once. */
 export const GUIDE_ON = { stages: 3, until: 6 };
+
+/** The buy button's pointing glove: shown till this many taps on a buy or ad button (saved). */
+export const BUY_FINGER = { taps: 10 };
 
 export const LAVA_FX = {
     /** The way signs: >>> on the runs' walls to the way out, and at the start to the shops and portals (off: none). */
@@ -155,6 +165,10 @@ export const LAVA_FX = {
     pendulums: true,
     /** The stompers (the attic). */
     stompers: true,
+    /** The trampolines (the runs' detours to their keys; off: hidden, no bounce, their pad's collider stays). */
+    trampolines: true,
+    /** The spinners (the runs' detours; off: hidden and harmless, their hub stays). */
+    spinners: true,
     /** The made-up other runners (off: none). */
     runners: true,
     /** Into a new wing, the camera eases round to look down it (off: it stays where you left it). */
@@ -163,6 +177,8 @@ export const LAVA_FX = {
     ragdoll: true,
     /** A puff and sparkles where you come back (lava, a hit, the portal home). */
     respawnFx: true,
+    /** A glove pointing at the pad's buy or ad button, till the player's tapped one BUY_FINGER.taps times (off: none). */
+    buyFinger: true,
     /** Footsteps, the jump, landings, ledge grabs (off: silent moves). */
     moveSounds: true,
     /** Into the lava: a sizzle over the burn (off: just the burn). */

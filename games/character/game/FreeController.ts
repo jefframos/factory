@@ -26,6 +26,10 @@ export const CONTROLLER_SETTINGS = {
     landAssistAngle: 0.8,
     /** How far in from the edge it aims (metres). */
     landAssistInset: 0.45,
+    /** Jumps before landing again: 1 = no double jump, 2 = a double jump, 3 = a triple... Each one in the air jumps
+     * `airJumpScale` of a jump's speed. */
+    maxJumps: 1,
+    airJumpScale: 0.9,
 };
 
 export interface MovementAbilities {
@@ -75,6 +79,10 @@ export class FreeController {
     /** Jump is held down (see releaseJump), and the current jump can still be cut short. */
     private jumpHeld = false;
     private jumpCuttable = false;
+    /** Jumps made since last on something (a walk off an edge counts its ground jump once the coyote time's gone). */
+    private jumpsUsed = 0;
+    /** An outside shove (m/s, flat; launch()): carried along, fading (fast on the ground, slowly in the air). */
+    private readonly shove = new THREE.Vector3();
     public surfaces?: MeshCollision;
     /** Which colliders the landing assist may aim for (default: any). */
     public landTargets?: (collider: Collider) => boolean;
@@ -96,6 +104,8 @@ export class FreeController {
      * buffered or coyote jump too), landings from a fall or jump, ledges grabbed. `landingSpeed`: the last landing's
      * fall speed (m/s, positive). */
     public jumps = 0;
+    /** Of those, the ones off nothing (a double jump and on): a flip, a puff, a different sound. */
+    public airJumps = 0;
     public landings = 0;
     public landingSpeed = 0;
     public grabs = 0;
@@ -163,6 +173,28 @@ export class FreeController {
         this.verticalVelocity *= this.settings.jumpCut;
     }
 
+    /** Jump is being held down (a trampoline bounces higher for it, say). */
+    public get holdingJump(): boolean { return this.jumpHeld; }
+
+    /**
+     * Thrown or bounced from outside (m/s, world): `y` up launches into the air (a trampoline, a throw: not cut short by
+     * letting go of jump), x and z a shove that carries you and fades. Off a ledge or ladder first; never mid-climb.
+     */
+    public launch(velocity: Readonly<THREE.Vector3>): void {
+        if (this.mode === 'climb') return;
+        if (this.mode === 'hang' || this.mode === 'ladder') this.drop();
+        this.shove.set(velocity.x, 0, velocity.z);
+        if (velocity.y <= 0) return;
+        this.verticalVelocity = velocity.y;
+        this.mode = 'air';
+        this.grounded = false;
+        this.supportCollider = undefined;
+        this.coyote = this.jumpBuffer = 0;
+        this.jumpCuttable = false;
+        // (A bounce counts as the ground jump: the rest still to come.)
+        this.jumpsUsed = 1;
+    }
+
     /** Lets go of a ledge or ladder. */
     public drop(): void {
         if (this.mode !== 'hang' && this.mode !== 'ladder') return;
@@ -208,6 +240,8 @@ export class FreeController {
         this.jumpBuffer = this.coyote = 0;
         this.supportCollider = undefined;
         this.grabCooldown = 0;
+        this.shove.set(0, 0, 0);
+        this.jumpsUsed = 0;
         this.previous.copy(this.position);
         this.previousHeading = this.heading;
     }
@@ -248,6 +282,8 @@ export class FreeController {
         else this.stepFree(delta, intent, colliders);
         this.velocity.subVectors(this.position, this.previous).divideScalar(delta).setY(0);
         this.grounded = this.mode === 'ground';
+        // (On something (the ground, a ledge, a ladder): the jumps back.)
+        if (this.mode !== 'air') this.jumpsUsed = 0;
         if (this.grounded) this.coyote = this.settings.coyoteTime;
         else this.supportCollider = undefined;
         if (this.supportCollider) this.supportCenter.copy(this.supportCollider.min).add(this.supportCollider.max).multiplyScalar(0.5);
@@ -262,6 +298,10 @@ export class FreeController {
             const difference = Math.atan2(Math.sin(target - this.heading), Math.cos(target - this.heading));
             this.heading += difference * (1 - Math.exp(-14 * delta));
         }
+        if (this.shove.lengthSq() > 1e-4) {
+            this.position.addScaledVector(this.shove, delta);
+            this.shove.multiplyScalar(Math.exp(-(this.mode === 'ground' ? 7 : 1.2) * delta));
+        } else this.shove.set(0, 0, 0);
         this.resolveHorizontal(colliders, this.mode === 'ground' ? this.settings.stepHeight : 0.02);
         if (this.surfaces) this.verticalVelocity = this.surfaces.resolve(this.position, this.height, this.settings.bodyRadius, this.verticalVelocity);
         const limit = this.settings.radius;
@@ -342,8 +382,18 @@ export class FreeController {
     }
 
     private consumeJump(): void {
-        if (!this.abilities.jump || this.jumpScale <= 0 || this.jumpBuffer <= 0 || (this.mode !== 'ground' && this.coyote <= 0)) return;
-        this.verticalVelocity = this.settings.jumpSpeed * Math.sqrt(this.jumpScale);
+        if (!this.abilities.jump || this.jumpScale <= 0 || this.jumpBuffer <= 0) return;
+        const fromGround = this.mode === 'ground' || this.coyote > 0;
+        let speed = this.settings.jumpSpeed * Math.sqrt(this.jumpScale);
+        if (fromGround) this.jumpsUsed = 1;
+        else {
+            // (In the air: another, while there are any left (off an edge, the ground's one is spent).)
+            if (this.mode !== 'air' || Math.max(1, this.jumpsUsed) >= this.settings.maxJumps) return;
+            this.jumpsUsed = Math.max(1, this.jumpsUsed) + 1;
+            speed *= this.settings.airJumpScale;
+            this.airJumps++;
+        }
+        this.verticalVelocity = speed;
         this.mode = 'air';
         this.jumps++;
         this.jumpBuffer = this.coyote = 0;

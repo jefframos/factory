@@ -1,8 +1,10 @@
 // Chunk.ts: a generated run (game/chunks.ts, from tools/gen-chunks.mjs): its toy blocks, the moving ones, its gems; in at
-// ENTRY_X, out through the end wall.
+// ENTRY_X, out through the end wall; a boulder ramp on the way in some. A detour (a trampoline up to a ledge, a spinner's platform) off the way to its key.
 
 import * as THREE from 'three';
-import { ENTRY_X, TOYS, type WingKit, type WingResult } from '../Wing';
+import { spinners, trampolines } from '../Traps';
+import { ENTRY_X, TOYS, type Hazard, type WingKit, type WingResult } from '../Wing';
+import { boulderRamp } from './BoulderRamp';
 import type { ChunkDef } from './ChunkDef';
 
 const color = (name: string): string => TOYS[name as keyof typeof TOYS] ?? TOYS.blue;
@@ -21,8 +23,12 @@ export function build(w: WingKit, chunk: ChunkDef): WingResult {
             : out.set(x + Math.sin(t * speed) * amount, middle, z));
     }
     for (const [x, y, z] of chunk.gems) w.gem(x, y, z);
+    const hazards: Hazard[] = [];
+    for (const { foot, ...ramp } of chunk.ramps ?? []) hazards.push(boulderRamp(w, ramp, foot));
+    if (chunk.trampolines?.length) hazards.push(trampolines(w, chunk.trampolines));
+    if (chunk.spinners?.length) hazards.push(spinners(w, chunk.spinners));
     w.decor('lamp_standing', 6.8, 0, 2);
     w.decor('pictureframe_large_A', -7.8, 3, chunk.length / 2, 1, false);
     const first = chunk.blocks[0];
-    return { spawn: w.world(first?.x ?? ENTRY_X, first?.top ?? chunk.start, first?.z ?? 1.8), heading: w.heading(0) };
+    return { spawn: w.world(first?.x ?? ENTRY_X, first?.top ?? chunk.start, first?.z ?? 1.8), heading: w.heading(0), hazards };
 }

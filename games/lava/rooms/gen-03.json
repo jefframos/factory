@@ -1,0 +1,167 @@
+{
+  "version": 1,
+  "id": "gen-03",
+  "name": "RUN 2",
+  "source": "generated",
+  "filled": true,
+  "difficulty": 0.2,
+  "detour": "spinner",
+  "length": 31.43,
+  "exit": "end",
+  "exitX": -2.75,
+  "spawn": [
+    -3.65,
+    1,
+    1.8
+  ],
+  "heading": 0,
+  "route": [
+    {
+      "kind": "hop",
+      "x": -3.65,
+      "z": 1.8,
+      "w": 3.6,
+      "d": 3.2,
+      "top": 1,
+      "color": "#3a86ff"
+    },
+    {
+      "kind": "hop",
+      "x": -3.59,
+      "z": 5.96,
+      "w": 2.93,
+      "d": 2.92,
+      "top": 1.28,
+      "color": "#ffc93c"
+    },
+    {
+      "kind": "hop",
+      "x": -5.06,
+      "z": 9.89,
+      "w": 2.86,
+      "d": 2.99,
+      "top": 1.6,
+      "color": "#ff5fa2"
+    },
+    {
+      "kind": "hop",
+      "x": -4.2,
+      "z": 13.52,
+      "w": 2.58,
+      "d": 2.47,
+      "top": 2.27,
+      "color": "#2ec27e"
+    },
+    {
+      "kind": "hop",
+      "x": -2.51,
+      "z": 16.95,
+      "w": 2.62,
+      "d": 2.42,
+      "top": 2.67,
+      "color": "#1fc8d6"
+    },
+    {
+      "kind": "hop",
+      "x": -1.45,
+      "z": 20.45,
+      "w": 2.54,
+      "d": 2.59,
+      "top": 2.57,
+      "color": "#8f5bff"
+    },
+    {
+      "kind": "hop",
+      "x": -2.75,
+      "z": 23.88,
+      "w": 2.65,
+      "d": 2.5,
+      "top": 2.84,
+      "color": "#3a86ff"
+    },
+    {
+      "kind": "hop",
+      "x": -2.75,
+      "z": 28.66,
+      "w": 3.2,
+      "d": 5.54,
+      "top": 2.84,
+      "color": "#1fc8d6"
+    }
+  ],
+  "toys": [
+    {
+      "x": -1.63,
+      "z": 9.89,
+      "w": 1.8,
+      "d": 1.8,
+      "top": 2.2,
+      "color": "#8f5bff",
+      "base": 0
+    },
+    {
+      "x": 3.32,
+      "z": 20.45,
+      "w": 4.6,
+      "d": 4.6,
+      "top": 2.57,
+      "color": "#ffc93c",
+      "base": 0
+    }
+  ],
+  "blocks": [],
+  "hidden": [],
+  "floors": [],
+  "stairs": [],
+  "props": [],
+  "decor": [
+    {
+      "name": "lamp_standing",
+      "x": 6.8,
+      "y": 0,
+      "z": 2,
+      "turns": 0,
+      "solid": true
+    },
+    {
+      "name": "pictureframe_large_A",
+      "x": -7.8,
+      "y": 3,
+      "z": 15.72,
+      "turns": 1,
+      "solid": false
+    }
+  ],
+  "movers": [],
+  "gems": [
+    [
+      -1.63,
+      3.3,
+      9.89
+    ],
+    [
+      3.32,
+      4.47,
+      20.45
+    ]
+  ],
+  "coins": [],
+  "clusters": [],
+  "signs": [],
+  "visuals": [],
+  "hazards": [
+    {
+      "kind": "spinners",
+      "defs": [
+        {
+          "x": 3.32,
+          "z": 20.45,
+          "top": 2.57,
+          "armLength": 2.1,
+          "speed": 1.12,
+          "side": true
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,289 @@
+{
+  "version": 1,
+  "id": "tower-3",
+  "name": "TOWER III",
+  "source": "feature",
+  "length": 34,
+  "exitX": -1.2,
+  "spawn": [
+    -3.65,
+    4,
+    1.8
+  ],
+  "heading": 0,
+  "route": [
+    {
+      "kind": "hop",
+      "x": -3.65,
+      "z": 1.8,
+      "w": 4.4,
+      "d": 3,
+      "top": 4,
+      "color": "#3a86ff"
+    },
+    {
+      "kind": "hop",
+      "x": -0.6,
+      "z": 5.2,
+      "w": 2.2,
+      "d": 2.2,
+      "top": 4.6,
+      "color": "#ffc93c"
+    },
+    {
+      "kind": "hop",
+      "x": 2.4,
+      "z": 8.2,
+      "w": 2.2,
+      "d": 2.2,
+      "top": 5.2,
+      "color": "#ff5fa2"
+    },
+    {
+      "kind": "mover",
+      "index": 0
+    },
+    {
+      "kind": "hop",
+      "x": 4.6,
+      "z": 15,
+      "w": 2.2,
+      "d": 2.2,
+      "top": 6.6,
+      "color": "#2ec27e"
+    },
+    {
+      "kind": "hop",
+      "x": 2,
+      "z": 18.4,
+      "w": 2.4,
+      "d": 2.2,
+      "top": 7.2,
+      "color": "#1fc8d6"
+    },
+    {
+      "kind": "hop",
+      "x": -1,
+      "z": 21.4,
+      "w": 2.2,
+      "d": 2.2,
+      "top": 7.8,
+      "color": "#8f5bff"
+    },
+    {
+      "kind": "hop",
+      "x": -3.6,
+      "z": 24.8,
+      "w": 2.2,
+      "d": 2.2,
+      "top": 8.4,
+      "color": "#ffc93c"
+    },
+    {
+      "kind": "hop",
+      "x": -1.2,
+      "z": 29.6,
+      "w": 5,
+      "d": 4.4,
+      "top": 8.4,
+      "color": "#ffc93c"
+    },
+    {
+      "kind": "hop",
+      "x": -1.2,
+      "z": 32.9,
+      "w": 4.4,
+      "d": 2.2,
+      "top": 8.4,
+      "color": "#8f5bff"
+    }
+  ],
+  "toys": [
+    {
+      "x": -0.4,
+      "z": 11.4,
+      "w": 2.2,
+      "d": 2.2,
+      "top": 5.8,
+      "color": "#3a86ff",
+      "base": 0
+    },
+    {
+      "x": -3.2,
+      "z": 14.4,
+      "w": 2.2,
+      "d": 2.2,
+      "top": 6.4,
+      "color": "#ffc93c",
+      "base": 0
+    },
+    {
+      "x": -4.6,
+      "z": 17.8,
+      "w": 2,
+      "d": 2,
+      "top": 7,
+      "color": "#ff5fa2",
+      "base": 0
+    },
+    {
+      "x": -4.2,
+      "z": 21.4,
+      "w": 2,
+      "d": 2,
+      "top": 7.6,
+      "color": "#2ec27e",
+      "base": 0
+    }
+  ],
+  "blocks": [],
+  "hidden": [],
+  "floors": [],
+  "stairs": [],
+  "props": [],
+  "decor": [
+    {
+      "name": "lamp_standing",
+      "x": 6.8,
+      "y": 0,
+      "z": 3,
+      "turns": 0,
+      "solid": true
+    },
+    {
+      "name": "pictureframe_large_A",
+      "x": -7.8,
+      "y": 5,
+      "z": 8,
+      "turns": 1,
+      "solid": false
+    },
+    {
+      "name": "pictureframe_large_A",
+      "x": 5,
+      "y": 6,
+      "z": 33.95,
+      "turns": 2,
+      "solid": false
+    }
+  ],
+  "movers": [
+    {
+      "x": 5,
+      "y": 5.6,
+      "z": 11.4,
+      "w": 2,
+      "h": 0.8,
+      "d": 2,
+      "axis": "y",
+      "amount": 0.8,
+      "speed": 0.681,
+      "model": "crate",
+      "turns": 0
+    }
+  ],
+  "gems": [
+    [
+      -4.6,
+      9.1,
+      17.8
+    ]
+  ],
+  "coins": [],
+  "clusters": [],
+  "signs": [],
+  "visuals": [],
+  "hazards": [
+    {
+      "kind": "arrows",
+      "defs": [
+        {
+          "at": [
+            7.8,
+            7.5,
+            15
+          ],
+          "direction": "-x",
+          "range": 15.7,
+          "period": 3.8,
+          "offset": 0,
+          "back": [
+            2.4,
+            5.2,
+            8.2
+          ]
+        },
+        {
+          "at": [
+            7.8,
+            8.1,
+            18.4
+          ],
+          "direction": "-x",
+          "range": 15.7,
+          "period": 3.8,
+          "offset": 1.9,
+          "back": [
+            2.4,
+            5.2,
+            8.2
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "stompers",
+      "defs": [
+        {
+          "x": 2.4,
+          "z": 8.2,
+          "width": 2.2,
+          "depth": 2.2,
+          "top": 5.2,
+          "phase": 0.44,
+          "back": [
+            -0.6,
+            4.6,
+            5.2
+          ]
+        },
+        {
+          "x": -1,
+          "z": 21.4,
+          "width": 2.2,
+          "depth": 2.2,
+          "top": 7.8,
+          "phase": 0.51,
+          "back": [
+            2,
+            7.2,
+            18.4
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "axes",
+      "defs": [
+        {
+          "x": -3.6,
+          "z": 24.8,
+          "top": 8.4,
+          "axis": "x",
+          "phase": 0.27,
+          "back": [
+            -1,
+            7.8,
+            21.4
+          ]
+        }
+      ]
+    }
+  ],
+  "exit": "end",
+  "filled": true,
+  "variant": [
+    "fierce 4"
+  ],
+  "from": "tower"
+}

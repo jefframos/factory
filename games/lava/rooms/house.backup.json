@@ -1,0 +1,405 @@
+{
+  "version": 1,
+  "rooms": [
+    {
+      "n": 1,
+      "layout": "living",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 2,
+      "layout": "gen-02",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 3,
+      "layout": "gen-03",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 4,
+      "layout": "gen-04",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 5,
+      "layout": "attic-3",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": true,
+      "summit": false
+    },
+    {
+      "n": 6,
+      "layout": "gen-06",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 7,
+      "layout": "gen-07",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 8,
+      "layout": "living-3",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 9,
+      "layout": "gen-09",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 10,
+      "layout": "attic",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": true,
+      "summit": false
+    },
+    {
+      "n": 11,
+      "layout": "gen-11",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 12,
+      "layout": "gen-12",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 13,
+      "layout": "bedroom-2",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 14,
+      "layout": "gen-14",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 15,
+      "layout": "attic-2",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": true,
+      "summit": false
+    },
+    {
+      "n": 16,
+      "layout": "gen-16",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 17,
+      "layout": "gen-17",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 18,
+      "layout": "living-2",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 19,
+      "layout": "gen-19",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 20,
+      "layout": "playroom-2",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": true,
+      "summit": false
+    },
+    {
+      "n": 21,
+      "layout": "gen-21",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 22,
+      "layout": "gen-22",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 23,
+      "layout": "bedroom-3",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 24,
+      "layout": "gen-24",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 25,
+      "layout": "kitchen-2",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": true,
+      "summit": false
+    },
+    {
+      "n": 26,
+      "layout": "gen-26",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 27,
+      "layout": "gen-27",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 28,
+      "layout": "tower-2",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 29,
+      "layout": "gen-29",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 30,
+      "layout": "bedroom-4",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": true,
+      "summit": false
+    },
+    {
+      "n": 31,
+      "layout": "gen-31",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 32,
+      "layout": "gen-32",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 33,
+      "layout": "tower-3",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 34,
+      "layout": "gen-34",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 35,
+      "layout": "playroom-3",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": true,
+      "summit": false
+    },
+    {
+      "n": 36,
+      "layout": "gen-36",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 37,
+      "layout": "gen-37",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 38,
+      "layout": "bedroom-6",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 39,
+      "layout": "gen-39",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 40,
+      "layout": "playroom-4",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": true,
+      "summit": false
+    },
+    {
+      "n": 41,
+      "layout": "gen-41",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 42,
+      "layout": "gen-42",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 43,
+      "layout": "kitchen-4",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 44,
+      "layout": "gen-44",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 45,
+      "layout": "bedroom-5",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": true,
+      "summit": false
+    },
+    {
+      "n": 46,
+      "layout": "gen-46",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 47,
+      "layout": "gen-47",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 48,
+      "layout": "kitchen-3",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 49,
+      "layout": "gen-49",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 50,
+      "layout": "tower-4",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": true
+    }
+  ]
+}

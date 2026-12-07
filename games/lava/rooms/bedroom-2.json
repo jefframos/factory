@@ -1,0 +1,534 @@
+{
+  "version": 1,
+  "id": "bedroom-2",
+  "name": "BEDROOM II",
+  "source": "feature",
+  "length": 42.3,
+  "exitX": 5.5,
+  "spawn": [
+    -3.65,
+    0.5,
+    2.6
+  ],
+  "heading": 0,
+  "route": [
+    {
+      "kind": "hop",
+      "x": -3.65,
+      "z": 2.6,
+      "w": 3.1,
+      "d": 3,
+      "top": 0.5,
+      "color": "#3a86ff"
+    },
+    {
+      "kind": "hop",
+      "x": -2.8,
+      "z": 5.3,
+      "w": 1,
+      "d": 1,
+      "top": 1,
+      "color": "#ffc93c"
+    },
+    {
+      "kind": "hop",
+      "x": -3.6,
+      "z": 8,
+      "w": 1.5,
+      "d": 3,
+      "top": 1,
+      "color": "#2ec27e"
+    },
+    {
+      "kind": "mover",
+      "index": 0
+    },
+    {
+      "kind": "path",
+      "top": 3.4,
+      "colliders": [
+        {
+          "list": "toys",
+          "index": 0
+        }
+      ]
+    },
+    {
+      "kind": "path",
+      "top": 3.8,
+      "colliders": [
+        {
+          "list": "toys",
+          "index": 1
+        }
+      ]
+    },
+    {
+      "kind": "path",
+      "top": 4.2,
+      "colliders": [
+        {
+          "list": "toys",
+          "index": 2
+        }
+      ]
+    },
+    {
+      "kind": "path",
+      "top": 4.8,
+      "colliders": [
+        {
+          "list": "props",
+          "index": 5
+        },
+        {
+          "list": "props",
+          "index": 11
+        }
+      ]
+    },
+    {
+      "kind": "hop",
+      "x": -3.6,
+      "z": 25.5,
+      "w": 2.2,
+      "d": 2.6,
+      "top": 4.8,
+      "color": "#3a86ff"
+    },
+    {
+      "kind": "hop",
+      "x": -3.6,
+      "z": 28.7,
+      "w": 2.2,
+      "d": 2.6,
+      "top": 4.8,
+      "color": "#ffc93c"
+    },
+    {
+      "kind": "hop",
+      "x": -3.6,
+      "z": 31.9,
+      "w": 2.2,
+      "d": 2.6,
+      "top": 4.8,
+      "color": "#2ec27e"
+    },
+    {
+      "kind": "hop",
+      "x": -3.6,
+      "z": 35.1,
+      "w": 2.2,
+      "d": 2.6,
+      "top": 4.8,
+      "color": "#8f5bff"
+    },
+    {
+      "kind": "hop",
+      "x": -3.6,
+      "z": 38.1,
+      "w": 2.2,
+      "d": 2.2,
+      "top": 4.8,
+      "color": "#ff5fa2"
+    },
+    {
+      "kind": "hop",
+      "x": -0.3,
+      "z": 38.1,
+      "w": 2.6,
+      "d": 2.2,
+      "top": 4.8,
+      "color": "#2ec27e"
+    },
+    {
+      "kind": "hop",
+      "x": 2.9,
+      "z": 38.1,
+      "w": 2.6,
+      "d": 2.2,
+      "top": 4.8,
+      "color": "#8f5bff"
+    },
+    {
+      "kind": "hop",
+      "x": 6.4,
+      "z": 38.1,
+      "w": 3.2,
+      "d": 2.2,
+      "top": 4.8,
+      "color": "#1fc8d6"
+    },
+    {
+      "kind": "hop",
+      "x": 5.6,
+      "z": 40.75,
+      "w": 3.2,
+      "d": 3.1,
+      "top": 4.8,
+      "color": "#ff5fa2"
+    }
+  ],
+  "toys": [
+    {
+      "x": -3.65,
+      "z": 14.2,
+      "w": 0.5,
+      "d": 2,
+      "top": 3.4,
+      "color": "#ffc93c",
+      "base": 3
+    },
+    {
+      "x": -3.65,
+      "z": 17,
+      "w": 0.5,
+      "d": 2,
+      "top": 3.8,
+      "color": "#ffc93c",
+      "base": 3.4
+    },
+    {
+      "x": -3.65,
+      "z": 19.8,
+      "w": 0.5,
+      "d": 2,
+      "top": 4.2,
+      "color": "#ffc93c",
+      "base": 3.8
+    },
+    {
+      "x": -1,
+      "z": 8.4,
+      "w": 1.8,
+      "d": 2,
+      "top": 1.6,
+      "color": "#2ec27e",
+      "base": 0
+    },
+    {
+      "x": 0.2,
+      "z": 11.8,
+      "w": 2,
+      "d": 2,
+      "top": 3.4,
+      "color": "#3a86ff",
+      "base": 0
+    },
+    {
+      "x": -0.4,
+      "z": 15.2,
+      "w": 2,
+      "d": 2,
+      "top": 5,
+      "color": "#8f5bff",
+      "base": 0
+    },
+    {
+      "x": -1,
+      "z": 19,
+      "w": 2,
+      "d": 2,
+      "top": 5.2,
+      "color": "#ffc93c",
+      "base": 0
+    },
+    {
+      "x": 1.6,
+      "z": 22.4,
+      "w": 2.2,
+      "d": 2.2,
+      "top": 4.8,
+      "color": "#1fc8d6",
+      "base": 0
+    },
+    {
+      "x": 3.2,
+      "z": 25.8,
+      "w": 2.2,
+      "d": 2.2,
+      "top": 4.8,
+      "color": "#3a86ff",
+      "base": 0
+    },
+    {
+      "x": 4.2,
+      "z": 29.2,
+      "w": 2.2,
+      "d": 2.2,
+      "top": 4.8,
+      "color": "#2ec27e",
+      "base": 0
+    },
+    {
+      "x": 4.6,
+      "z": 32.6,
+      "w": 2.2,
+      "d": 2.2,
+      "top": 4.8,
+      "color": "#ff5fa2",
+      "base": 0
+    },
+    {
+      "x": 5.4,
+      "z": 35.6,
+      "w": 2.2,
+      "d": 2.2,
+      "top": 4.8,
+      "color": "#ffc93c",
+      "base": 0
+    }
+  ],
+  "blocks": [
+    {
+      "x": -4.05,
+      "z": 17.1,
+      "w": 0.3,
+      "d": 8.6,
+      "h": 6,
+      "color": "#d8c4a4",
+      "base": 0,
+      "ledge": false
+    }
+  ],
+  "hidden": [],
+  "floors": [],
+  "stairs": [],
+  "props": [
+    {
+      "name": "crate",
+      "x": -4.6,
+      "y": 0,
+      "z": 22.6,
+      "turns": 0
+    },
+    {
+      "name": "crate",
+      "x": -4.6,
+      "y": 0.8,
+      "z": 22.6,
+      "turns": 0
+    },
+    {
+      "name": "crate",
+      "x": -4.6,
+      "y": 1.6,
+      "z": 22.6,
+      "turns": 0
+    },
+    {
+      "name": "crate",
+      "x": -4.6,
+      "y": 2.4,
+      "z": 22.6,
+      "turns": 0
+    },
+    {
+      "name": "crate",
+      "x": -4.6,
+      "y": 3.2,
+      "z": 22.6,
+      "turns": 0
+    },
+    {
+      "name": "crate",
+      "x": -4.6,
+      "y": 4,
+      "z": 22.6,
+      "turns": 0
+    },
+    {
+      "name": "crate",
+      "x": -2.6,
+      "y": 0,
+      "z": 22.6,
+      "turns": 0
+    },
+    {
+      "name": "crate",
+      "x": -2.6,
+      "y": 0.8,
+      "z": 22.6,
+      "turns": 0
+    },
+    {
+      "name": "crate",
+      "x": -2.6,
+      "y": 1.6,
+      "z": 22.6,
+      "turns": 0
+    },
+    {
+      "name": "crate",
+      "x": -2.6,
+      "y": 2.4,
+      "z": 22.6,
+      "turns": 0
+    },
+    {
+      "name": "crate",
+      "x": -2.6,
+      "y": 3.2,
+      "z": 22.6,
+      "turns": 0
+    },
+    {
+      "name": "crate",
+      "x": -2.6,
+      "y": 4,
+      "z": 22.6,
+      "turns": 0
+    }
+  ],
+  "decor": [
+    {
+      "name": "cabinet_small",
+      "x": -0.35,
+      "y": 0,
+      "z": 4.1,
+      "turns": 0,
+      "solid": true
+    },
+    {
+      "name": "bed_single_A",
+      "x": 1.85,
+      "y": 0,
+      "z": 4.6,
+      "turns": 0,
+      "solid": true
+    },
+    {
+      "name": "bed_double_A",
+      "x": -6.3,
+      "y": 0,
+      "z": 7,
+      "turns": 1,
+      "solid": true
+    },
+    {
+      "name": "desk",
+      "x": 6.8,
+      "y": 0,
+      "z": 12,
+      "turns": 3,
+      "solid": true
+    },
+    {
+      "name": "book_set",
+      "x": 6.8,
+      "y": 1,
+      "z": 12,
+      "turns": 3,
+      "solid": false
+    },
+    {
+      "name": "lamp_standing",
+      "x": 6.5,
+      "y": 0,
+      "z": 9,
+      "turns": 0,
+      "solid": true
+    },
+    {
+      "name": "pictureframe_large_A",
+      "x": -7.8,
+      "y": 3,
+      "z": 5,
+      "turns": 1,
+      "solid": false
+    },
+    {
+      "name": "pictureframe_large_A",
+      "x": 7.8,
+      "y": 3,
+      "z": 14,
+      "turns": 3,
+      "solid": false
+    }
+  ],
+  "movers": [
+    {
+      "x": -3.6,
+      "y": 1.6,
+      "z": 11,
+      "w": 2,
+      "h": 0.8,
+      "d": 2,
+      "axis": "y",
+      "amount": 1,
+      "speed": 0.681,
+      "model": "crate",
+      "turns": 0
+    }
+  ],
+  "gems": [
+    [
+      1.85,
+      1.45,
+      5.6
+    ],
+    [
+      -0.4,
+      6.6,
+      15.2
+    ]
+  ],
+  "coins": [],
+  "clusters": [],
+  "signs": [
+    {
+      "text": "MIND THE ARROWS",
+      "x": -3.6,
+      "y": 7,
+      "z": 23.8,
+      "rotation": 3.142,
+      "width": 3
+    }
+  ],
+  "visuals": [],
+  "hazards": [
+    {
+      "kind": "arrows",
+      "defs": [
+        {
+          "at": [
+            -7.8,
+            5.7,
+            27
+          ],
+          "direction": "x",
+          "range": 15.7,
+          "period": 5.67,
+          "offset": 0,
+          "back": [
+            -3.6,
+            4.8,
+            22.6
+          ]
+        },
+        {
+          "at": [
+            1.3,
+            5.7,
+            42.25
+          ],
+          "direction": "-z",
+          "range": 10,
+          "period": 5.67,
+          "offset": 2.1,
+          "back": [
+            -3.6,
+            4.8,
+            38.099999999999994
+          ]
+        }
+      ]
+    }
+  ],
+  "exit": "end",
+  "filled": true,
+  "variant": [
+    "calm"
+  ],
+  "from": "bedroom"
+}

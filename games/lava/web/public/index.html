@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Lava rooms</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="editor.css">
+    <script type="importmap">
+        { "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }
+    </script>
+</head>
+<body>
+    <aside id="rooms">
+        <h1>LAVA ROOMS</h1>
+        <div id="room-list"></div>
+        <div id="new-room">
+            <input id="new-name" placeholder="new layout name" spellcheck="false">
+            <div class="row">
+                <button id="new-empty" title="An empty room: a floor in, a floor out, lava between">New empty</button>
+                <button id="new-copy" title="A copy of the layout open now">Copy current</button>
+            </div>
+        </div>
+        <button id="rebake" title="Run tools/bake-rooms.mjs again: re-reads the rooms from the game's code. Rooms saved here are kept.">Rebake from code</button>
+    </aside>
+    <main>
+        <header id="bar">
+            <div class="group">
+                <button data-page="map" class="on" title="The whole house: the 50 rooms in order">Map</button>
+                <button data-page="room" title="The layout open now">Room</button>
+            </div>
+            <div id="title">—</div>
+            <div class="group room-only">
+                <button data-mode="translate" class="on" title="Move (W)">Move</button>
+                <button data-mode="rotate" title="Rotate (E): blocks turn 90° (the game's blocks are square to the room)">Rotate</button>
+                <button data-mode="scale" title="Resize (R)">Size</button>
+                <button id="snap" class="on" title="Snap: 0.1 m, 90° (15° for visuals and the spawn)">Snap</button>
+            </div>
+            <div class="group room-only">
+                <select id="add" title="Add a piece (near the selected one)">
+                    <option value="">+ Add…</option>
+                    <option value="hop">Jump block (on the route)</option>
+                    <option value="mover">Moving block (on the route)</option>
+                    <option value="toy">Block (off the route)</option>
+                    <option value="gem">Gem</option>
+                    <option value="coin">Coin</option>
+                    <option value="axe">Swinging axe</option>
+                    <option value="stomper">Stomper</option>
+                    <option value="arrows">Arrow trap</option>
+                    <option value="trampoline">Trampoline</option>
+                    <option value="spinner">Spinner</option>
+                </select>
+                <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+                <button id="save" title="Save this layout (Ctrl+S)">Save</button>
+            </div>
+            <div class="group room-only">
+                <button data-view="3d" class="on">3D</button>
+                <button data-view="top">Top</button>
+            </div>
+            <div class="group map-only">
+                <button data-map="3d" class="on" title="The house as the game lays it out">3D</button>
+                <button data-map="2d" title="The whole climb on a board, room 1 at the bottom">2D</button>
+            </div>
+            <div class="group map-only">
+                <button id="save-map" title="Save the house plan (rooms/house.json)">Save map</button>
+            </div>
+        </header>
+        <div id="layers" class="room-only"></div>
+        <div id="view"><div id="board"></div><div id="map"></div></div>
+        <div id="legend" class="room-only">
+            <span><i style="background:#3a86ff"></i>route step (numbered)</span>
+            <span><i style="background:#9aa3ad"></i>off the route</span>
+            <span><i style="background:#1fc8d6"></i>mover (outlines: its reach)</span>
+            <span><i style="background:#ff3b30"></i>hazard</span>
+            <span><i style="background:#58f08a"></i>way in / spawn</span>
+            <span><i style="background:#6aa8ff"></i>way out</span>
+            <span class="keys">W move · E rotate · R size · D duplicate · Del delete · F focus · Ctrl+Z undo · Ctrl+S save</span>
+        </div>
+    </main>
+    <aside id="info"></aside>
+    <script type="module" src="editor.js"></script>
+</body>
+</html>
