@@ -1,0 +1,131 @@
+{
+  "version": 1,
+  "name": "branch sample",
+  "ground": {
+    "size": 120,
+    "color": "#87aa89",
+    "grid": true
+  },
+  "blocks": [],
+  "stairs": [],
+  "signs": [],
+  "ladders": [],
+  "movers": [],
+  "markers": [
+    {
+      "kind": "spawn",
+      "x": 0,
+      "y": 0,
+      "z": 4
+    }
+  ],
+  "track": {
+    "start": {
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "turns": 0
+    },
+    "wall": {
+      "height": 5,
+      "thickness": 0.3,
+      "color": "#e8d6b8"
+    },
+    "floorColor": "#9c6b43",
+    "stairColor": "#ffc93c",
+    "door": {
+      "width": 2.4,
+      "height": 3
+    },
+    "pieces": [
+      {
+        "id": "hub",
+        "kind": "room",
+        "width": 12,
+        "length": 12,
+        "entry": 0,
+        "exit": {
+          "offset": 0,
+          "rise": 0,
+          "side": "end"
+        },
+        "branches": [
+          {
+            "side": "left",
+            "offset": 6,
+            "rise": 0
+          }
+        ]
+      },
+      {
+        "id": "short-way",
+        "kind": "corridor",
+        "width": 3.2,
+        "length": 20,
+        "entry": 0,
+        "exit": {
+          "offset": 0,
+          "rise": 0,
+          "side": "end"
+        }
+      },
+      {
+        "id": "goal",
+        "kind": "room",
+        "width": 12,
+        "length": 12,
+        "entry": 0,
+        "exit": {
+          "offset": 0,
+          "rise": 0,
+          "side": "none"
+        }
+      },
+      {
+        "id": "long-way",
+        "kind": "corridor",
+        "width": 3.2,
+        "length": 10,
+        "entry": 0,
+        "exit": {
+          "offset": 6.4,
+          "rise": 1,
+          "side": "right"
+        },
+        "from": {
+          "piece": "hub",
+          "exit": 1
+        }
+      },
+      {
+        "id": "long-way-2",
+        "kind": "corridor",
+        "width": 3.2,
+        "length": 34,
+        "entry": 0,
+        "exit": {
+          "offset": 31.6,
+          "rise": 0,
+          "side": "right"
+        }
+      },
+      {
+        "id": "join-1",
+        "kind": "corridor",
+        "width": 3.2,
+        "length": 4,
+        "entry": 0,
+        "exit": {
+          "offset": 0,
+          "rise": 0,
+          "side": "end"
+        },
+        "fit": true
+      }
+    ]
+  },
+  "roads": {
+    "tile": 15,
+    "cells": []
+  }
+}

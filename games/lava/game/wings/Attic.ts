@@ -1,19 +1,19 @@
-// Attic.ts: upstairs, the first room (its floor UPSTAIRS.floor up: its lava's up there too). In through a doorway in its
-// near wall off the playroom's stairs, onto a landing; then two ways up toy blocks to the teal one: the right, climbing
-// steadily (one to climb, coins), or the left, round by the wall (a gem on the tall blue one) and back across. On over the
-// purple block to the yellow one by the way out, the checkpoint. Crate stacks along the walls.
+// Attic.ts: upstairs, the first run (its lava up there too). In from the safe room at the top of the big stairs onto a
+// landing; then two ways up toy blocks to the teal one: the right, climbing steadily (one to climb, coins), or the left,
+// round by the wall (a gem on the tall blue one) and back across. On over the purple block to the yellow one and the way
+// out in the end wall. Crate stacks along the walls.
 
-import { COLORS, TOYS, type WingKit, type WingResult } from '../Wing';
-import { UPSTAIRS } from '../House';
+import { COLORS, ENTRY_X, TOYS, type WingKit, type WingResult } from '../Wing';
+import { EXITS } from '../House';
 
 const LENGTH = 30;
 
 export function build(w: WingKit): WingResult {
-    // (The landing's top: the corridor's, up from this floor.)
-    const landing = UPSTAIRS.landing - UPSTAIRS.floor;
-    const half = UPSTAIRS.hole.width / 2;
-    w.walls(LENGTH, true, 'ATTIC', { entry: { from: -half, to: half, bottom: landing, top: landing + 4.5 } });
-    w.path([w.block(0, 1.2, UPSTAIRS.hole.width, 2.4, landing, COLORS.floor)], landing);
+    // (The landing: from the way in (the safe room's landing, level) across to the first blocks.)
+    const landing = 0.5;
+    w.walls(LENGTH, { end: EXITS.attic }, 'ATTIC');
+    const from = ENTRY_X - 1.8, to = 1;
+    w.path([w.block((from + to) / 2, 1.2, to - from, 2.4, landing, COLORS.floor)], landing);
 
     // ---- the right way: steadily up ----
     w.hop(0.4, 4.2, 2.4, 2.2, 1.2, TOYS.blue);
@@ -23,6 +23,8 @@ export function build(w: WingKit): WingResult {
     w.hop(2, 17.2, 2.4, 2.2, 3.8, TOYS.teal);
     w.hop(4.6, 21, 2.2, 2.2, 4.4, TOYS.purple);
     w.hop(6.4, 25.8, 2.8, 4.4, 4.4, TOYS.yellow);
+    // (On to the way out.)
+    w.hop(EXITS.attic + 0.1, 29, 3.2, 2, 4.4, TOYS.blue);
 
     // ---- the left way: round by the wall, back across to the teal block ----
     w.toy(-3, 3.6, 2.2, 2.2, 1, TOYS.green);
@@ -39,5 +41,5 @@ export function build(w: WingKit): WingResult {
     w.decor('lamp_standing', -6.8, 0, 2);
     w.decor('pictureframe_large_A', -7.8, 4, 12, 1, false);
     w.decor('pictureframe_large_A', 0, 5, LENGTH - 0.05, 2, false);
-    return { trophy: w.world(6.4, 4.4, 24.4), spawn: w.world(6.4, 4.4, 26.8), heading: w.heading(Math.PI / 2) };
+    return { spawn: w.world(ENTRY_X, landing, 1.2), heading: w.heading(0) };
 }

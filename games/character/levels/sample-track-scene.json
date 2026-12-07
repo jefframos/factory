@@ -1,0 +1,409 @@
+{
+  "version": 1,
+  "name": "sample track scene",
+  "ground": {
+    "size": 300,
+    "color": "#87aa89",
+    "grid": true
+  },
+  "blocks": [],
+  "stairs": [],
+  "signs": [],
+  "ladders": [],
+  "movers": [],
+  "markers": [
+    {
+      "kind": "spawn",
+      "x": 86,
+      "y": 0,
+      "z": 88
+    },
+    {
+      "kind": "pickup",
+      "model": "coin",
+      "x": 82.1,
+      "y": 0,
+      "z": 90.6
+    },
+    {
+      "kind": "pickup",
+      "model": "gem",
+      "x": 83.39999999999999,
+      "y": 0,
+      "z": 90.6
+    },
+    {
+      "kind": "pickup",
+      "model": "key",
+      "x": 84.69999999999999,
+      "y": 0,
+      "z": 90.6
+    },
+    {
+      "kind": "pickup",
+      "model": "energy",
+      "x": 86.0,
+      "y": 0,
+      "z": 90.6
+    },
+    {
+      "kind": "pickup",
+      "model": "trophy",
+      "x": 87.3,
+      "y": 0,
+      "z": 90.6
+    },
+    {
+      "kind": "pickup",
+      "model": "cash-stack",
+      "x": 88.6,
+      "y": 0,
+      "z": 90.6
+    },
+    {
+      "kind": "pickup",
+      "model": "gold-pile-small",
+      "x": 89.89999999999999,
+      "y": 0,
+      "z": 90.6
+    }
+  ],
+  "track": {
+    "start": {
+      "x": 86,
+      "y": 0,
+      "z": 84,
+      "turns": 0
+    },
+    "wall": {
+      "height": 8,
+      "thickness": 0.3,
+      "color": "#e8d6b8"
+    },
+    "floorColor": "#9c6b43",
+    "stairColor": "#ffc93c",
+    "door": {
+      "width": 4.6,
+      "height": 3.5
+    },
+    "pieces": [
+      {
+        "id": "hub",
+        "kind": "room",
+        "width": 10,
+        "length": 8,
+        "entry": 0,
+        "exit": {
+          "side": "end",
+          "offset": 0,
+          "rise": 0
+        },
+        "floorColor": "#c9a46e"
+      },
+      {
+        "id": "living",
+        "kind": "room",
+        "width": 15.7,
+        "length": 26,
+        "entry": 0,
+        "exit": {
+          "side": "end",
+          "offset": 3.65,
+          "rise": 0.5
+        }
+      },
+      {
+        "id": "safe-1",
+        "kind": "room",
+        "width": 15.7,
+        "length": 15.7,
+        "entry": 3.65,
+        "exit": {
+          "side": "left",
+          "offset": 11.5,
+          "rise": 2
+        },
+        "floorColor": "#c9a46e"
+      },
+      {
+        "id": "kitchen",
+        "kind": "room",
+        "width": 15.7,
+        "length": 26,
+        "entry": -3.65,
+        "exit": {
+          "side": "end",
+          "offset": 4.75,
+          "rise": 2
+        }
+      },
+      {
+        "id": "safe-2",
+        "kind": "room",
+        "width": 15.7,
+        "length": 15.7,
+        "entry": 4.75,
+        "exit": {
+          "side": "left",
+          "offset": 11.5,
+          "rise": 2
+        },
+        "floorColor": "#c9a46e"
+      },
+      {
+        "id": "bedroom",
+        "kind": "room",
+        "width": 15.7,
+        "length": 42.3,
+        "entry": -3.65,
+        "exit": {
+          "side": "end",
+          "offset": 5.5,
+          "rise": 1.8
+        }
+      },
+      {
+        "id": "safe-3",
+        "kind": "room",
+        "width": 15.7,
+        "length": 15.7,
+        "entry": 5.5,
+        "exit": {
+          "side": "left",
+          "offset": 11.5,
+          "rise": 2
+        },
+        "floorColor": "#c9a46e"
+      },
+      {
+        "id": "playroom",
+        "kind": "room",
+        "width": 15.7,
+        "length": 36,
+        "entry": -3.65,
+        "exit": {
+          "side": "end",
+          "offset": 3.8,
+          "rise": 0.7
+        }
+      },
+      {
+        "id": "safe-4",
+        "kind": "room",
+        "width": 15.7,
+        "length": 15.7,
+        "entry": 3.8,
+        "exit": {
+          "side": "right",
+          "offset": 4.199999999999999,
+          "rise": 3
+        },
+        "floorColor": "#c9a46e"
+      },
+      {
+        "id": "attic",
+        "kind": "room",
+        "width": 15.7,
+        "length": 30,
+        "entry": -3.65,
+        "exit": {
+          "side": "end",
+          "offset": 5.5,
+          "rise": 3.9
+        }
+      },
+      {
+        "id": "safe-5",
+        "kind": "room",
+        "width": 15.7,
+        "length": 15.7,
+        "entry": 5.5,
+        "exit": {
+          "side": "left",
+          "offset": 11.5,
+          "rise": 2
+        },
+        "floorColor": "#c9a46e"
+      },
+      {
+        "id": "tower",
+        "kind": "room",
+        "width": 15.7,
+        "length": 34,
+        "entry": -3.65,
+        "exit": {
+          "side": "end",
+          "offset": -1.2,
+          "rise": 4
+        }
+      },
+      {
+        "id": "sky-hub",
+        "kind": "room",
+        "width": 15.7,
+        "length": 20,
+        "entry": -1.2,
+        "exit": {
+          "side": "right",
+          "offset": 4.199999999999999,
+          "rise": 0
+        },
+        "floorColor": "#c9a46e"
+      },
+      {
+        "id": "run-1",
+        "kind": "room",
+        "width": 15.7,
+        "length": 28.36,
+        "entry": -3.65,
+        "exit": {
+          "side": "end",
+          "offset": -1.9,
+          "rise": 1.39
+        }
+      },
+      {
+        "id": "safe-6",
+        "kind": "room",
+        "width": 15.7,
+        "length": 15.7,
+        "entry": -1.9,
+        "exit": {
+          "side": "end",
+          "offset": 11.5,
+          "rise": 2
+        },
+        "floorColor": "#c9a46e"
+      },
+      {
+        "id": "run-2",
+        "kind": "room",
+        "width": 15.7,
+        "length": 32,
+        "entry": -3.65,
+        "exit": {
+          "side": "end",
+          "offset": -5.45,
+          "rise": 1.12
+        }
+      },
+      {
+        "id": "safe-7",
+        "kind": "room",
+        "width": 15.7,
+        "length": 15.7,
+        "entry": -5.45,
+        "exit": {
+          "side": "left",
+          "offset": 4.199999999999999,
+          "rise": 2
+        },
+        "floorColor": "#c9a46e"
+      },
+      {
+        "id": "run-3",
+        "kind": "room",
+        "width": 15.7,
+        "length": 35.15,
+        "entry": -3.65,
+        "exit": {
+          "side": "end",
+          "offset": 3.17,
+          "rise": 3.38
+        }
+      },
+      {
+        "id": "safe-8",
+        "kind": "room",
+        "width": 15.7,
+        "length": 15.7,
+        "entry": 3.17,
+        "exit": {
+          "side": "left",
+          "offset": 11.5,
+          "rise": 2
+        },
+        "floorColor": "#c9a46e"
+      },
+      {
+        "id": "run-4",
+        "kind": "room",
+        "width": 15.7,
+        "length": 34.14,
+        "entry": -3.65,
+        "exit": {
+          "side": "end",
+          "offset": -5.45,
+          "rise": 0.44
+        }
+      },
+      {
+        "id": "safe-9",
+        "kind": "room",
+        "width": 15.7,
+        "length": 15.7,
+        "entry": -5.45,
+        "exit": {
+          "side": "left",
+          "offset": 4.199999999999999,
+          "rise": 2
+        },
+        "floorColor": "#c9a46e"
+      },
+      {
+        "id": "run-5",
+        "kind": "room",
+        "width": 15.7,
+        "length": 35.85,
+        "entry": -3.65,
+        "exit": {
+          "side": "end",
+          "offset": -4.56,
+          "rise": 2.04
+        }
+      },
+      {
+        "id": "safe-10",
+        "kind": "room",
+        "width": 15.7,
+        "length": 15.7,
+        "entry": -4.56,
+        "exit": {
+          "side": "left",
+          "offset": 11.5,
+          "rise": 2
+        },
+        "floorColor": "#c9a46e"
+      },
+      {
+        "id": "run-6",
+        "kind": "room",
+        "width": 15.7,
+        "length": 39.96,
+        "entry": -3.65,
+        "exit": {
+          "side": "end",
+          "offset": 2.3,
+          "rise": 1.34
+        }
+      },
+      {
+        "id": "safe-11",
+        "kind": "room",
+        "width": 15.7,
+        "length": 15.7,
+        "entry": 2.3,
+        "exit": {
+          "side": "none",
+          "offset": 0,
+          "rise": 0
+        },
+        "floorColor": "#c9a46e"
+      }
+    ]
+  },
+  "roads": {
+    "tile": 15,
+    "cells": []
+  }
+}

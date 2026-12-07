@@ -1,0 +1,27 @@
+/* The level editor's own layout (over the shared style.css: colours, top bar, modal, toast). */
+#editor { flex: 1; display: flex; min-height: 0; }
+#tools, #inspector { width: 220px; flex: none; overflow-y: auto; padding: 12px; background: var(--panel); border-right: 1px solid var(--border); }
+#inspector { width: 280px; border-right: none; border-left: 1px solid var(--border); }
+#tools h2, #inspector h2 { margin-top: 14px; }
+#tools button { display: block; width: 100%; margin: 4px 0; text-align: left; }
+#tools button.active { background: var(--accent-dim); border-color: var(--accent); }
+.add-marker { display: flex; gap: 4px; }
+.add-marker select { flex: 1; min-width: 0; }
+.add-marker button { width: auto !important; }
+#view { flex: 1; position: relative; min-width: 0; }
+#canvas { width: 100%; height: 100%; display: block; }
+#hint { position: absolute; left: 10px; bottom: 8px; padding: 4px 8px; border-radius: 6px; background: #000a; pointer-events: none; }
+#pieceList li { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
+#pieceList li:hover { background: var(--raised); }
+#pieceList li.selected { background: var(--accent-dim); }
+#pieceList li .kind { color: var(--muted); font-size: 11px; margin-left: auto; }
+#problems li { color: var(--warn); padding: 2px 0; }
+#problems li.ok { color: var(--good); }
+.field { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 5px 0; }
+.field > span { color: var(--muted); }
+.field input[type=number] { width: 84px; }
+.field input[type=text] { width: 150px; }
+.field select { width: 130px; }
+.field input[type=color] { width: 48px; height: 24px; padding: 0; border: none; background: none; }
+.row-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.section-title { margin: 14px 0 4px; font-weight: 600; }

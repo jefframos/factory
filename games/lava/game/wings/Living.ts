@@ -1,14 +1,15 @@
 // Living.ts: the first wing, on from the hallway. It teaches: big tops, short gaps, nothing moving; then the tables end to
-// end, a corridor to run (no gaps to fall through), turning right at the end into the doorway. Two other ways: off the
+// end, a corridor to run (no gaps to fall through), across to the right and on through the doorway in the end wall. Two other ways: off the
 // armchair right, a cabinet (coins, a gem) and toy blocks up the right side to the doorway's tables; off the tables left,
 // a tall block to climb (coins) and down two more back to the corridor's end.
 
 import { BOXES, TOYS, type WingKit, type WingResult } from '../Wing';
+import { EXITS } from '../House';
 
 const LENGTH = 26;
 
 export function build(w: WingKit): WingResult {
-    w.walls(LENGTH, true, 'LIVING ROOM');
+    w.walls(LENGTH, { end: EXITS.living }, 'LIVING ROOM');
     w.step('couch', 0.3, 2.2, 0.5, 1, 0, BOXES.couch);
     w.step('table_low', 0.3, 5.3, 0.5, 1);
     w.step('armchair', 0.6, 8, 0.5, 2, 0, BOXES.armchair);
@@ -22,6 +23,8 @@ export function build(w: WingKit): WingResult {
     w.step('table_medium_long', 2.5, 21.8, 1);
     w.step('table_medium', 5, 21.8, 1);
     w.step('table_medium', 7, 21.8, 1);
+    // (On to the way out: a block up to the end wall's doorway.)
+    w.hop(EXITS.living, 24.4, 3.2, 3.2, 1, TOYS.teal);
 
     // (Off the first long table to the left: a wide green block, then a purple one to climb, coins on top.)
     w.toy(-3, 15.7, 2, 2.6, 1.4, TOYS.green);
@@ -46,5 +49,5 @@ export function build(w: WingKit): WingResult {
     w.decor('cactus_medium_A', -3.5, 0, 25.2);
     w.decor('pictureframe_large_A', -7.8, 3, 9, 1, false);
     w.decor('pictureframe_large_A', 0, 3.5, LENGTH - 0.05, 2, false);
-    return { trophy: w.world(5, 1, 21.8), spawn: w.world(2.5, 1, 21.8), heading: w.heading(Math.PI / 2) };
+    return { spawn: w.world(0.3, 0.5, 2.2), heading: w.heading(0) };
 }

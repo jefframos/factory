@@ -1,13 +1,14 @@
 // Wing.ts
 //
-// The house is a spiral of wings round a closed courtyard: each wing a long room, entered at one end, left through a door
-// in its right-hand wall near the far end into the next wing, which runs off at a right angle. Every wing is laid out in
-// its own frame (x across, -HALF to HALF; z along, 0 at the way in to `length` at the end wall; y up from the lava), and
-// WingKit puts it in the world: the frame's origin (the middle of the way in) and its quarter turns. Quarter turns keep
-// every collider box axis-aligned, as the physics needs.
+// The house is a spiral of rooms round a closed courtyard: runs (long lava rooms, entered at one end and left through a
+// doorway in the far end wall, straight on) and safe rooms between them (the only place the way turns: out through a side
+// wall, an L). Every room is laid out in its own frame (x across, -HALF to HALF; z along, 0 at the way in to `length` at
+// the end wall; y up from the lava), and WingKit puts it in the world: the frame's origin (the middle of the way in) and
+// its quarter turns. Quarter turns keep every collider box axis-aligned, as the physics needs.
 //
-// The way in to a wing (after the first) is always across x -5.95 to -1.35 (its middle at ENTRY_X), the way out always in
-// its +x wall from z length - 6.5 to length - 1.9 (DOOR).
+// The way in to a room after a turn is always across x -5.95 to -1.35 (its middle at ENTRY_X); after a straight exit, at
+// the end wall doorway's x. A right turn's way out is in the +x wall from z length - 6.5 to length - 1.9 (DOOR), a left
+// turn's in the -x wall near the way in (LEFT_DOOR).
 
 import * as THREE from 'three';
 import type { Collider } from '../../character/game/Physics';
@@ -63,6 +64,8 @@ export interface Hazard {
 export interface WingResult {
     /** Its checkpoint's trophy (a hub has none). */
     trophy?: THREE.Vector3;
+    /** Its checkpoint's area (world): stepping in anywhere takes the trophy and saves there (GAMEPLAY.checkpointGate). */
+    gate?: THREE.Box3;
     spawn: THREE.Vector3;
     heading: number;
     hazards?: Hazard[];
@@ -108,6 +111,26 @@ export function toLocal(frame: Frame, x: number, z: number, out = new THREE.Vect
 export function nextFrame(frame: Frame, length: number): Frame {
     const origin = toWorld(frame, HALF, length - HALF);
     return { x: origin.x, z: origin.y, turns: (frame.turns + 1) % 4, y: frame.y };
+}
+
+/**
+ * How a room's way out leads on: 'right' (the +x wall at the far end: DOOR), 'left' (the -x wall at the near end, mirrored:
+ * z LEFT_DOOR), or straight on through the end wall ({ end: x }: the doorway's middle across x, DOOR wide). Only a safe room
+ * turns (the rule: a room ends opposite where it starts; the way changes direction only where you're safe).
+ */
+export type Exit = 'right' | 'left' | { end: number };
+/** The left turn's doorway along z (its next room's way in lands at ENTRY_X, as a right turn's does). */
+export const LEFT_DOOR = { from: HALF + ENTRY_X - (DOOR.from - DOOR.to) / 2, to: HALF + ENTRY_X + (DOOR.from - DOOR.to) / 2 };
+
+/** The frame after a room `length` long leaving by `exit`, its floor at `y`. */
+export function frameAfter(frame: Frame, length: number, exit: Exit, y: number): Frame {
+    if (exit === 'right') return { ...nextFrame(frame, length), y };
+    if (exit === 'left') {
+        const origin = toWorld(frame, -HALF, HALF);
+        return { x: origin.x, z: origin.y, turns: (frame.turns + 3) % 4, y };
+    }
+    const origin = toWorld(frame, 0, length);
+    return { x: origin.x, z: origin.y, turns: frame.turns, y };
 }
 
 /** A wing's floor in the world (its inside). */
@@ -195,6 +218,8 @@ export class WingKit {
     private readonly toys: Collider[] = [];
     private readonly firstStep: number;
     private readonly firstGem: number;
+    /** The way out the walls were built with (exitDoor fills it). */
+    private exit: Exit = 'right';
 
     public constructor(public readonly kit: Parkour, public readonly frame: Frame, private readonly models: Record<string, THREE.Object3D>,
         public readonly sink: WingSink, public readonly wing: number) {
@@ -419,7 +444,9 @@ export class WingKit {
      * No wall at the way in (the previous wing's, or the hallway's open end) unless `entry`: a wall there with that gap
      * (along x). `hole`: a gap in the -x wall (along z). An upper floor's walls go all the way down to the ground.
      */
-    public walls(length: number, exit: boolean, _name: string, options: { entry?: WallGap; hole?: WallGap } = {}): void {
+    public walls(length: number, exit: boolean | Exit, _name: string, options: { entry?: WallGap; hole?: WallGap } = {}): void {
+        const way: Exit | undefined = exit === true ? 'right' : exit === false ? undefined : exit;
+        if (way) this.exit = way;
         const top = CEILING_HEIGHT;
         const bottom = -this.base;
         // (A wall piece from `from` to `to` (along it), `low` to `high` up; across x (the ends) or along z (the sides).)
@@ -440,12 +467,18 @@ export class WingKit {
             wall(false, sign * (HALF + WALL / 2), from, to, gap);
             this.shell(sign * (HALF - 0.02), (from + to) / 2, 0.06, to - from, 1.4, COLORS.wainscot);
         };
-        side(-1, 0, length, options.hole);
-        if (exit) {
+        const full = { bottom, top };
+        if (way === 'left') {
+            side(-1, 0, LEFT_DOOR.from);
+            side(-1, LEFT_DOOR.to, length);
+        } else side(-1, 0, length, options.hole);
+        if (way === 'right') {
             side(1, 0, length - DOOR.from);
             side(1, length - DOOR.to, length);
         } else side(1, 0, length);
-        wall(true, length + WALL / 2, -HALF - WALL, HALF + WALL);
+        const half = (DOOR.from - DOOR.to) / 2;
+        wall(true, length + WALL / 2, -HALF - WALL, HALF + WALL,
+            typeof way === 'object' ? { from: way.end - half, to: way.end + half, ...full } : undefined);
         if (options.entry) wall(true, -WALL / 2, -HALF - WALL, HALF + WALL, options.entry);
         this.shell(0, length / 2, HALF * 2 + WALL * 2, length + WALL, 0.3, COLORS.ceiling, top).name = CEILING;
     }
@@ -458,6 +491,10 @@ export class WingKit {
 
     /** The way out, shut (until the next wing's built): a door filling it. */
     public exitDoor(length: number): { mesh: THREE.Object3D; collider: Collider } {
-        return this.door(HALF + WALL / 2, length - (DOOR.from + DOOR.to) / 2, WALL * 0.8, DOOR.from - DOOR.to, CEILING_HEIGHT);
+        const wide = DOOR.from - DOOR.to;
+        const exit = this.exit;
+        if (exit === 'left') return this.door(-HALF - WALL / 2, (LEFT_DOOR.from + LEFT_DOOR.to) / 2, WALL * 0.8, wide, CEILING_HEIGHT);
+        if (typeof exit === 'object') return this.door(exit.end, length + WALL / 2, wide, WALL * 0.8, CEILING_HEIGHT);
+        return this.door(HALF + WALL / 2, length - (DOOR.from + DOOR.to) / 2, WALL * 0.8, wide, CEILING_HEIGHT);
     }
 }

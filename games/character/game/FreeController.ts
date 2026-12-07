@@ -18,6 +18,14 @@ export const CONTROLLER_SETTINGS = {
     jumpBuffer: 0.14,
     /** Variable jump: letting go of jump while rising scales the rise speed by this (1 = off, every jump full height). */
     jumpCut: 1,
+    /** Landing assist (0 = off): in the air, a platform edge within this reach (metres) the player is facing is homed in
+     * on, so a jump that would just miss lands on it. */
+    landAssist: 0,
+    /** How fast the assist pulls sideways (metres a second), and how far off the facing it still counts (radians). */
+    landAssistSpeed: 3.5,
+    landAssistAngle: 0.8,
+    /** How far in from the edge it aims (metres). */
+    landAssistInset: 0.45,
 };
 
 export interface MovementAbilities {
@@ -68,6 +76,9 @@ export class FreeController {
     private jumpHeld = false;
     private jumpCuttable = false;
     public surfaces?: MeshCollision;
+    /** Which colliders the landing assist may aim for (default: any). */
+    public landTargets?: (collider: Collider) => boolean;
+    private readonly assistAim = new THREE.Vector3();
 
     public constructor(settings: Partial<typeof CONTROLLER_SETTINGS> = {}, abilities: Partial<MovementAbilities> = {}) {
         this.settings = { ...CONTROLLER_SETTINGS, ...settings };
@@ -274,6 +285,7 @@ export class FreeController {
                 }
             }
         }
+        if (this.settings.landAssist > 0) this.assistLanding(delta, colliders);
         const support = this.support(colliders, before + 0.05);
         if (this.position.y <= support) {
             this.position.y = support;
@@ -283,6 +295,41 @@ export class FreeController {
             return;
         }
         if (this.canGrab && this.abilities.ledges && this.grabCooldown === 0 && this.verticalVelocity < 2.5 && intent > 0.1) this.tryGrab(colliders);
+    }
+
+    /** The landing assist: the nearest platform top in reach, ahead (by the facing), that the fall can still land on. */
+    private assistLanding(delta: number, colliders: readonly Collider[]): void {
+        const { landAssist: reach, landAssistAngle: angle, landAssistInset: inset, bodyRadius, gravity } = this.settings;
+        // (Still rising: the highest it'll get.)
+        const apex = this.position.y + Math.max(0, this.verticalVelocity) ** 2 / (2 * gravity);
+        let best: Collider | undefined;
+        let bestDistance = Infinity;
+        for (const box of colliders) {
+            const top = box.max.y;
+            if (top > apex - 0.05 || top < this.position.y - 3) continue;
+            if (this.landTargets && !this.landTargets(box)) continue;
+            const { distance, dx, dz } = this.distanceTo(box);
+            // (Already over it: it lands by itself.)
+            if (distance < bodyRadius * 0.7) return;
+            if (distance > reach) continue;
+            const toward = Math.atan2(-dx, -dz);
+            const off = Math.abs(Math.atan2(Math.sin(toward - this.heading), Math.cos(toward - this.heading)));
+            if (off > angle) continue;
+            // (Not one it'd land on anyway, or one it's passing under: a wide ledge above.)
+            if (box.max.x - box.min.x < 0.3 || box.max.z - box.min.z < 0.3) continue;
+            if (distance < bestDistance) { best = box; bestDistance = distance; }
+        }
+        if (!best) return;
+        const inX = Math.min(inset, (best.max.x - best.min.x) / 2), inZ = Math.min(inset, (best.max.z - best.min.z) / 2);
+        this.assistAim.set(THREE.MathUtils.clamp(this.position.x, best.min.x + inX, best.max.x - inX), 0,
+            THREE.MathUtils.clamp(this.position.z, best.min.z + inZ, best.max.z - inZ));
+        const ax = this.assistAim.x - this.position.x, az = this.assistAim.z - this.position.z;
+        const length = Math.hypot(ax, az);
+        if (length < 1e-4) return;
+        const pull = Math.min(length, this.settings.landAssistSpeed * delta);
+        this.position.x += ax / length * pull;
+        this.position.z += az / length * pull;
+        this.resolveHorizontal(colliders, 0.02);
     }
 
     private consumeJump(): void {

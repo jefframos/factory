@@ -3,6 +3,9 @@
 // The lava course's numbers: the player's levels (coins collected fill the bar; each level runs faster and jumps higher),
 // the coins (worth, respawn), the checkpoints' trophies, the lava, and the effects' switches (all in the ?debug panel).
 
+import { DEFAULT_CAMERA_LIMITS, type CameraLimits } from '../../character/game/CameraRig';
+import type { HudLandscape } from '../../character/game/PlayHud';
+
 /**
  * Levels: collecting fills the bar (a coin 1, a gem GEMS.xp); a full bar levels up at once, in big steps: each level adds
  * this much speed and jump (a share of the base, felt at once), up to `cap` (levels past it still pay the bonus).
@@ -87,7 +90,29 @@ export const LAVA = {
  * (a tap hops about a quarter as high, a hold jumps full: Mario-like). */
 /** The follow camera: how far behind the player, how steeply it looks down (the package's are 5.5 and 0.32), and how fast
  * it eases round on its own (into a new wing, after a respawn; per second: lower is gentler). */
-export const CAMERA = { distance: 7, pitch: 0.36, turnRate: 1.6 };
+/** `fov`: the field of view (degrees). `limits`: the package's CameraRig limits (CameraLimits): here the pitch can't go
+ * under 0.15 (it used to dip under the player, looking up: hard to see where to jump), and the framed height keeps up
+ * closer on the climbs. All tunable in the debug overlay's Camera panel (?debug). */
+export const CAMERA = {
+    distance: 7, pitch: 0.36, turnRate: 1.6, fov: 55,
+    limits: { ...DEFAULT_CAMERA_LIMITS, minPitch: 0.15, maxPitch: 1.1, minDistance: 3, maxDistance: 11, followBelow: 1,
+        frameBelow: 1.4 } as CameraLimits,
+};
+
+/** The HUD on wide (landscape) screens (the package's HudLandscape; shares of the screen's height): the top bar and the
+ * bottom bars smaller, the jump button square, big and up where the thumb rests, the stick likewise. */
+export const HUD_LANDSCAPE: HudLandscape = {
+    toolbar: 0.68, bars: 0.72,
+    jump: { size: 0.3, up: 0.25, in: 0.2 },
+    stick: { up: 0.25, in: 0.25, scale: 1.1 },
+};
+
+/** Gameplay options (the debug overlay's Gameplay panel). `autoSnap`: the landing assist: in the air, facing a platform
+ * close by (`snapReach` metres), the jump homes in onto it (`snapSpeed` m/s sideways, up to `snapAngle` off the facing,
+ * aiming `snapInset` in from its edge). */
+/** checkpointGate: a safe room's whole landing saves (and takes its trophy), not only touching the trophy; showGates:
+ * those areas drawn (debug). */
+export const GAMEPLAY = { autoSnap: true, snapReach: 1.6, snapSpeed: 3.5, snapAngle: 0.8, snapInset: 0.45, checkpointGate: true, showGates: false };
 
 /** The timed chest under the wheel (core's RewardChest, as in mow and dig): coins it gives (by level), its size (px). */
 export const CHEST = { coins: (level: number): number => 60 + level * 15, size: 92 };

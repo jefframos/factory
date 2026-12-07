@@ -54,6 +54,21 @@ export interface HudButtons {
     grab: boolean;
     run: boolean;
 }
+/**
+ * Optional layout for wide (landscape) screens, off by default (the original layout). Sizes are shares of the screen's
+ * height: on a phone held sideways the design scale makes the touch buttons tiny and the top bar huge.
+ */
+export interface HudLandscape {
+    /** The top toolbar (wallet, wheel, counters, buttons) and the bottom bars, scaled by this (1 = as before). */
+    toolbar: number;
+    bars: number;
+    /** The jump button: square (a rounded box, a bigger target), `size` tall and wide, its middle `up` from the bottom and
+     * `in` from the right edge (shares of the height). */
+    jump: { size: number; up: number; in: number };
+    /** The stick: its middle `up` from the bottom and `in` from the left edge, and its size (`scale`, 1 = as designed). */
+    stick: { up: number; in: number; scale: number };
+}
+
 /** Matches core/Game's UI design resolution without importing the engine into this package. */
 export const HUD_DESIGN_SIZE = { width: 720, height: 1080 } as const;
 
@@ -62,12 +77,17 @@ class HudButton extends PIXI.Container {
     private readonly icon: PIXI.Sprite;
     private readonly label: PIXI.Text;
     private readonly badge = new PIXI.Container();
-    private readonly face: PIXI.Sprite | PIXI.NineSlicePlane;
+    private face: PIXI.Sprite | PIXI.NineSlicePlane;
     private pressed = false;
+    private shape = '';
+    private readonly iconScale: number;
+    private readonly width0: number;
 
-    public constructor(private readonly parts: WardrobeParts, label: string, icon: string, color: ButtonColor,
-        width: number, height: number, action: () => void, horizontal = false, shortcut = '', release?: () => void) {
+    public constructor(private readonly parts: WardrobeParts, label: string, icon: string, private readonly color: ButtonColor,
+        width: number, height: number, action: () => void, private readonly horizontal = false, shortcut = '',
+        release?: () => void) {
         super();
+        this.width0 = width;
         const small = horizontal && width < 240;
         this.face = horizontal ? parts.button(color, width, height) : parts.sprite('Button_Circle122', width);
         if (!horizontal) {
@@ -78,6 +98,7 @@ class HudButton extends PIXI.Container {
         const iconOnly = !label;
         this.icon = parts.sprite(icon, iconOnly ? 54 : small ? 36 : 48);
         this.label = parts.text(label, small ? 26 : 30);
+        this.iconScale = this.icon.scale.x;
         if (iconOnly) {
             this.icon.position.set(0, -3);
             this.label.visible = false;
@@ -127,6 +148,33 @@ class HudButton extends PIXI.Container {
         this.on('pointertap', (event: PIXI.FederatedPointerEvent) => { event.stopPropagation(); if (!release) action(); });
     }
 
+    /** A round button as a square one (`size` across, design units), or back (undefined). */
+    public reshape(size?: number): void {
+        const key = size === undefined ? '' : `${size}`;
+        if (key === this.shape || this.horizontal) return;
+        this.shape = key;
+        const old = this.face;
+        const square = size !== undefined;
+        const width = size ?? this.width0;
+        const face = square ? this.parts.button(this.color, width, width) : this.parts.sprite('Button_Circle122', width);
+        if (!square) {
+            face.tint = ROUND_COLORS[this.color];
+            face.width = face.height = width;
+        }
+        face.alpha = old.alpha;
+        this.body.addChildAt(face, 0);
+        old.destroy();
+        this.face = face;
+        const grow = width / this.width0;
+        this.icon.scale.set(this.iconScale * grow);
+        this.icon.y = -22 * grow;
+        this.label.scale.set(grow);
+        this.label.y = 30 * grow;
+        this.badge.position.set(width / 2 - 12, -width / 2 + 8);
+        this.hitArea = square ? new PIXI.RoundedRectangle(-width / 2 - 8, -width / 2 - 8, width + 16, width + 16, 27)
+            : new PIXI.Circle(0, 0, width / 2 + 6);
+    }
+
     public setLabel(value: string, icon?: string): void {
         if (this.label.text !== value) this.label.text = value;
         if (icon) this.icon.texture = this.parts.texture(icon);
@@ -173,6 +221,13 @@ export class PlayHud {
     private wheelButton?: PIXI.Container;
     private itemCounter?: { economy: Economy; id: string; view: PIXI.Container; text: PIXI.Text; revision: number };
     private readonly parts: WardrobeParts;
+    /** The wide-screen layout (see HudLandscape); undefined: the original layout everywhere. */
+    public landscape?: HudLandscape;
+    private toolbarScale_ = 1;
+    /** The top toolbar's scale (screen pixels per design pixel), for a game's own HUD bits placed beside it. */
+    public get toolbarScale(): number { return this.toolbarScale_; }
+    /** Lays the HUD out again next update (after `landscape` changed). */
+    public relayout(): void { this.lastLayout = ''; }
 
     public constructor(private readonly actions: HudActions, textures: Record<string, PIXI.Texture>,
         theme: HudTheme = DEFAULT_HUD_THEME, audio?: AudioSettings, private readonly shown: HudButtons = { grab: true, run: true }) {
@@ -249,6 +304,17 @@ export class PlayHud {
         this.app.stage.addChild(this.settings);
         const options = { signal: this.abort.signal };
         onControlModeChange(() => { this.actions.releaseMouse(); this.clearStick(); this.setTouchMode(usesTouchControls()); }, options.signal);
+        // (The stick must never stay held without a finger on it: a finger slid off the screen, a system gesture, the
+        // page losing focus, can all swallow the release PIXI would see. Whatever ends that pointer anywhere lets go;
+        // no finger left on the screen at all lets go; so does leaving the page.)
+        const release = (event: PointerEvent) => { if (event.pointerId === this.pointer) this.clearStick(); };
+        for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+            window.addEventListener(name, release, { ...options, capture: true });
+        }
+        const fingers = (event: TouchEvent) => { if (this.pointer !== undefined && event.touches.length === 0) this.clearStick(); };
+        for (const name of ['touchend', 'touchcancel'] as const) window.addEventListener(name, fingers, { ...options, capture: true });
+        window.addEventListener('blur', () => { if (this.pointer !== undefined) this.clearStick(); }, options);
+        document.addEventListener('visibilitychange', () => { if (document.hidden && this.pointer !== undefined) this.clearStick(); }, options);
         this.update('', false, undefined, false, '');
     }
 
@@ -356,8 +422,9 @@ export class PlayHud {
     }
     private layout(): void {
         const { width, height } = this.app.screen;
-        this.progression.layout(width, height);
-        const key = `${width}|${height}|${this.progression.bottomInset}|${this.prompt.text}|${this.status.text}|${this.touchMode}|${this.controlState.camera}|${this.controlState.mouseCaptured}|${this.controlState.canCaptureMouse}`;
+        const wide = this.landscape && width > height ? this.landscape : undefined;
+        this.progression.layout(width, height, wide?.bars);
+        const key = `${width}|${height}|${!!wide}|${this.progression.bottomInset}|${this.prompt.text}|${this.status.text}|${this.touchMode}|${this.controlState.camera}|${this.controlState.mouseCaptured}|${this.controlState.canCaptureMouse}`;
         if (key === this.lastLayout) return;
         this.lastLayout = key;
         const scale = Math.min(width / HUD_DESIGN_SIZE.width, height / HUD_DESIGN_SIZE.height);
@@ -368,7 +435,8 @@ export class PlayHud {
         const right = left + width / scale;
         const bottom = top + (height - this.progression.bottomInset) / scale;
         const center = (left + right) / 2;
-        const toolbarScale = Math.min(width / 720, height / 600, 0.85);
+        const toolbarScale = Math.min(width / 720, height / 600, 0.85) * (wide?.toolbar ?? 1);
+        this.toolbarScale_ = toolbarScale;
         this.toolbar.scale.set(toolbarScale);
         const toolbarWidth = width / toolbarScale;
         const compact = toolbarWidth < 920;
@@ -379,6 +447,17 @@ export class PlayHud {
         this.itemCounter?.view.position.set(toolbarWidth - 70, compact && this.wallet ? 302 : 200);
         this.stick.position.set(left + 148, bottom - 154);
         this.jump.position.set(right - 106, bottom - 114);
+        this.stick.scale.set(1);
+        this.jump.reshape(undefined);
+        if (wide) {
+            // (Shares of the screen's height, into design units.)
+            const unit = height / scale;
+            const size = wide.jump.size * unit;
+            this.jump.reshape(size);
+            this.jump.position.set(right - wide.jump.in * unit, top + (1 - wide.jump.up) * unit);
+            this.stick.scale.set(wide.stick.scale);
+            this.stick.position.set(left + wide.stick.in * unit, top + (1 - wide.stick.up) * unit);
+        }
         this.grab.position.set(right - 266, bottom - 102);
         this.attack.position.set(right - 106, bottom - 280);
         this.throwButton.position.set(right - 266, bottom - 254);

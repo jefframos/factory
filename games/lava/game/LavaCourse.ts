@@ -1,8 +1,8 @@
 // LavaCourse.ts
 //
 // The floor is lava, in a house (House.ts, Wing.ts: library3d's KayKit furniture): the hallway at the start (safe floor,
-// the wardrobe's pad and its mannequin), then four wings spiralling round, each ending on a checkpoint with a trophy
-// (bronze, silver, silver, gold: the icons made thick, tools/bake-pickups.mjs). Built with the character package's Parkour
+// the wardrobe's pad and its mannequin), then runs spiralling round and up, each into a safe room with a checkpoint and a
+// trophy (bronze first, silver, the sky hub's gold: the icons made thick, tools/bake-pickups.mjs). Built with the character package's Parkour
 // kit. Only the hallway and the first wing are built at the start; walking into a wing loads and builds the next one (its
 // code and models, its own lava), and opens the door to it. Coins all along the way (taken on touch, back after a while).
 // Standing on the lava sinks you back to the last checkpoint; boulders and arrows knock you back a bit.
@@ -21,8 +21,8 @@ import silverUrl from '../assets/models/trophy-silver.glb?url';
 import goldUrl from '../assets/models/trophy-gold.glb?url';
 import { boxesDistance } from 'core/three/ShoreSea';
 import { createLava } from './LavaSurface';
-import { COINS, GEMS, KNOCK, LAVA, LAVA_FX, TROPHIES } from './LavaConfig';
-import { FRAMES, HUB_MODELS, HUB_PAD, HUB_SPAWN, ROOMS, WARDROBE, WINGS, buildHub, loadModels } from './House';
+import { COINS, GAMEPLAY, GEMS, KNOCK, LAVA, LAVA_FX, TROPHIES } from './LavaConfig';
+import { FRAMES, HUB_MODELS, HUB_PAD, HUB_SPAWN, ROOMS, STAGES, SUMMIT_TROPHY, TROPHY_NUMBER, WARDROBE, WINGS, buildHub, loadModels } from './House';
 import { WingKit, centreOf, toLocal, topOf, type Hazard, type RouteStep, type WingResult, type WingSink } from './Wing';
 
 export interface LavaCourseHost {
@@ -54,12 +54,12 @@ export interface LavaCourseHost {
 const COLORS = { wardrobe: '#b990f4' };
 
 interface Coin { view: THREE.Object3D; home: THREE.Vector3; away: number; pop: number; gem: boolean }
-interface Trophy { view: THREE.Object3D; glow: THREE.Mesh; at: THREE.Vector3; taken: boolean }
+interface Trophy { view: THREE.Object3D; glow: THREE.Mesh; at: THREE.Vector3; taken: boolean; gate?: THREE.Box3; gateView?: THREE.Box3Helper }
 /** A wing once built: its checkpoint, its lava, its hazards, its way out's door (shut till the next wing's built). */
 interface BuiltWing { result: WingResult; lava: THREE.Mesh; hazards: Hazard[]; door?: { mesh: THREE.Object3D; collider: Collider } }
 
-/** How many stages (each a wing, ending on a trophy). */
-export const STAGES = WINGS.length;
+/** How many stages (each a run, ending in a safe room with its trophy). */
+export { STAGES };
 
 export class LavaCourse {
     public readonly view = new THREE.Group();
@@ -107,8 +107,9 @@ export class LavaCourse {
         const [hub, [coin, gem, bronze, silver, gold]] = await Promise.all([loadModels(HUB_MODELS),
             Promise.all([coinUrl, gemUrl, bronzeUrl, silverUrl, goldUrl].map(url => loader.loadAsync(url)))]);
         // (Bronze first, silver on the way, gold the summit's.)
-        // (The last wing's the sky hub: no trophy; the tower's before it is the gold.)
-        const trophies = WINGS.map((_wing, i) => i === 0 ? bronze.scene : i >= WINGS.length - 2 ? gold.scene : silver.scene);
+        // (By the safe rooms' order: the first bronze, the sky hub's (the summit's) and the very last gold, silver between.)
+        const trophies = WINGS.map((_wing, i) => TROPHY_NUMBER[i] === 1 ? bronze.scene
+            : TROPHY_NUMBER[i] === SUMMIT_TROPHY || TROPHY_NUMBER[i] === STAGES ? gold.scene : silver.scene);
         const course = new LavaCourse(host, hub, coin.scene, gem.scene, trophies);
         await course.load(0);
         return course;
@@ -179,12 +180,14 @@ export class LavaCourse {
         const room = this.roomAt(feet.x, feet.z);
         if (room <= 0) return 0;
         const along = toLocal(FRAMES[room - 1], feet.x, feet.z).y / WINGS[room - 1].length;
-        return THREE.MathUtils.clamp((room - 1 + THREE.MathUtils.clamp(along, 0, 1)) / STAGES, 0, 1);
+        return THREE.MathUtils.clamp((room - 1 + THREE.MathUtils.clamp(along, 0, 1)) / WINGS.length, 0, 1);
     }
 
     /** The stage being run (1 to STAGES). */
-    public get stage(): number { return Math.min(STAGES, this.checkpoint + 1); }
-    public get won(): boolean { return this.checkpoint >= STAGES; }
+    public get stage(): number {
+        return Math.min(STAGES, (this.checkpoint > 0 ? TROPHY_NUMBER[this.checkpoint - 1] : 0) + 1);
+    }
+    public get won(): boolean { return this.checkpoint >= WINGS.length; }
 
     // ---- the wings, built as they're wanted ----
 
@@ -225,7 +228,7 @@ export class LavaCourse {
         const hazards = result.hazards ?? [];
         for (const hazard of hazards) this.view.add(hazard.view);
         this.wings[index] = { result, lava, hazards, door };
-        if (result.trophy) this.addTrophy(this.trophyModels[index], result.trophy, index);
+        if (result.trophy) this.addTrophy(this.trophyModels[index], result.trophy, index, result.gate);
         if (result.hub) {
             this.hubWing = index;
             this.addPad(result.hub.pad, false);
@@ -292,7 +295,7 @@ export class LavaCourse {
         this.coins.push({ view, home: new THREE.Vector3(x, y, z), away: 0, pop: 0, gem });
     }
 
-    private addTrophy(model: THREE.Object3D, at: THREE.Vector3, index: number): void {
+    private addTrophy(model: THREE.Object3D, at: THREE.Vector3, index: number, gate?: THREE.Box3): void {
         const view = new THREE.Group();
         const copy = model.clone(true);
         copy.scale.setScalar(TROPHIES.size);
@@ -304,7 +307,9 @@ export class LavaCourse {
         glow.rotation.x = -Math.PI / 2;
         glow.position.copy(at).y += 0.03;
         this.view.add(view, glow);
-        this.trophies[index] = { view, glow, at: at.clone(), taken: this.checkpoint > index };
+        const gateView = gate ? new THREE.Box3Helper(gate, 0xffd84a) : undefined;
+        if (gateView) { gateView.visible = false; this.view.add(gateView); }
+        this.trophies[index] = { view, glow, at: at.clone(), taken: this.checkpoint > index, gate, gateView };
     }
 
     /** A teleporter: up (the hallway's, to the sky hub; locked till it's reached) or down (the sky hub's, home). */
@@ -436,16 +441,18 @@ export class LavaCourse {
         }
         this.trophies.forEach((trophy, i) => {
             if (!trophy) return;
+            if (trophy.gateView) trophy.gateView.visible = GAMEPLAY.showGates;
             trophy.view.visible = !trophy.taken;
             trophy.glow.visible = !trophy.taken && LAVA_FX.trophyGlow;
             if (trophy.taken) return;
             trophy.view.rotation.y += delta * 1.2;
             trophy.view.position.y = trophy.at.y + Math.sin(this.clock * 2) * 0.1;
             (trophy.glow.material as THREE.MeshBasicMaterial).opacity = 0.35 + 0.3 * Math.sin(this.clock * 4);
-            if (Math.hypot(feet.x - trophy.at.x, feet.z - trophy.at.z) < TROPHIES.reach && Math.abs(feet.y - trophy.at.y) < 1.5) {
+            const touched = Math.hypot(feet.x - trophy.at.x, feet.z - trophy.at.z) < TROPHIES.reach && Math.abs(feet.y - trophy.at.y) < 1.5;
+            if (touched || (GAMEPLAY.checkpointGate && trophy.gate?.containsPoint(feet))) {
                 trophy.taken = true;
                 this.checkpoint = Math.max(this.checkpoint, i + 1);
-                this.host.trophy(i + 1, trophy.view.position.clone().setY(trophy.at.y + 1.2));
+                this.host.trophy(TROPHY_NUMBER[i], trophy.view.position.clone().setY(trophy.at.y + 1.2));
             }
         });
         // (Into the sky hub: reached (once a run): it's the checkpoint now, and saved.)

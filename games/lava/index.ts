@@ -18,7 +18,7 @@ import { createCustomizationDemo } from '../character/game/CustomizationDemo';
 import { loadControlsAtlas } from '../character/customization/assets';
 import { WardrobeParts } from '../character/customization/parts';
 import { LavaTransition } from './game/LavaTransition';
-import { FRAMES } from './game/House';
+import { FRAMES, SUMMIT_TROPHY } from './game/House';
 import { IconButton, MapViewer, snapshotMap, type MapSpot } from './game/MapSnapshot';
 import { Runners } from './game/Runners';
 import { Ragdoll } from '../character/game/Ragdoll';
@@ -50,10 +50,12 @@ import mapIcon from './assets/images/map.png?url';
 import shopIcon from './assets/images/shop.png?url';
 import { RewardChest } from 'core/ui/chest/RewardChest';
 import platformConfig from './platforms.config.json';
-import { LavaCourse, STAGES } from './game/LavaCourse';
+import { LavaCourse } from './game/LavaCourse';
 import { LavaProgress, PROGRESS_KEY } from './game/LavaProgress';
 import { ECONOMY_KEY, LAVA_ECONOMY } from './game/LavaEconomy';
-import { CAMERA, CHEST, COINS, SKY_HUB, FORGIVING, GEMS, LAVA, LAVA_FX, LEVELS, TROPHIES } from './game/LavaConfig';
+import { CAMERA, CHEST, COINS, SKY_HUB, FORGIVING, GAMEPLAY, GEMS, HUD_LANDSCAPE, LAVA, LAVA_FX, LEVELS, TROPHIES } from './game/LavaConfig';
+import { DebugOverlay } from 'core/debug/DebugOverlay';
+import { CornerCamera } from '../character/game/PlayOptions';
 import { LevelBurst, LevelFx, RespawnFx } from './game/LevelFx';
 import './style.css';
 
@@ -132,18 +134,21 @@ async function start(): Promise<() => void> {
     Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, far: 60 });
     sun.shadow.normalBias = 0.025;
     scene.add(sun, sun.target);
-    const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 140);
+    const camera = new THREE.PerspectiveCamera(CAMERA.fov, 1, 0.05, 140);
     const physics = new PhysicsWorld();
     // (Ledges on, but only the toy blocks' (each frame: everything else's ledge flag off).)
     const controller = new FreeController({}, { ledges: true, ladders: false, roll: false });
-    const applyLevel = () => Object.assign(controller.settings, progress.movement(), FORGIVING);
+    // (The landing assist from the Gameplay options: on, it reaches GAMEPLAY.snapReach.)
+    const applyLevel = () => Object.assign(controller.settings, progress.movement(), FORGIVING, {
+        landAssist: GAMEPLAY.autoSnap ? GAMEPLAY.snapReach : 0, landAssistSpeed: GAMEPLAY.snapSpeed,
+        landAssistAngle: GAMEPLAY.snapAngle, landAssistInset: GAMEPLAY.snapInset });
     applyLevel();
 
     // ---- state shared by the callbacks ----
-    /** Into a new wing: the camera eases round to look down it (LAVA_FX.cornerCamera). */
-    /** The camera easing round (into a new wing, after a respawn) to `to`; `set`: the yaw it left last frame (moved since:
-     * the player's dragging it, so the easing stops and leaves it to them). */
-    const cornerTurn: { room: number; to?: number; set?: number } = { room: 0 };
+    /** Into a new wing (or after a respawn): the camera eases round to look down it, till the player turns it (the
+     * character package's corner camera; on with LAVA_FX.cornerCamera, CAMERA.turnRate a second). */
+    const corner = new CornerCamera();
+    const cornerOptions = { get cornerCamera() { return LAVA_FX.cornerCamera; }, get cornerRate() { return CAMERA.turnRate; } };
     let character: CharacterInstance | undefined;
     let wardrobePopup: CustomizationPopup | undefined;
     let economyShop: EconomyShop | undefined;
@@ -155,6 +160,7 @@ async function start(): Promise<() => void> {
     let mapOpen = false;
     /** The MAP button, once there (a press on it doesn't turn the camera). */
     const hudExtras: PIXI.Container[] = [];
+    let onWardrobePad = false;
     let pagePaused = false;
     let disposed = false;
     const look: CharacterLook = {};
@@ -177,6 +183,7 @@ async function start(): Promise<() => void> {
         settingsToggled: (_open, commercial) => syncModals(commercial),
         report: reportError,
     }, controls, { jump: 'Green', grab: 'Yellow', attack: 'Red', throw: 'Purple', customize: 'Blue' }, audio, { grab: false, run: false });
+    hud.landscape = HUD_LANDSCAPE;
     const parts = new WardrobeParts(controls);
     // (Over everything till the game's drawing: the HUD would show unplaced meanwhile.)
     transition = new LavaTransition(hud.app, parts);
@@ -189,6 +196,7 @@ async function start(): Promise<() => void> {
     cameraRig.yaw = 0;
     cameraRig.distance = CAMERA.distance;
     cameraRig.pitch = CAMERA.pitch;
+    Object.assign(cameraRig.limits, CAMERA.limits);
     const toggleMouseCapture = () => {
         if (usesTouchControls() || popupOpen()) return;
         void cameraRig.toggleMouseCapture().catch(reportError);
@@ -443,10 +451,11 @@ async function start(): Promise<() => void> {
             for (const level of progress.collect(gem ? GEMS.xp : 1)) levelUp(level);
         },
         trophy: (stage) => {
-            // (The last stage is the sky hub (no trophy): the tower's before it is the summit's gold.)
-            const summit = stage === STAGES - 1;
+            // (The sky hub's is the summit's gold. Past the table's end (the generated runs), its last prize again.)
+            const summit = stage === SUMMIT_TROPHY;
             audio.play(summit ? 'win' : 'reward');
-            earn(() => economy.earn({ currencies: { coins: TROPHIES.reward[stage - 1], cash: TROPHIES.cash[stage - 1] }, items: { trophies: 1 } }, {
+            const prize = Math.min(stage, TROPHIES.reward.length) - 1;
+            earn(() => economy.earn({ currencies: { coins: TROPHIES.reward[prize], cash: TROPHIES.cash[prize] }, items: { trophies: 1 } }, {
                 title: summit ? 'SUMMIT! GOLD TROPHY' : `CHECKPOINT ${stage}!`, icon: 'Economy_Trophy', confetti: true }));
         },
         knocked: (push) => {
@@ -479,9 +488,7 @@ async function start(): Promise<() => void> {
             endRagdoll();
             respawnFx.play(controller.position);
             // (No snap round: it eases to face the way on, and a drag stops that at once.)
-            cornerTurn.room = course?.roomAt(controller.position.x, controller.position.z) ?? 0;
-            cornerTurn.to = LAVA_FX.cornerCamera ? controller.heading : undefined;
-            cornerTurn.set = undefined;
+            corner.reset(course?.roomAt(controller.position.x, controller.position.z) ?? 0, controller.heading, cornerOptions);
             cameraRig.update(controller.position, controller.heading, 0, physics.statics, true);
         },
         hubUnlocked: () => progress.skyHub,
@@ -493,12 +500,15 @@ async function start(): Promise<() => void> {
             earn(() => economy.earn({ currencies: { coins: SKY_HUB.coins, cash: SKY_HUB.cash } }, {
                 title: 'SKY HUB UNLOCKED!', icon: 'Economy_Trophy', confetti: true }));
         },
-        wardrobe: () => { void openWardrobe(); },
-        leftWardrobe: () => undefined,
+        // (On the pad: a button to open it (it never opens by itself: a screen suddenly covered puzzles players).)
+        wardrobe: () => { onWardrobePad = true; },
+        leftWardrobe: () => { onWardrobePad = false; },
         canShop: () => input.enabled && controller.grounded && !popupOpen() && !paused(),
         report: reportError,
     });
     course.respawn();
+    // (The landing assist aims only for things standing up out of the lava: never the floor under it.)
+    controller.landTargets = box => box.max.y > course!.lavaAt((box.min.x + box.max.x) / 2, (box.min.z + box.max.z) / 2) + 0.1;
     // (The made-up other runners, on the way as far as it's built.)
     // (Their own sparkles for turning up on a checkpoint.)
     const runnerFx = new RespawnFx();
@@ -508,7 +518,8 @@ async function start(): Promise<() => void> {
     scene.add(runners.view);
     hud.progression.set('main', { value: progress.xp, max: progress.needed, label: `LEVEL ${progress.level}` }, false);
     hud.progression.set('secondary', { value: 0, max: 100, label: 'STAGE 1' }, false);
-    if (dev) debugPanel(progress, (count) => { for (const level of progress.collect(count)) levelUp(level); });
+    DebugOverlay.instance.initialize(dev, 'lava');
+    buildDebug({ cameraRig, camera, hud, applyLevel, progress, collect: (count) => { for (const level of progress.collect(count)) levelUp(level); } });
 
     const resize = () => {
         renderer.setSize(window.innerWidth, window.innerHeight, false);
@@ -546,7 +557,12 @@ async function start(): Promise<() => void> {
             mapViewer.open(picture, mapSpots());
         }).catch(reportError).finally(() => { mapBusy = false; mapButton.alpha = 1; });
     });
-    hud.app.stage.addChild(mapButton, mapViewer);
+    // (The HUD's own extras (map, shop, chest, wardrobe) sit with the HUD, under every popup (settings, shop, wheel,
+    // wardrobe, the map): just over the HUD's bars.)
+    const extrasLayer = new PIXI.Container();
+    hud.app.stage.addChildAt(extrasLayer, hud.app.stage.getChildIndex(hud.progression) + 1);
+    extrasLayer.addChild(mapButton);
+    hud.app.stage.addChild(mapViewer);
     // (The shop, under the map.)
     const shopButton = new IconButton(await PIXI.Assets.load<PIXI.Texture>(shopIcon), () => {
         if (popupOpen() || mapOpen || paused()) return;
@@ -581,9 +597,30 @@ async function start(): Promise<() => void> {
         sound: { wait: () => audio.play('click'), open: () => audio.play('win'), ready: () => audio.play('reward') },
     });
     chestHolder.addChild(rewardChest);
-    hud.app.stage.addChild(shopButton, chestHolder);
+    // (The wardrobe's button, shown while standing on its pad.)
+    const wardrobeButton = new PIXI.Container();
+    {
+        const face = parts.button('Purple', 300, 92);
+        const icon = parts.sprite('PictoIcon_Clothes', 52);
+        icon.position.set(-104, -3);
+        const label = parts.text('WARDROBE', 32);
+        label.position.set(26, -3);
+        wardrobeButton.addChild(face, icon, label);
+        wardrobeButton.eventMode = 'static';
+        wardrobeButton.cursor = 'pointer';
+        wardrobeButton.hitArea = new PIXI.Rectangle(-158, -54, 316, 108);
+        wardrobeButton.on('pointerdown', (event: PIXI.FederatedPointerEvent) => { event.stopPropagation(); face.alpha = 0.8; });
+        for (const name of ['pointerup', 'pointerupoutside', 'pointerout'] as const) wardrobeButton.on(name, () => { face.alpha = 1; });
+        wardrobeButton.on('pointertap', (event: PIXI.FederatedPointerEvent) => {
+            event.stopPropagation();
+            audio.play('click');
+            void openWardrobe();
+        });
+        wardrobeButton.visible = false;
+    }
+    extrasLayer.addChild(shopButton, chestHolder, wardrobeButton);
     hud.app.stage.addChild(mapViewer);
-    hudExtras.push(mapButton, shopButton, chestHolder);
+    hudExtras.push(mapButton, shopButton, chestHolder, wardrobeButton);
 
     // ---- the loop (the package's fixed step) ----
     let last = performance.now();
@@ -651,19 +688,12 @@ async function start(): Promise<() => void> {
         sun.target.position.copy(renderPosition);
         // (Into a new wing: the camera eases round to look down it.)
         const room = course!.roomAt(renderPosition.x, renderPosition.z);
-        if (room > 0 && room !== cornerTurn.room) {
-            cornerTurn.room = room;
-            cornerTurn.to = LAVA_FX.cornerCamera ? FRAMES[room - 1].turns * Math.PI / 2 : undefined;
+        if (room > 0) corner.enter(room, FRAMES[room - 1].turns * Math.PI / 2, cornerOptions);
+        if (!stopped) {
+            corner.update(cameraRig, delta, cornerOptions);
+            cameraRig.update(renderPosition, heading, delta, physics.statics, false, controller.mode !== 'air');
         }
-        // (The player turned the camera since last frame: theirs now, no more easing.)
-        if (cornerTurn.set !== undefined && Math.abs(cameraRig.yaw - cornerTurn.set) > 1e-4) cornerTurn.to = undefined;
-        if (cornerTurn.to !== undefined && !stopped) {
-            const turn = Math.atan2(Math.sin(cornerTurn.to - cameraRig.yaw), Math.cos(cornerTurn.to - cameraRig.yaw));
-            if (Math.abs(turn) < 0.01) cornerTurn.to = undefined;
-            else cameraRig.yaw += turn * Math.min(1, delta * CAMERA.turnRate);
-        }
-        if (!stopped) cameraRig.update(renderPosition, heading, delta, physics.statics, false, controller.mode !== 'air');
-        cornerTurn.set = cameraRig.yaw;
+        corner.settle(cameraRig);
         renderer.render(scene, camera);
         hud.progression.set('main', { value: progress.xp, max: progress.needed, label: `LEVEL ${progress.level}` });
         hud.progression.set('secondary', { value: Math.round(course!.progress * 100), max: 100,
@@ -680,11 +710,22 @@ async function start(): Promise<() => void> {
         {
             // (Under the trophy counter, the toolbar's size (as PlayHud scales it).)
             const { width, height } = hud.app.screen;
-            const scale = Math.min(width / 720, height / 600, 0.85);
+            const scale = hud.toolbarScale;
             const trophy = hud.rewardTarget(undefined, 'trophies');
             mapButton.size = shopButton.size = 76 * scale;
-            mapButton.position.set(trophy.x, trophy.y + 130 * scale);
-            shopButton.position.set(trophy.x, trophy.y + 230 * scale);
+            if (width > height) {
+                // (Landscape: in a row left of the trophy, clear of the jump button under it.)
+                mapButton.position.set(trophy.x - 110 * scale, trophy.y + 8 * scale);
+                shopButton.position.set(trophy.x - 200 * scale, trophy.y + 8 * scale);
+            } else {
+                mapButton.position.set(trophy.x, trophy.y + 130 * scale);
+                shopButton.position.set(trophy.x, trophy.y + 230 * scale);
+            }
+            // (Bottom middle, over the bars.)
+            const buttonScale = Math.min(width / 720, height / 600, 0.85) * (width > height ? HUD_LANDSCAPE.toolbar : 1);
+            wardrobeButton.scale.set(buttonScale);
+            wardrobeButton.position.set(width / 2, height - hud.progression.bottomInset - 70 * buttonScale);
+            wardrobeButton.visible = onWardrobePad && !paused();
             const wheel = rewardWheel!.button.toGlobal(new PIXI.Point());
             chestHolder.scale.set(scale / 0.85);
             chestHolder.position.set(wheel.x, wheel.y + 150 * scale);
@@ -692,6 +733,8 @@ async function start(): Promise<() => void> {
             if (!stopped) rewardChest.tick(delta);
             shopButton.visible = mapButton.visible;
         }
+        // (Any popup open (the settings too): the extras hide, the popup alone on top.)
+        extrasLayer.visible = !popupOpen() && !hud.controlsOpen && !mapOpen;
         mapButton.visible = !popupOpen();
         mapViewer.update();
         transition?.update();
@@ -757,28 +800,90 @@ function climbPose(metrics: CharacterMetrics, ledge: NonNullable<FreeController[
         rightFoot: foot(1), leftFoot: foot(-1) };
 }
 
-function debugPanel(progress: LavaProgress, collect: (count: number) => void): void {
-    const panel = document.createElement('div');
-    panel.id = 'debug';
-    for (const key of Object.keys(LAVA_FX) as (keyof typeof LAVA_FX)[]) {
-        const label = document.createElement('label');
-        const box = document.createElement('input');
-        box.type = 'checkbox';
-        box.checked = LAVA_FX[key];
-        box.addEventListener('change', () => { LAVA_FX[key] = box.checked; });
-        label.append(box, key);
-        panel.append(label);
-    }
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = '+10 coins collected (levels)';
-    button.addEventListener('click', () => { collect(10); button.blur(); });
-    const level = document.createElement('div');
-    const show = () => { level.textContent = `level ${progress.level}, ${progress.xp}/${progress.needed}`; };
-    button.addEventListener('click', show);
-    show();
-    panel.append(button, level);
-    document.body.append(panel);
+/** The debug overlay (core's, as the wall game's; ?debug): Camera, Gameplay and Effects panels, kept in the browser. */
+function buildDebug(on: {
+    cameraRig: CameraRig; camera: THREE.PerspectiveCamera; hud: PlayHud; applyLevel(): void; progress: LavaProgress; collect(count: number): void;
+}): void {
+    const { cameraRig, camera, progress } = on;
+    const copy = (name: string, value: unknown) => {
+        const text = JSON.stringify(value);
+        console.log(`[${name}]`, text);
+        void navigator.clipboard?.writeText(text).catch(() => undefined);
+    };
+
+    const view = DebugOverlay.instance.panel('Camera', { id: 'lava.camera' });
+    view.button('COPY (CAMERA in LavaConfig.ts)', () => copy('Camera', { ...CAMERA, limits: cameraRig.limits }));
+    view.monitor('Now', () => `distance ${cameraRig.distance.toFixed(2)}, pitch ${cameraRig.pitch.toFixed(2)}, yaw ${cameraRig.yaw.toFixed(2)}`);
+    const start = view.folder('Start');
+    start.number(CAMERA, 'distance', { label: 'Distance', min: 2, max: 14, step: 0.1, onChange: v => { cameraRig.distance = v; } });
+    start.number(CAMERA, 'pitch', { label: 'Pitch (looking down)', min: -0.4, max: 1.3, step: 0.01, onChange: v => { cameraRig.pitch = v; } });
+    start.number(CAMERA, 'fov', { label: 'Field of view', min: 30, max: 90, step: 1,
+        onChange: v => { camera.fov = v; camera.updateProjectionMatrix(); } });
+    start.number(CAMERA, 'turnRate', { label: 'Corner ease (per second)', min: 0.2, max: 6, step: 0.1 });
+    start.number(cameraRig, 'height', { label: 'Height (raises the look)', min: 0, max: 6, step: 0.05 });
+    const limits = view.folder('Limits');
+    const l = cameraRig.limits;
+    limits.number(l, 'minPitch', { label: 'Lowest pitch', min: -0.5, max: 1, step: 0.01 });
+    limits.number(l, 'maxPitch', { label: 'Highest pitch', min: 0.2, max: 1.5, step: 0.01 });
+    limits.number(l, 'minDistance', { label: 'Closest zoom', min: 1, max: 10, step: 0.1 });
+    limits.number(l, 'maxDistance', { label: 'Farthest zoom', min: 4, max: 20, step: 0.1 });
+    const follow = view.folder('Follow');
+    follow.number(l, 'followBelow', { label: 'Jump: rise before it follows', min: 0, max: 4, step: 0.05 });
+    follow.number(l, 'followAbove', { label: 'Fall: drop before it follows', min: 0, max: 4, step: 0.05 });
+    follow.number(l, 'frameBelow', { label: 'Most it lags below', min: 0.2, max: 4, step: 0.05 });
+    follow.number(l, 'frameAbove', { label: 'Most it lags above', min: 0.2, max: 4, step: 0.05 });
+    follow.number(l, 'followRate', { label: 'Position ease', min: 1, max: 40, step: 0.5 });
+    follow.number(l, 'lookRate', { label: 'Look ease', min: 1, max: 40, step: 0.5 });
+    const framing = view.folder('Framing');
+    framing.number(l, 'shoulder', { label: 'Shoulder offset', min: -1.5, max: 1.5, step: 0.05 });
+    framing.number(l, 'lookHeight', { label: 'Look-at height', min: 0, max: 3, step: 0.05 });
+    framing.number(l, 'yawSpeed', { label: 'Drag: turn speed', min: 0.001, max: 0.02, step: 0.0005 });
+    framing.number(l, 'pitchSpeed', { label: 'Drag: tilt speed', min: 0.001, max: 0.02, step: 0.0005 });
+
+    const play = DebugOverlay.instance.panel('Gameplay', { id: 'lava.gameplay' });
+    play.button('COPY (GAMEPLAY, FORGIVING)', () => copy('Gameplay', { GAMEPLAY, FORGIVING }));
+    const snap = play.folder('Auto snap on platforms');
+    const apply = () => on.applyLevel();
+    snap.toggle(GAMEPLAY, 'autoSnap', { label: 'On', onChange: apply });
+    snap.number(GAMEPLAY, 'snapReach', { label: 'Reach (m)', min: 0.2, max: 4, step: 0.05, onChange: apply });
+    snap.number(GAMEPLAY, 'snapSpeed', { label: 'Pull (m/s)', min: 0.5, max: 10, step: 0.1, onChange: apply });
+    snap.number(GAMEPLAY, 'snapAngle', { label: 'Facing cone (rad)', min: 0.1, max: 1.6, step: 0.05, onChange: apply });
+    snap.number(GAMEPLAY, 'snapInset', { label: 'Aim in from edge (m)', min: 0, max: 1.2, step: 0.05, onChange: apply });
+    const gates = play.folder('Checkpoints');
+    gates.toggle(GAMEPLAY, 'checkpointGate', { label: 'Whole landing saves' });
+    gates.toggle(GAMEPLAY, 'showGates', { label: 'Show the areas' });
+    const jump = play.folder('Jump');
+    jump.number(FORGIVING, 'coyoteTime', { label: 'Coyote time (s)', min: 0, max: 0.5, step: 0.01, onChange: apply });
+    jump.number(FORGIVING, 'jumpBuffer', { label: 'Jump buffer (s)', min: 0, max: 0.5, step: 0.01, onChange: apply });
+    jump.number(FORGIVING, 'jumpCut', { label: 'Jump cut (1 = off)', min: 0.1, max: 1, step: 0.05, onChange: apply });
+    play.button('+10 coins collected (levels)', () => on.collect(10));
+    play.monitor('Level', () => `level ${progress.level}, ${progress.xp}/${progress.needed}`);
+
+    const hudPanel = DebugOverlay.instance.panel('HUD (landscape)', { id: 'lava.hud' });
+    hudPanel.button('COPY (HUD_LANDSCAPE in LavaConfig.ts)', () => copy('HUD', HUD_LANDSCAPE));
+    const relayout = () => on.hud.relayout();
+    const sizes = hudPanel.folder('Sizes');
+    sizes.number(HUD_LANDSCAPE, 'toolbar', { label: 'Top bar scale', min: 0.3, max: 1.5, step: 0.01, onChange: relayout });
+    sizes.number(HUD_LANDSCAPE, 'bars', { label: 'Level bars scale', min: 0.3, max: 1.5, step: 0.01, onChange: relayout });
+    const jumpButton = hudPanel.folder('Jump button (shares of the height)');
+    jumpButton.number(HUD_LANDSCAPE.jump, 'size', { id: 'jump-size', label: 'Size', min: 0.1, max: 0.6, step: 0.01, onChange: relayout });
+    jumpButton.number(HUD_LANDSCAPE.jump, 'up', { id: 'jump-up', label: 'Up from bottom', min: 0.1, max: 0.9, step: 0.01, onChange: relayout });
+    jumpButton.number(HUD_LANDSCAPE.jump, 'in', { id: 'jump-in', label: 'In from right', min: 0.05, max: 0.8, step: 0.01, onChange: relayout });
+    const stick = hudPanel.folder('Stick');
+    stick.number(HUD_LANDSCAPE.stick, 'scale', { id: 'stick-scale', label: 'Scale', min: 0.5, max: 2, step: 0.05, onChange: relayout });
+    stick.number(HUD_LANDSCAPE.stick, 'up', { id: 'stick-up', label: 'Up from bottom', min: 0.1, max: 0.9, step: 0.01, onChange: relayout });
+    stick.number(HUD_LANDSCAPE.stick, 'in', { id: 'stick-in', label: 'In from left', min: 0.05, max: 0.8, step: 0.01, onChange: relayout });
+
+    const fx = DebugOverlay.instance.panel('Effects', { id: 'lava.effects' });
+    for (const key of Object.keys(LAVA_FX) as (keyof typeof LAVA_FX)[]) fx.toggle(LAVA_FX, key, { label: key });
+
+    // (Values kept from before are in the configs now: on into the rig, the camera and the controller.)
+    cameraRig.distance = CAMERA.distance;
+    cameraRig.pitch = CAMERA.pitch;
+    camera.fov = CAMERA.fov;
+    camera.updateProjectionMatrix();
+    on.applyLevel();
+    on.hud.relayout();
 }
 
 let stopped = false;

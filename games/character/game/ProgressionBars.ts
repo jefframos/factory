@@ -65,8 +65,9 @@ export class ProgressionBars extends PIXI.Container {
     public get bottomInset(): number {
         return this.visible && Object.values(this.bars).some(bar => bar.view.visible) ? 110 * this.scale.y + 16 : 0;
     }
-    public layout(width: number, height: number): void {
-        this.scale.set(Math.min(width / 720, height / 600, 0.85));
+    /** `factor`: smaller (or bigger) than the usual size (1). */
+    public layout(width: number, height: number, factor = 1): void {
+        this.scale.set(Math.min(width / 720, height / 600, 0.85) * factor);
         this.position.set(width / 2, height - 18 * this.scale.y - 24);
     }
     public update(delta: number): void {

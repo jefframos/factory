@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "types": ["vite/client", "node"]
   },
-  "include": ["index.ts", "game/**/*.ts", "packs/**/*.ts", "customization/**/*.ts", "tools/thumbnail-page.ts", "tests/**/*.ts", "vite.config.ts", "../../core/platforms/*.d.ts"]
+  "include": ["index.ts", "game/**/*.ts", "level/**/*.ts", "packs/**/*.ts", "customization/**/*.ts", "tools/thumbnail-page.ts", "tests/**/*.ts", "vite.config.ts", "../../core/platforms/*.d.ts"]
 }

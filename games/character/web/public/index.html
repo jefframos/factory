@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Level Editor</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="editor.css">
+<script type="importmap">
+{ "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }
+</script>
+</head>
+<body>
+<header id="topbar">
+  <div class="brand"><span class="logo">L</span> Level Editor</div>
+  <label title="The level you're editing (levels/*.json)">Level <select id="levelSelect"></select></label>
+  <button id="newLevel" title="A copy of this level, under a new name">＋ New</button>
+  <button id="undo" title="Undo (Ctrl+Z)">↶</button>
+  <button id="redo" title="Redo (Ctrl+Y)">↷</button>
+  <span class="spacer"></span>
+  <span id="dirty" class="muted small"></span>
+  <button id="play" title="Open the game in this level">▶ Play</button>
+  <button id="save" class="primary" title="Save (Ctrl+S): the game reloads with it">💾 Save</button>
+</header>
+<main id="editor">
+  <aside id="tools">
+    <h2>Tools</h2>
+    <button data-tool="select" title="Select and move (V)">👆 Select</button>
+    <button data-tool="roads" title="Paint roads: click or drag; Shift: take them up (R)">🛣 Roads</button>
+    <h2>Add</h2>
+    <button data-add="block" title="A box (B)">🟫 Block</button>
+    <button data-add="stairs">🪜 Stairs</button>
+    <button data-add="sign">🪧 Sign</button>
+    <button data-add="ladder" title="A ladder on a new block">🧗 Ladder</button>
+    <button data-add="mover">↔ Moving platform</button>
+    <div class="add-marker">
+      <select id="markerKind"></select>
+      <button data-add="marker">📍 Marker</button>
+    </div>
+    <h2>Track</h2>
+    <button id="addRoom" title="A room on the selected piece's way out (or the last one's)">＋ Room</button>
+    <button id="addCorridor" title="A corridor on the selected piece's way out (or the last one's)">＋ Corridor</button>
+    <button id="addJoin" title="A corridor that runs on to the first piece ahead and opens into it: where a branch meets the track again (Alt+click a way out)">＋ Join corridor</button>
+    <button id="trackSettings" title="Where the track starts, its walls, doors and colours">⚙ Track</button>
+    <ul id="pieceList"></ul>
+    <h2>Problems</h2>
+    <ul id="problems" class="small"></ul>
+  </aside>
+  <section id="view">
+    <canvas id="canvas"></canvas>
+    <div id="hint" class="small"></div>
+  </section>
+  <aside id="inspector">
+    <h2 id="inspectorTitle">Level</h2>
+    <div id="fields"></div>
+  </aside>
+</main>
+<script type="module" src="editor.js"></script>
+</body>
+</html>

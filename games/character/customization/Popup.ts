@@ -628,7 +628,7 @@ export class CustomizationPopup {
         });
     }
     private async acquire(item: Cosmetic, method: Acquisition): Promise<void> {
-        this.say(method === 'currency' ? 'Confirming purchase...' : 'Waiting for rewarded ad...');
+        this.say(method === 'currency' ? 'Buying...' : 'Waiting for rewarded ad...');
         if (await this.wardrobe.acquire(item, method, this.variation)) {
             await this.preview?.show(this.wardrobe.snapshot());
             this.say(this.itemMessage(item, 'Unlocked and equipped.'));

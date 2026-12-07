@@ -284,6 +284,32 @@ and update its `min`/`max` before the player's next step. The controller applies
 standing player. Rotating support platforms are not implemented. Static slopes and arbitrary triangle
 meshes use the optional `MeshCollision` layer below; box props retain their existing box-only physics.
 
+### Play options: auto run, auto climb, auto snap, forgiving jumps, corner camera
+
+`game/PlayOptions.ts` holds what lava tuned, as options any game switches on. The package defaults (`PLAY_OPTIONS`) are all off; `PLATFORMER_OPTIONS`, `PLATFORMER_CAMERA` and `PLATFORMER_HUD` are lava's values. The demo uses them through `game/DemoConfig.ts`, with everything on except auto run and auto climb.
+
+```ts
+const options: PlayOptions = { ...PLATFORMER_OPTIONS, autoRun: true, autoClimb: true };
+applyPlayOptions(controller, options);              // again after changing them
+applyCameraSetup(PLATFORMER_CAMERA, cameraRig, camera);
+hud.landscape = { ...PLATFORMER_HUD };
+// each frame / fixed step:
+direction.multiplyScalar(moveScale(options, input.running));
+controller.step(...); afterStep(controller, options);
+corner.enter(areaKey, areaYaw, options);            // e.g. levelScene.pieceAt(x, y, z): its id, frame.turns * PI / 2
+corner.update(cameraRig, delta, options); cameraRig.update(...); corner.settle(cameraRig);
+```
+
+| Option | What it does |
+|---|---|
+| `autoRun` | Always full speed; no walking. |
+| `autoClimb` | Grabbing an edge climbs up at once, or lets go if there's no room on top. No grab button needed. |
+| `autoSnap` (`snapReach`, `snapSpeed`, `snapAngle`, `snapInset`) | Landing assist: in the air, a jump homes in onto the platform ahead. `controller.landTargets` limits which tops count. |
+| `coyoteTime`, `jumpBuffer`, `jumpCut` | Forgiving jumps: a late jump off an edge, an early press before landing, a short hop when jump is let go (1 = off). |
+| `cornerCamera`, `cornerRate` | Entering a new area, the camera eases round to look down it, until the player turns it. |
+
+`addPlayDebug(...)` adds the debug overlay's Camera, Gameplay and HUD (landscape) panels, editing those objects in place (`?debug`). Each panel's COPY button gives the values to paste back into the config.
+
 ### Walkable paths, slopes and imported meshes
 
 `game/PathSurface.ts` builds an upward-facing ribbon from a THREE 3D curve, using the same sampled-path

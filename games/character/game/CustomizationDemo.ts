@@ -33,7 +33,7 @@ export async function createCustomizationDemo(
             if (economy.hasEntitlement(item.id)) return 'granted';
             if (method === 'currency') {
                 if (item.price === undefined) throw new Error('This item has no currency price');
-                if (!window.confirm(`Buy ${dev ? item.label : 'this item'} for ${item.price} Coins? Balance: ${economy.balance('coins')}.`)) return 'cancelled';
+                // (No confirm: a tap on BUY buys. Browser dialogs aren't allowed on the web portals.)
                 return economy.acquireEntitlement(item.id, { currency: 'coins', amount: item.price });
             }
             return economy.acquireEntitlement(item.id, 'rewarded');

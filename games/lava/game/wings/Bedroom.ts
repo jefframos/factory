@@ -1,19 +1,20 @@
 // Bedroom.ts: the third wing, the long one. In from the left, a drop onto the big bed; the nightstand, the desk, a storage
 // crate going up and down, three shelves up a wall, the crate stack. Then the arrow gallery: tall toy pillars in a line
-// with gaps between, slits in the left wall shooting arrows across in a wave, turning right at the end (more slits in the
-// end wall) to the way out. Other ways: the guest bed (coins, a gem); a climb up toy towers on the right, and off the last
+// with gaps between, slits in the left wall shooting arrows across in a wave, across to the right at the end (more slits in
+// the end wall) to the way out in the end wall. Other ways: the guest bed (coins, a gem); a climb up toy towers on the right, and off the last
 // one the high road down the right side (the same arrows across it) to the way out.
 
 import * as THREE from 'three';
 import { ArrowTraps, type ArrowTrapDef } from '../ArrowTraps';
 import { BOXES, COLORS, HALF, TOYS, ENTRY_X, type WingKit, type WingResult } from '../Wing';
+import { EXITS } from '../House';
 
 const LENGTH = 42.3;
 /** The gallery's pillars: their tops, where the line runs (x), where it turns right (z). */
 const GALLERY = { top: 4.8, x: -3.6, turn: LENGTH - 4.2 };
 
 export function build(w: WingKit): WingResult {
-    w.walls(LENGTH, true, 'BEDROOM');
+    w.walls(LENGTH, { end: EXITS.bedroom }, 'BEDROOM');
     w.step('bed_double_A', ENTRY_X, 2.6, 0.5, 0, 0, BOXES.bed_double_A);
     w.step('cabinet_small', -2.8, 5.3, 1);
     w.step('desk', -3.6, 8, 1, 1);
@@ -35,6 +36,8 @@ export function build(w: WingKit): WingResult {
     w.hop(GALLERY.x, GALLERY.turn, 2.2, 2.2, GALLERY.top, TOYS.pink);
     [-0.3, 2.9].forEach((x, i) => w.hop(x, GALLERY.turn, 2.6, 2.2, GALLERY.top, colors[i + 2]));
     w.hop(6.4, GALLERY.turn, 3.2, 2.2, GALLERY.top, TOYS.teal);
+    // (On to the way out.)
+    w.hop(EXITS.bedroom + 0.1, (GALLERY.turn + 1.1 + LENGTH) / 2, 3.2, LENGTH - GALLERY.turn - 1.1, GALLERY.top, TOYS.pink);
     const start = w.world(-3.6, GALLERY.top, 22.6);
     const corner = w.world(GALLERY.x, GALLERY.top, GALLERY.turn);
     const traps: ArrowTrapDef[] = [
@@ -68,6 +71,5 @@ export function build(w: WingKit): WingResult {
     w.decor('book_set', -3.0, 1.25, 8.4, 1, false);
     w.decor('pictureframe_large_A', -7.8, 3, 5, 1, false);
     w.decor('pictureframe_large_A', 7.8, 3, 14, 3, false);
-    return { trophy: w.world(6.6, GALLERY.top, GALLERY.turn), spawn: w.world(5.6, GALLERY.top, GALLERY.turn),
-        heading: w.heading(Math.PI / 2), hazards: [arrows] };
+    return { spawn: w.world(ENTRY_X, 0.5, 2.6), heading: w.heading(0), hazards: [arrows] };
 }

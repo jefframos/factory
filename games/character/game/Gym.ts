@@ -9,6 +9,8 @@ import { Hittable } from './Hittable';
 import type { ItemDefinition } from '../weapons/catalog';
 import { FocusShopArea } from '../customization/FocusShopArea';
 import type { CustomizationOptions } from '../customization/Popup';
+import { LevelScene, loadLevel } from '../level/LevelBuilder';
+import type { SceneLevel } from '../level/LevelTypes';
 
 type PropKind = 'weapon' | 'egg' | 'giant-egg' | 'crate';
 
@@ -41,12 +43,11 @@ export interface GymHost {
     canShop(): boolean;
     openShop(section: NonNullable<CustomizationOptions['section']>): Promise<void>;
     closeShop(): void;
+    /** The scene (levels/*.json, made in the level editor); default: loadLevel() (gym, or ?level=). */
+    level?: SceneLevel;
 }
 
-const COLORS = {
-    wood: '#b9814f', crate: '#c98f52', concrete: '#9aa3ad', wall: '#b6a58e', step: '#d6c9b0',
-    jump: ['#6b9db2', '#79b38a', '#e0b45a', '#d97c6a', '#9b86c4'], lip: '#ffd34d', boundary: '#7d8f95',
-};
+const COLORS = { crate: '#c98f52' };
 const PICK_RANGE = 1.4;
 const LADDER_RANGE = 1;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -67,9 +68,11 @@ interface LadderProp {
     glow: THREE.Mesh;
 }
 
-/** Interaction gym: weapons, eggs, crates, jump boxes, stairs, a ladder and a climbing wall on box physics. */
+/** Interaction gym: weapons, eggs, crates, jump boxes, stairs, a ladder and a climbing wall on box physics. Its layout
+ * is a level (levels/gym.json: the level editor's); its interactive things stand at the level's markers. */
 export class Gym {
     public readonly physics = new PhysicsWorld();
+    public readonly scene: LevelScene;
     private readonly group = new THREE.Group();
     private readonly props: Prop[] = [];
     private readonly ring: THREE.Mesh;
@@ -84,8 +87,6 @@ export class Gym {
     private readonly hands = { right: new LimbStepper(0.15), left: new LimbStepper(0.15) };
     private readonly feet = { right: new LimbStepper(0.18), left: new LimbStepper(0.18) };
     private limbMode = '';
-    private movingPlatform?: { collider: Collider; mesh: THREE.Mesh };
-    private platformTime = 0;
     private busy = false;
     private disposed = false;
     private time = 0;
@@ -118,6 +119,9 @@ export class Gym {
         this.sparks.visible = false;
         this.group.add(this.sparks);
         for (let i = 0; i < 8; i++) this.sparkVelocities.push(new THREE.Vector3());
+        this.scene = new LevelScene(host.level ?? loadLevel(), this.physics);
+        this.group.add(this.scene.group);
+        void this.scene.roads.catch(host.report);
         this.buildLayout();
         this.spawnEggs();
         this.spawnCrates();
@@ -135,11 +139,10 @@ export class Gym {
     public get canThrow(): boolean { return !!this.held || !!this.host.equipment.equippedId; }
 
     private spawnTargets(): void {
-        this.sign('HIT TARGETS', 0, 3, -6.8);
-        for (const [x, color] of [[-1.6, '#e58a4d'], [1.6, '#5caabc']] as const) {
+        for (const { x, y, z, color = '#e58a4d' } of this.scene.markers('target')) {
             const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.4, 1.2),
                 new THREE.MeshStandardMaterial({ color, roughness: 0.7 }));
-            mesh.position.set(x, 0.7, -6);
+            mesh.position.set(x, y + 0.7, z);
             mesh.castShadow = true;
             mesh.receiveShadow = true;
             this.group.add(mesh);
@@ -157,14 +160,15 @@ export class Gym {
     }
 
     private async spawnNpc(): Promise<void> {
+        const at = this.scene.marker('npc');
+        if (!at) return;
         const [{ default: pack }, { defaults }] = await Promise.all([import('../packs/block'), import('../customization/catalog')]);
         const npc = await pack.create({ ...defaults(pack), shirt: '#f18536', topPattern: 'stars' });
         if (this.disposed) { npc.dispose(); return; }
         this.npc = npc;
-        this.npcAnchor.position.set(3.8, 0, -6);
+        this.npcAnchor.position.set(at.x, at.y, at.z);
         this.npcAnchor.add(npc.root);
         this.group.add(this.npcAnchor);
-        this.sign('PRACTICE NPC', 3.8, 2.7, -6.2);
         const reaction = { mesh: npc.root, time: 0, direction: new THREE.Vector3() };
         this.reactions.push(reaction);
         this.targets.push(new Hittable('Practice NPC', () => {
@@ -178,17 +182,19 @@ export class Gym {
     }
 
     private async spawnHatShop(): Promise<void> {
+        const at = this.scene.marker('hat-shop');
+        if (!at) return;
         const [{ default: pack }, { defaults }] = await Promise.all([import('../packs/block'), import('../customization/catalog')]);
         const hat = pack.fields.find((field) => field.id === 'hat')?.options?.find((option) => option.value !== 'none');
         if (!hat) throw new Error('Hat shop NPC needs a hat');
         const keeper = await pack.create({ ...defaults(pack), shirt: '#9b5ce5', topPattern: 'stars', hat: hat.value });
         if (this.disposed) { keeper.dispose(); return; }
         this.shopkeeper = keeper;
-        keeper.root.position.set(-5, 0, 4);
+        keeper.root.position.set(at.x, at.y, at.z);
         this.group.add(keeper.root);
-        this.physics.addStatic(new THREE.Vector3(-5.4, 0, 3.65), new THREE.Vector3(-4.6, keeper.metrics.height, 4.35), false);
-        this.sign('HAT SHOP', -5, 2.8, 3.9);
-        const zone = new THREE.Box3(new THREE.Vector3(-6.5, 0, 4.6), new THREE.Vector3(-3.5, 2.5, 7.2));
+        this.physics.addStatic(new THREE.Vector3(at.x - 0.4, at.y, at.z - 0.35), new THREE.Vector3(at.x + 0.4, at.y + keeper.metrics.height, at.z + 0.35), false);
+        // (The shop's pad: in front of the keeper.)
+        const zone = new THREE.Box3(new THREE.Vector3(at.x - 1.5, at.y, at.z + 0.6), new THREE.Vector3(at.x + 1.5, at.y + 2.5, at.z + 3.2));
         this.shopArea = new FocusShopArea(zone, 'hats',
             (section) => { void this.host.openShop(section).catch(this.host.report); },
             () => this.host.closeShop());
@@ -196,10 +202,9 @@ export class Gym {
             color: '#b990f4', transparent: true, opacity: 0.65, roughness: 1,
         }));
         pad.rotation.x = -Math.PI / 2;
-        pad.position.set(-5, 0.015, 5.9);
+        pad.position.set(at.x, at.y + 0.015, at.z + 1.9);
         pad.receiveShadow = true;
         this.group.add(pad);
-        this.sign('STEP IN TO SHOP', -5, 0.35, 7.1);
     }
 
     /** Called only when an equipped action actually starts. */
@@ -261,109 +266,26 @@ export class Gym {
         return material;
     }
 
-    private block(x: number, z: number, width: number, depth: number, height: number, color: string, base = 0, ledge = true): void {
-        const mesh = new THREE.Mesh(this.unitBox, this.material(color));
-        mesh.scale.set(width, height, depth);
-        mesh.position.set(x, base + height / 2, z);
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        this.group.add(mesh);
-        const min = new THREE.Vector3(x - width / 2, base, z - depth / 2);
-        const max = new THREE.Vector3(x + width / 2, base + height, z + depth / 2);
-        this.physics.addStatic(min, max, ledge);
-        if (ledge && base + height >= 1.2) {
-            // Yellow lip frame marks edges that can be grabbed; it sits just proud of the top to avoid z-fighting.
-            const top = base + height;
-            for (const [lx, lz, lw, ld] of [
-                [x, z - depth / 2, width + 0.02, 0.1], [x, z + depth / 2, width + 0.02, 0.1],
-                [x - width / 2, z, 0.1, depth + 0.02], [x + width / 2, z, 0.1, depth + 0.02],
-            ]) {
-                const lip = new THREE.Mesh(this.unitBox, this.material(COLORS.lip));
-                lip.scale.set(lw, 0.06, ld);
-                lip.position.set(lx, top - 0.027, lz);
-                this.group.add(lip);
-            }
-        }
-    }
 
-    private sign(text: string, x: number, y: number, z: number, rotation = 0): void {
-        const canvas = document.createElement('canvas');
-        canvas.width = 512;
-        canvas.height = 128;
-        const context = canvas.getContext('2d');
-        if (!context) throw new Error('2D canvas is unavailable for gym signs');
-        context.fillStyle = 'rgba(23, 37, 61, 0.85)';
-        context.beginPath();
-        context.roundRect(4, 4, 504, 120, 28);
-        context.fill();
-        context.fillStyle = '#fff6de';
-        context.font = 'bold 64px system-ui, sans-serif';
-        context.textAlign = 'center';
-        context.textBaseline = 'middle';
-        context.fillText(text, 256, 68);
-        const texture = new THREE.CanvasTexture(canvas);
-        texture.colorSpace = THREE.SRGBColorSpace;
-        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.6), new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide }));
-        mesh.position.set(x, y, z);
-        mesh.rotation.y = rotation;
-        this.group.add(mesh);
-    }
-
+    /** The level's own things the gym marks: the start pad, the egg nest, the ladders. */
     private buildLayout(): void {
-        this.physics.addStatic(new THREE.Vector3(-25, -1, -25), new THREE.Vector3(25, 0, 25), false);
-        // Boundary walls cannot be grabbed.
-        for (const [x, z, w, d] of [[0, -24.8, 50, 0.4], [-15, 24.8, 20, 0.4], [15, 24.8, 20, 0.4], [-24.8, 0, 0.4, 50], [24.8, 0, 0.4, 50]]) {
-            this.block(x, z, w, d, 1, COLORS.boundary, 0, false);
+        const spawn = this.scene.marker('spawn');
+        if (spawn) {
+            const pad = new THREE.Mesh(new THREE.CircleGeometry(1.1, 40), new THREE.MeshStandardMaterial({ color: '#f3e6c4', roughness: 1 }));
+            pad.rotation.x = -Math.PI / 2;
+            pad.position.set(spawn.x, spawn.y + 0.01, spawn.z);
+            pad.receiveShadow = true;
+            this.group.add(pad);
         }
-        const pad = new THREE.Mesh(new THREE.CircleGeometry(1.1, 40), new THREE.MeshStandardMaterial({ color: '#f3e6c4', roughness: 1 }));
-        pad.rotation.x = -Math.PI / 2;
-        pad.position.y = 0.01;
-        pad.receiveShadow = true;
-        this.group.add(pad);
-
-        this.block(-5, -3, 2.8, 0.9, 0.8, COLORS.wood);
-        this.sign('WEAPONS', -5, 2.1, -3.6);
-
-        const nest = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.16, 8, 32), new THREE.MeshStandardMaterial({ color: '#d8b56a', roughness: 1 }));
-        nest.rotation.x = -Math.PI / 2;
-        nest.position.set(5, 0.12, -3);
-        nest.receiveShadow = true;
-        this.group.add(nest);
-        this.sign('EGGS', 5.8, 2.4, -4.6);
-
-        [0.5, 0.9, 1.3, 1.7].forEach((height, i) => this.block(-11 + i * 1.6, -10, 1.4, 1.4, height, COLORS.jump[i]));
-        this.block(-4.4, -10, 2.2, 2.2, 2.1, COLORS.jump[4]);
-        this.sign('JUMP BOXES', -8, 3.4, -10.8);
-
-        for (let i = 0; i < 9; i++) this.block(6, -7.75 - i * 0.5, 2.4, 0.5, (i + 1) * 0.25, COLORS.step);
-        this.block(6, -13.5, 2.4, 3, 2.25, COLORS.concrete);
-        this.sign('STAIRS', 6, 3.3, -7.2);
-
-        this.block(-6, -17, 6, 4, 2, COLORS.wall);
-        this.block(0, -17, 6, 4, 2.8, COLORS.concrete);
-        this.block(6, -17, 6, 4, 2.25, COLORS.wall);
-        this.block(0, -18.2, 3, 1.6, 0.9, COLORS.jump[3], 2.8);
-        this.sign('CLIMB WALL', -2, 4.4, -14.9);
-
-        this.block(13, -8, 1.2, 6, 2.4, COLORS.wall);
-        this.block(13, -14, 1.2, 4, 3.1, COLORS.concrete);
-        this.sign('HIGH LEDGES', 11.5, 4.3, -8, -Math.PI / 2);
-        this.sign('PUSH CRATES', -10.5, 2.6, -1.2);
-
-        this.block(-17, -14, 4, 4, 4, COLORS.concrete);
-        this.ladder(-17, -12, 4);
-        this.sign('LADDER', -17, 5.2, -11.9);
-        const platform = new THREE.Mesh(this.unitBox, this.material('#61b9cf'));
-        platform.scale.set(2.4, 0.4, 2.4);
-        platform.position.set(17, 0.5, 3);
-        platform.castShadow = true;
-        platform.receiveShadow = true;
-        this.group.add(platform);
-        this.movingPlatform = {
-            mesh: platform,
-            collider: this.physics.addStatic(new THREE.Vector3(15.8, 0.3, 1.8), new THREE.Vector3(18.2, 0.7, 4.2), false),
-        };
-        this.sign('MOVING PLATFORM', 17, 2.7, 2.9);
+        const eggs = this.scene.marker('eggs');
+        if (eggs) {
+            const nest = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.16, 8, 32), new THREE.MeshStandardMaterial({ color: '#d8b56a', roughness: 1 }));
+            nest.rotation.x = -Math.PI / 2;
+            nest.position.set(eggs.x, eggs.y + 0.12, eggs.z);
+            nest.receiveShadow = true;
+            this.group.add(nest);
+        }
+        for (const { x, z, top } of this.scene.level.ladders) this.ladder(x, z, top);
     }
 
     /** Ladder on the +Z face of the block whose face is at `z`, rising to `top`. */
@@ -420,7 +342,9 @@ export class Gym {
     }
 
     private spawnEggs(): void {
-        const small = [['#f4ecdc', 4.5, -2.6], ['#9fd3e8', 5.5, -2.8], ['#f2a7c3', 5, -3.6]] as const;
+        const nest = this.scene.marker('eggs');
+        const small = nest ? ([['#f4ecdc', -0.5, 0.4], ['#9fd3e8', 0.5, 0.2], ['#f2a7c3', 0, -0.6]] as const)
+            .map(([color, dx, dz]) => [color, nest.x + dx, nest.z + dz] as const) : [];
         for (const [color, x, z] of small) {
             const radius = 0.13;
             const mesh = new THREE.Mesh(eggGeometry(radius), new THREE.MeshStandardMaterial({ color, roughness: 0.45 }));
@@ -429,17 +353,19 @@ export class Gym {
                 body: new Body({ half: new THREE.Vector3(radius, radius * 1.25, radius), mass: 0.5, restitution: 0.3, friction: 2.5 }),
             }, new THREE.Vector3(x, radius * 1.25, z));
         }
+        const giant = this.scene.marker('giant-egg');
+        if (!giant) return;
         const radius = 0.42;
         const mesh = new THREE.Mesh(eggGeometry(radius), new THREE.MeshStandardMaterial({ color: '#f2c14e', roughness: 0.35, metalness: 0.25 }));
         this.addProp({
             kind: 'giant-egg', label: 'giant egg (two hands)', mesh, radius,
             body: new Body({ half: new THREE.Vector3(radius, radius * 1.25, radius), mass: 8, restitution: 0.15, friction: 4 }),
-        }, new THREE.Vector3(7.6, radius * 1.25, -5));
+        }, new THREE.Vector3(giant.x, giant.y + radius * 1.25, giant.z));
     }
 
     private spawnCrates(): void {
         const edges = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.9, 0.9, 0.9));
-        for (const [x, y, z] of [[-10, 0.45, -3], [-11.4, 0.45, -4.4], [-11.4, 1.35, -4.4], [-12.8, 0.45, -3]]) {
+        for (const { x, y, z } of this.scene.markers('crate')) {
             const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.9), this.material(COLORS.crate));
             mesh.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: '#6d4525' })));
             this.addProp({
@@ -470,18 +396,20 @@ export class Gym {
     }
 
     private async spawnWeapons(): Promise<void> {
+        const table = this.scene.marker('weapons');
+        if (!table) return;
         const items = (await this.host.equipment.catalogItems()).slice(0, 4);
         let index = 0;
         for (const item of items) {
             const prop = await this.loadWeapon(item.id, item.label, item.url);
             if (this.disposed) return;
-            const x = -5 - (items.length - 1) * 0.325 + index++ * 0.65;
+            const x = table.x - (items.length - 1) * 0.325 + index++ * 0.65;
             prop.mesh.rotation.y = Math.PI / 2;
             prop.mesh.quaternion.setFromEuler(prop.mesh.rotation);
             prop.rest.copy(prop.mesh.quaternion);
             const half = prop.body.half;
             [half.x, half.z] = [half.z, half.x];
-            prop.body.position.set(x, 0.8 + half.y + 0.01, -3);
+            prop.body.position.set(x, table.y + half.y + 0.01, table.z);
             prop.body.sync();
         }
     }
@@ -841,15 +769,7 @@ export class Gym {
     }
 
     public fixedUpdate(delta: number): void {
-        this.platformTime += delta;
-        if (this.movingPlatform) {
-            const x = 17 + Math.sin(this.platformTime * 0.65) * 2.5;
-            const y = 0.5 + (Math.sin(this.platformTime * 0.4) + 1) * 0.15;
-            const { mesh, collider } = this.movingPlatform;
-            mesh.position.set(x, y, 3);
-            collider.min.set(x - 1.2, y - 0.2, 1.8);
-            collider.max.set(x + 1.2, y + 0.2, 4.2);
-        }
+        this.scene.fixedUpdate(delta);
         const controller = this.host.controller;
         this.physics.step(delta, {
             position: controller.position, velocity: controller.desired, radius: 0.3, height: controller.height,

@@ -13,6 +13,7 @@
     "assets:block": "node tools/build-block.mjs && node tools/build-block.mjs --girl",
     "assets:accessories": "node tools/build-accessories.mjs",
     "assets:hair": "node tools/build-hair.mjs",
+    "assets:economy-models": "node tools/build-economy-models.mjs",
     "assets:weapons": "node tools/retarget-weapons.mjs && node tools/build-restaurant.mjs --clips",
     "test": "npm run test:controller && npm run test:economy && npm run test:platform && npm run test:challenge",
     "test:challenge": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" tests/challenge.test.ts",

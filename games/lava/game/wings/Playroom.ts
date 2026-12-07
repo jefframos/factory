@@ -1,22 +1,20 @@
 // Playroom.ts: the last wing downstairs. In from the left onto a big toy block, then blocks stepping down to the right, toy
 // stairs up to the teal block at the ramp's foot; a jump over the gap onto the ramp, boulders dropping out of a hole in the
-// ceiling and rolling down it; the summit on top, and over on the yellow block the trophy. Then on along a ledge to a
-// doorway high in the left wall: the corridor and the stairs up to the next floor (UPSTAIRS), shut till the attic's built. The other way: a tall purple tower to climb (a gem), down
-// a line of blocks, then (no boulders) blocks stepping up the left side to the yellow one.
+// ceiling and rolling down it; the summit on top, running on to the doorway in the end wall (the big stairs up beyond, in
+// the next safe room). The other way: a tall purple tower to climb (a gem), down a line of blocks, then (no boulders)
+// blocks stepping up the left side to the yellow one, over onto the summit.
 
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { Boulders, type Ramp } from '../Boulders';
-import { COLORS, CEILING, HALF, TOYS, WALL, ENTRY_X, type WingKit, type WingResult } from '../Wing';
-import { UPSTAIRS } from '../House';
+import { TOYS, ENTRY_X, type WingKit, type WingResult } from '../Wing';
+import { EXITS } from '../House';
 
 const LENGTH = 36;
 const RAMP: Ramp = { x: 3.8, width: 4.4, fromZ: 22.2, toZ: 32.4, fromTop: 3.1, toTop: 5.5 };
 
 export function build(w: WingKit): WingResult {
-    const hole = UPSTAIRS.hole;
-    const sides = { from: hole.z - hole.width / 2, to: hole.z + hole.width / 2 };
-    w.walls(LENGTH, false, 'PLAYROOM', { hole: { ...sides, bottom: hole.sill, top: hole.sill + hole.height } });
+    w.walls(LENGTH, { end: EXITS.playroom }, 'PLAYROOM');
     w.hop(ENTRY_X, 2, 4.4, 3, 4.2, TOYS.blue);
     w.hop(-0.6, 5.6, 2.2, 2.2, 3.2, TOYS.yellow);
     w.hop(2.4, 8.2, 2.2, 2.2, 2.2, TOYS.pink);
@@ -56,8 +54,8 @@ export function build(w: WingKit): WingResult {
     }
     const boulders = new Boulders(RAMP, w.frame, w.world(3.8, 2.9, 18.8));
 
-    // ---- the summit, and over on the yellow block the gold trophy and the way home ----
-    w.hop(RAMP.x, 34, 4.4, 3.2, 5.5, TOYS.purple);
+    // ---- the summit, on to the end wall's doorway; over on the left the yellow block (the long way's end) ----
+    w.hop(RAMP.x, (RAMP.toZ + LENGTH) / 2, 4.4, LENGTH - RAMP.toZ, 5.5, TOYS.purple);
     w.hop(-0.6, 33.8, 3.2, 3.2, 5.5, TOYS.yellow);
     w.gem(RAMP.x, 7.1, 34);
 
@@ -72,29 +70,11 @@ export function build(w: WingKit): WingResult {
     w.toy(-2.6, 21.6, 2.2, 2.2, 3.5, TOYS.green);
     w.toy(-5.2, 24.4, 2.2, 2.2, 4.2, TOYS.blue);
     w.toy(-5.2, 27.8, 2.2, 2.2, 4.9, TOYS.pink);
-    const nearHole = w.toy(-3.2, 31, 2.2, 2, 5.5, TOYS.teal);
+    w.hop(-3.2, 31, 2.2, 2, 5.5, TOYS.teal);
     w.gem(-5.2, 6.3, 27.8);
 
     w.decor('lamp_standing', 7, 0, 10);
     w.decor('pictureframe_large_A', 7.8, 3, 20, 3, false);
     w.decor('pictureframe_large_A', 0, 3.5, LENGTH - 0.05, 2, false);
-    // ---- upstairs: off the trophy's block onto the teal one, along a ledge into the doorway, the corridor's stairs ----
-    w.path([nearHole], hole.sill);
-    const inside = -HALF, outside = -HALF - WALL, end = outside - UPSTAIRS.length;
-    // (The ledge: from the wall to the teal block (its edge at x -4.3).)
-    w.hop((inside - 4.3) / 2, hole.z, -4.3 - inside, 2.4, hole.sill, TOYS.purple);
-    const corridor = (from: number, to: number, top: number) =>
-        w.path([w.block((from + to) / 2, hole.z, from - to, hole.width, top, COLORS.floor)], top);
-    corridor(inside, outside - UPSTAIRS.flat, hole.sill);
-    const stepRise = (UPSTAIRS.landing - hole.sill) / UPSTAIRS.steps;
-    let at = outside - UPSTAIRS.flat;
-    for (let i = 0; i < UPSTAIRS.steps; i++, at -= UPSTAIRS.run) corridor(at, at - UPSTAIRS.run, hole.sill + stepRise * (i + 1));
-    // (The landing runs on through the attic's wall, into its doorway.)
-    corridor(at, end, UPSTAIRS.landing);
-    for (const z of [sides.from - WALL / 2, sides.to + WALL / 2]) w.shell((outside + end) / 2, z, outside - end, WALL, 14, COLORS.wall);
-    w.shell((outside + end) / 2, hole.z, outside - end, hole.width + WALL * 2, 0.3, COLORS.ceiling, UPSTAIRS.landing + 4.5).name = CEILING;
-    const door = w.door(-HALF - WALL / 2, hole.z, WALL * 0.8, hole.width, hole.height, hole.sill);
-
-    return { trophy: w.world(-1.2, 5.5, 33.2), spawn: w.world(-1, 5.5, 33.8), heading: w.heading(Math.PI),
-        hazards: [boulders], door };
+    return { spawn: w.world(ENTRY_X, 4.2, 2), heading: w.heading(0), hazards: [boulders] };
 }

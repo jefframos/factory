@@ -22,7 +22,38 @@ const FIXED: Partial<Record<CameraMode, { heading: number; height: number; back:
     side: { heading: -Math.PI / 2, height: 2.6, back: 9 },
 };
 
+/** The third-person camera's limits and feel (all tunable at run time; the defaults are the package's original values). */
+export interface CameraLimits {
+    /** Pitch range (radians): below 0 the camera dips under the player and looks up. */
+    minPitch: number;
+    maxPitch: number;
+    /** Wheel zoom range. */
+    minDistance: number;
+    maxDistance: number;
+    /** Airborne vertical comfort zone: how far the player may drop below / rise above the framed height before it moves. */
+    followBelow: number;
+    followAbove: number;
+    /** Hard frame: the framed height never lags further than this below / above the player. */
+    frameBelow: number;
+    frameAbove: number;
+    /** Over-the-shoulder offset to the side, and the look-at height above the feet. */
+    shoulder: number;
+    lookHeight: number;
+    /** Easing rates (per second): the camera's position, its look-at point. */
+    followRate: number;
+    lookRate: number;
+    /** Drag sensitivity (radians per pixel): yaw, pitch. */
+    yawSpeed: number;
+    pitchSpeed: number;
+}
+
+export const DEFAULT_CAMERA_LIMITS: Readonly<CameraLimits> = {
+    minPitch: -0.35, maxPitch: 1.25, minDistance: 2, maxDistance: 12, followBelow: 1.6, followAbove: 0.4, frameBelow: 2.2,
+    frameAbove: 1, shoulder: 0.45, lookHeight: 1.45, followRate: 12, lookRate: 16, yawSpeed: 0.006, pitchSpeed: 0.004,
+};
+
 export class CameraRig {
+    public readonly limits: CameraLimits = { ...DEFAULT_CAMERA_LIMITS };
     public mode: CameraMode = 'third';
     public distance = 5.5;
     public height = 2.8;
@@ -53,13 +84,13 @@ export class CameraRig {
         }, options);
         window.addEventListener('pointermove', (event) => {
             if (this.mouseCaptured || event.pointerId !== this.dragging || blocked()) return;
-            this.yaw -= event.movementX * 0.006;
-            this.pitch = THREE.MathUtils.clamp(this.pitch + event.movementY * 0.004, -0.35, 1.25);
+            this.yaw -= event.movementX * this.limits.yawSpeed;
+            this.pitch = this.clampPitch(this.pitch + event.movementY * this.limits.pitchSpeed);
         }, options);
         document.addEventListener('mousemove', (event) => {
             if (!this.mouseCaptured || blocked()) return;
-            this.yaw -= event.movementX * 0.006;
-            this.pitch = THREE.MathUtils.clamp(this.pitch + event.movementY * 0.004, -0.35, 1.25);
+            this.yaw -= event.movementX * this.limits.yawSpeed;
+            this.pitch = this.clampPitch(this.pitch + event.movementY * this.limits.pitchSpeed);
         }, options);
         document.addEventListener('pointerlockchange', () => {
             this.dragging = undefined;
@@ -74,9 +105,11 @@ export class CameraRig {
         canvas.addEventListener('wheel', (event) => {
             if (blocked() || this.mode !== 'third' && this.mode !== 'rear') return;
             event.preventDefault();
-            this.distance = THREE.MathUtils.clamp(this.distance * Math.exp(event.deltaY * 0.001), 2, 12);
+            this.distance = THREE.MathUtils.clamp(this.distance * Math.exp(event.deltaY * 0.001), this.limits.minDistance, this.limits.maxDistance);
         }, { ...options, passive: false });
     }
+
+    private clampPitch(pitch: number): number { return THREE.MathUtils.clamp(pitch, this.limits.minPitch, this.limits.maxPitch); }
 
     public get canCaptureMouse(): boolean {
         return this.mode === 'third' && typeof this.canvas.requestPointerLock === 'function';
@@ -130,10 +163,10 @@ export class CameraRig {
             return y;
         }
         if (grounded) this.anchorY = y;
-        else this.anchorY = THREE.MathUtils.clamp(this.anchorY, y - 1.6, y + 0.4);
+        else this.anchorY = THREE.MathUtils.clamp(this.anchorY, y - this.limits.followBelow, y + this.limits.followAbove);
         this.followY += (this.anchorY - this.followY) * (1 - Math.exp(-(grounded ? 4 : 6) * delta));
         // Never let the player leave the frame, whatever the smoothing.
-        this.followY = THREE.MathUtils.clamp(this.followY, y - 2.2, y + 1);
+        this.followY = THREE.MathUtils.clamp(this.followY, y - this.limits.frameBelow, y + this.limits.frameAbove);
         return this.followY;
     }
 
@@ -165,16 +198,17 @@ export class CameraRig {
             this.desired.set(-Math.sin(yaw) * fixed.back, fixed.height, -Math.cos(yaw) * fixed.back).add(this.target);
         } else {
             yaw = this.yaw;
+            this.pitch = this.clampPitch(this.pitch);
             // Over-the-shoulder framing keeps the character slightly left of center.
             const right = new THREE.Vector3(-Math.cos(yaw), 0, Math.sin(yaw));
-            this.target.copy(position).addScaledVector(right, 0.45).y += 1.45 + (this.height - 2.8) * 0.3;
+            this.target.copy(position).addScaledVector(right, this.limits.shoulder).y += this.limits.lookHeight + (this.height - 2.8) * 0.3;
             const flat = Math.cos(this.pitch) * this.distance;
             this.desired.set(-Math.sin(yaw) * flat, Math.sin(this.pitch) * this.distance, -Math.cos(yaw) * flat).add(this.target);
             this.desired.copy(this.shorten(this.target, this.desired, colliders));
         }
-        const rate = snap ? 1 : 1 - Math.exp(-12 * delta);
+        const rate = snap ? 1 : 1 - Math.exp(-this.limits.followRate * delta);
         this.camera.position.lerp(this.desired, rate);
-        this.look.lerp(this.target, snap ? 1 : 1 - Math.exp(-16 * delta));
+        this.look.lerp(this.target, snap ? 1 : 1 - Math.exp(-this.limits.lookRate * delta));
         if (snap) this.look.copy(this.target);
         this.camera.lookAt(this.look);
     }

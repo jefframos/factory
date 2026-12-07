@@ -1,14 +1,15 @@
 // Kitchen.ts: the second wing. In from the left: stools, the table, the counters (the stove, a pot on top), up onto the
 // oven; turning right along the fridges' tops; then the high road on toy blocks (one to climb, a gem on it) to the way out
-// on the right. Other ways: off the second stool right, toy blocks up the right side (one to climb, coins) onto the high
+// in the end wall. Other ways: off the second stool right, toy blocks up the right side (one to climb, coins) onto the high
 // road; down off the oven to the left, the counters along the wall, coins, the sink (a gem).
 
 import { TOYS, ENTRY_X, type WingKit, type WingResult } from '../Wing';
+import { EXITS } from '../House';
 
 const LENGTH = 26;
 
 export function build(w: WingKit): WingResult {
-    w.walls(LENGTH, true, 'KITCHEN');
+    w.walls(LENGTH, { end: EXITS.kitchen }, 'KITCHEN');
     w.step('chair_stool', ENTRY_X, 1, 0.5);
     w.step('chair_stool', -2.6, 2.7, 0.5);
     w.step('table_medium_long', -2.6, 5, 1);
@@ -25,6 +26,8 @@ export function build(w: WingKit): WingResult {
     w.hop(5.6, 17.8, 2, 2, 3.6, TOYS.yellow);
     w.gem(5.6, 5.2, 17.8);
     w.hop(7, 21.8, 2, 3, 3, TOYS.pink);
+    // (On to the way out.)
+    w.hop(EXITS.kitchen, 24.4, 2.5, 3.2, 3, TOYS.green);
 
     // (Off the second stool to the right: blocks stepping up the right side, onto the high road's teal one.)
     w.toy(0, 3, 2.2, 2.2, 1, TOYS.green);
@@ -42,5 +45,5 @@ export function build(w: WingKit): WingResult {
     w.decor('lamp_standing', 6.8, 0, 1.5);
     w.decor('pictureframe_large_A', -7.8, 3, 6, 1, false);
     w.decor('pictureframe_large_A', 0, 3.5, LENGTH - 0.05, 2, false);
-    return { trophy: w.world(7, 3, 21.2), spawn: w.world(7, 3, 22.6), heading: w.heading(Math.PI / 2) };
+    return { spawn: w.world(ENTRY_X, 0.5, 1), heading: w.heading(0) };
 }

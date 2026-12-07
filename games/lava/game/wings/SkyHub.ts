@@ -1,5 +1,5 @@
-// SkyHub.ts: the second hub, past the tower, up at the summit's height: a safe wooden floor over the whole room (no lava to
-// fall in), a few things to look at, and the teleporter back down to the first hub. Reaching it saves (it unlocks the first
+// SkyHub.ts: the second hub, straight on past the tower, up at the summit's height: a safe wooden floor over the whole room
+// (no lava to fall in), the gold trophy, a few things to look at, and the teleporter back down to the first hub. Reaching it saves (it unlocks the first
 // hub's teleporter up here); the way on, later, starts from here.
 
 import { COLORS, type WingKit, type WingResult } from '../Wing';
@@ -9,7 +9,8 @@ const LENGTH = 20;
 export const SKY_FLOOR = 8.4;
 
 export function build(w: WingKit): WingResult {
-    w.walls(LENGTH, false, 'SKY HUB');
+    // (On out of its left wall: the generated runs, game/chunks.ts.)
+    w.walls(LENGTH, 'left', 'SKY HUB');
     w.path([w.block(0, LENGTH / 2, 15.7, LENGTH, SKY_FLOOR, COLORS.floor)], SKY_FLOOR);
     w.decor('rug_rectangle_A', 0, SKY_FLOOR, 9, 1, false);
     w.decor('armchair', -5.6, SKY_FLOOR, 16, 2);
@@ -18,5 +19,6 @@ export function build(w: WingKit): WingResult {
     w.decor('lamp_standing', -6.8, SKY_FLOOR, 2);
     w.decor('cactus_medium_A', 6.6, SKY_FLOOR, 2, 0, false);
     w.decor('pictureframe_large_A', 0, SKY_FLOOR + 3, LENGTH - 0.05, 2, false);
-    return { spawn: w.world(-3.6, SKY_FLOOR, 4.5), heading: w.heading(0), hub: { pad: w.world(3.2, SKY_FLOOR, 12) } };
+    return { trophy: w.world(-1.2, SKY_FLOOR, 7), spawn: w.world(-3.6, SKY_FLOOR, 4.5), heading: w.heading(0),
+        hub: { pad: w.world(3.2, SKY_FLOOR, 12) } };
 }

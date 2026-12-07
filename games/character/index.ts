@@ -14,7 +14,10 @@ import { bodyChange, bodyDefaults } from './packs/block/defaults';
 import { PlayHud } from './game/PlayHud';
 import { PlaygroundGui } from './game/PlaygroundGui';
 import { loadControlsAtlas } from './customization/assets';
-import { MOVEMENT_INPUT, usesTouchControls } from './game/Controls';
+import { usesTouchControls } from './game/Controls';
+import { DebugOverlay } from 'core/debug/DebugOverlay';
+import { DEMO_CAMERA, DEMO_HUD, DEMO_PLAY } from './game/DemoConfig';
+import { CornerCamera, addPlayDebug, afterStep, applyCameraSetup, applyPlayOptions, moveScale } from './game/PlayOptions';
 import { createCharacterAudio } from './game/CharacterAudio';
 import PlatformHandler, { type AdMobConfig, type IapConfig } from 'core/platforms/PlatformHandler';
 import { getPlatformInstance } from 'core/platforms/PlatformFactory';
@@ -29,6 +32,7 @@ import { RewardWheel } from './economy/RewardWheel';
 import { RewardFeedback } from './economy/RewardFeedback';
 import { ChestOpening } from './economy/ChestOpening';
 import { BoulderCourse } from './game/BoulderCourse';
+import { loadLevel } from './level/LevelBuilder';
 import { WardrobeParts } from './customization/parts';
 import './style.css';
 
@@ -77,16 +81,24 @@ async function start(): Promise<() => void> {
     Object.assign(sun.shadow.camera, { left: -25, right: 25, top: 25, bottom: -25, far: 60 });
     sun.shadow.normalBias = 0.025;
     scene.add(sun);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(50, 50), new THREE.MeshStandardMaterial({ color: '#87aa89', roughness: 1 }));
+    // (The scene: levels/gym.json (or ?level=), made in the level editor: `npm run editor` with GAME=character.)
+    const level = loadLevel();
+    const groundSize = level.ground.size;
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(groundSize, groundSize), new THREE.MeshStandardMaterial({ color: level.ground.color, roughness: 1 }));
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     scene.add(ground);
-    const grid = new THREE.GridHelper(50, 50, '#5e8271', '#789b80');
-    grid.position.y = 0.005;
-    scene.add(grid);
+    if (level.ground.grid) {
+        const grid = new THREE.GridHelper(groundSize, groundSize, '#5e8271', '#789b80');
+        grid.position.y = 0.005;
+        scene.add(grid);
+    }
 
     const camera = new THREE.PerspectiveCamera(52, 1, 0.05, 100);
     const controller = new FreeController();
+    // (The play options: auto snap, forgiving jumps, the corner camera... (game/DemoConfig.ts; ?debug tunes them).)
+    applyPlayOptions(controller, DEMO_PLAY);
+    const corner = new CornerCamera();
     let course: BoulderCourse | undefined;
     let wardrobePopup: CustomizationPopup | undefined;
     let economyShop: EconomyShop | undefined;
@@ -128,6 +140,8 @@ async function start(): Promise<() => void> {
     const cameraRig = new CameraRig(camera, hudCanvas, orbit, (event) => equipment.dragging
         || !!wardrobePopup?.isOpen || !!economyShop?.isOpen || !!rewardWheel?.isOpen || !!chestOpening?.isOpen || platformPaused || pagePaused || !!gameplay?.adPlaying
         || hud.controlsOpen || !!event && hud.containsPoint(event.clientX, event.clientY));
+    applyCameraSetup(DEMO_CAMERA, cameraRig, camera);
+    hud.landscape = DEMO_HUD;
     const cameraSelect = element('camera-mode', HTMLSelectElement);
     for (const mode of CAMERA_MODES) cameraSelect.add(new Option(mode.label, mode.id));
     cameraSelect.value = cameraRig.mode;
@@ -203,6 +217,7 @@ async function start(): Promise<() => void> {
     });
     const setStatus = (message: string) => { status.classList.remove('error'); status.value = message; };
     const gym: Gym = new Gym({
+        level,
         scene, controller, equipment, character: () => character, status: setStatus, report: reportError,
         canShop: () => input.enabled && controller.grounded && controller.mode === 'ground'
             && !equipment.frozen && !customizeButton.disabled && !wardrobePopup?.isOpen && !economyShop?.isOpen && !rewardWheel?.isOpen && !gameplay?.adPlaying,
@@ -212,6 +227,13 @@ async function start(): Promise<() => void> {
             if (wardrobePopup?.isOpen && !wardrobePopup.blocksGameplay) wardrobePopup.close();
         },
     });
+    // (The player starts on the level's spawn marker (else the track's start), facing the track's way (else +Z).)
+    const spawnMarker = gym.scene.marker('spawn');
+    const trackStart = level.track?.start;
+    const spawnPoint = spawnMarker ? new THREE.Vector3(spawnMarker.x, spawnMarker.y, spawnMarker.z)
+        : trackStart ? new THREE.Vector3(trackStart.x, trackStart.y, trackStart.z) : new THREE.Vector3();
+    const spawnHeading = (trackStart?.turns ?? 0) * Math.PI / 2;
+    controller.teleport(spawnPoint, spawnHeading);
     const debugGui = new PlaygroundGui((visible) => equipment.setVisible(visible));
     let hudPointer: number | undefined;
     const canUseOrbit = () => cameraRig.mode === 'orbit' && !equipment.dragging && !hud.controlsOpen
@@ -248,6 +270,10 @@ async function start(): Promise<() => void> {
     }, options);
     hud.setTheme(theme());
     const dev = Boolean(new URLSearchParams(location.search).get('dev') || new URLSearchParams(location.search).get('debug'));
+    // (The debug overlay (core's, ?debug): the camera, the play options, the landscape HUD.)
+    DebugOverlay.instance.initialize(dev, 'character');
+    addPlayDebug({ id: 'character', rig: cameraRig, camera, cameraSetup: DEMO_CAMERA, options: DEMO_PLAY,
+        apply: () => applyPlayOptions(controller, DEMO_PLAY), hud, landscape: DEMO_HUD });
     const applyModals = () => {
         const blocked = platformPaused || pagePaused || !!gameplay?.adPlaying || hud.controlsOpen || !!wardrobePopup?.blocksGameplay || !!economyShop?.isOpen || !!rewardWheel?.isOpen || !!chestOpening?.isOpen;
         input.enabled = !blocked && !course?.knockedOut;
@@ -352,7 +378,7 @@ async function start(): Promise<() => void> {
         return true;
     };
     PlatformHandler.backButton = backButton;
-    course = new BoulderCourse({
+    if (level.features?.boulders) course = new BoulderCourse({
         scene, physics: gym.physics, controller, character: () => character,
         trophies: () => economy.snapshot().inventory.trophies ?? 0,
         trophy: async () => {
@@ -368,7 +394,22 @@ async function start(): Promise<() => void> {
             applyModals();
         },
     });
-    cameraRig.surfaces = course.surfaces;
+    cameraRig.surfaces = course?.surfaces;
+    if (!course) {
+        hud.progression.set('main', { value: 0, max: 100, label: '', visible: false }, false);
+        hud.progression.set('secondary', { value: 0, max: 1, label: '', visible: false }, false);
+    }
+    /** Back to the start: the boulder course's foot (its level), else the level's spawn. */
+    const respawn = () => {
+        if (course) { course.respawn(); return; }
+        gym.interrupt();
+        cameraRig.releaseMouse();
+        controller.teleport(spawnPoint, spawnHeading);
+        cameraRig.yaw = spawnHeading;
+        corner.reset(gym.scene.pieceAt(spawnPoint.x, spawnPoint.y, spawnPoint.z)?.piece.id, spawnHeading, DEMO_PLAY);
+        cameraRig.update(controller.position, controller.heading, 0, gym.physics.statics, true);
+        applyModals();
+    };
     async function openCustomization(shop: CustomizationOptions = {}): Promise<void> {
         if (!displayedPack || customizeButton.disabled || course?.knockedOut || wardrobePopup?.isOpen || economyShop?.isOpen || rewardWheel?.isOpen || chestOpening?.isOpen || gameplay?.adPlaying || hud.controlsOpen || platformPaused || pagePaused) return;
         cameraRig.releaseMouse();
@@ -627,7 +668,7 @@ async function start(): Promise<() => void> {
         if (event.target instanceof HTMLInputElement) cameraRig.height = Number(event.target.value);
     }, options);
     element('reset', HTMLButtonElement).addEventListener('click', () => {
-        course!.respawn();
+        respawn();
         cameraRig.update(controller.position, controller.heading, 0, gym.physics.statics, true);
     }, options);
     const resize = () => {
@@ -641,7 +682,7 @@ async function start(): Promise<() => void> {
     setCamera(cameraRig.mode);
     await selectPack();
     if (!character || !displayedPack) throw new Error('Cannot finish loading without a character');
-    course.respawn();
+    respawn();
     renderer.render(scene, camera);
     await platform.firstFrameReady();
     await platform.loadFinished();
@@ -659,7 +700,7 @@ async function start(): Promise<() => void> {
         last = now;
         accumulator += simulationDelta;
         const direction = moveDirection.copy(input.read());
-        if (controller.mode === 'ground' || controller.mode === 'air') direction.multiplyScalar(input.running ? MOVEMENT_INPUT.run : MOVEMENT_INPUT.walk);
+        if (controller.mode === 'ground' || controller.mode === 'air') direction.multiplyScalar(moveScale(DEMO_PLAY, input.running));
         if (gym.heavy) direction.clampLength(0, 0.6);
         const movementHeading = cameraRig.heading;
         const wasGrounded = controller.grounded;
@@ -668,8 +709,11 @@ async function start(): Promise<() => void> {
         while (accumulator >= fixedDelta) {
             if (advancing && character) {
                 if (!course?.knockedOut) controller.step(fixedDelta, character.movementLocked ? idleDirection : direction, movementHeading, gym.physics.colliders());
+                afterStep(controller, DEMO_PLAY);
                 gym.fixedUpdate(fixedDelta);
                 course?.step(fixedDelta);
+                // (Fell off the world (no course to catch it): back to the start.)
+                if (!course && controller.position.y < -8) respawn();
             }
             accumulator -= fixedDelta;
         }
@@ -693,7 +737,14 @@ async function start(): Promise<() => void> {
         gym.sync(equipment.frozen || paused ? 0 : simulationDelta);
         equipment.update(paused || course?.knockedOut ? 0 : simulationDelta);
         if (character) aura?.follow(delta, character, advancing && controller.movement > 0.05);
-        if (!equipment.dragging && !paused) cameraRig.update(renderPosition, renderHeading, delta, gym.physics.statics, false, controller.mode !== 'air');
+        // (Into a new room or corridor of the level's track: the camera eases round to look down it.)
+        const piece = gym.scene.pieceAt(renderPosition.x, renderPosition.y, renderPosition.z);
+        if (piece) corner.enter(piece.piece.id, piece.frame.turns * Math.PI / 2, DEMO_PLAY);
+        if (!equipment.dragging && !paused) {
+            corner.update(cameraRig, delta, DEMO_PLAY);
+            cameraRig.update(renderPosition, renderHeading, delta, gym.physics.statics, false, controller.mode !== 'air');
+        }
+        corner.settle(cameraRig);
         const activePrompt = course?.prompt || gym.promptText;
         if (prompt.textContent !== activePrompt) prompt.textContent = activePrompt;
         prompt.hidden = !activePrompt;
@@ -708,12 +759,14 @@ async function start(): Promise<() => void> {
         canvas.dataset.position = controller.position.toArray().map((value) => value.toFixed(3)).join(',');
         canvas.dataset.mouseCaptured = String(cameraRig.mouseCaptured);
         renderer.render(scene, camera);
-        hud.progression.set('main', { value: Math.round((course?.progress ?? 0) * 100), max: 100, label: 'SUMMIT' });
-        hud.progression.set('secondary', { value: course ? course.spawner.options.interval - course.spawner.nextSpawn : 0,
-            max: course?.spawner.options.interval ?? 2.4, label: 'NEXT BOULDER' });
+        if (course) {
+            hud.progression.set('main', { value: Math.round(course.progress * 100), max: 100, label: 'SUMMIT' });
+            hud.progression.set('secondary', { value: course.spawner.options.interval - course.spawner.nextSpawn,
+                max: course.spawner.options.interval, label: 'NEXT BOULDER' });
+        }
         hud.update(activePrompt, gym.gripping, gym.gripping ? undefined : equipment.actionLabel, gym.canThrow, status.value, {
             camera: cameraRig.mode, canCaptureMouse: !usesTouchControls() && cameraRig.canCaptureMouse && !wardrobePopup?.isOpen && !economyShop?.isOpen && !rewardWheel?.isOpen && !gameplay?.adPlaying,
-            mouseCaptured: cameraRig.mouseCaptured, canRoll: controller.abilities.roll, running: input.running,
+            mouseCaptured: cameraRig.mouseCaptured, canRoll: controller.abilities.roll, running: DEMO_PLAY.autoRun || input.running,
         }, delta);
         wardrobePopup?.update();
         economyShop?.update();
