@@ -10,7 +10,7 @@ import { LEVELS } from './LavaConfig';
 
 export const PROGRESS_KEY = 'lava.progress';
 
-interface Saved { level: number; xp: number; runs: number; skyHub?: boolean; bestRoom?: number }
+interface Saved { level: number; xp: number; runs: number; skyHub?: boolean; bestRoom?: number; body?: string }
 
 export class LavaProgress {
     public level = 1;
@@ -22,6 +22,8 @@ export class LavaProgress {
     public skyHub = false;
     /** The furthest room reached (its number; 0: none yet). */
     public bestRoom = 0;
+    /** Boy or girl, picked the first time (none yet: ask). */
+    public body?: string;
 
     public constructor() {
         try {
@@ -33,6 +35,7 @@ export class LavaProgress {
             if (Number.isSafeInteger(data.runs) && data.runs! >= 0) this.runs = data.runs!;
             this.skyHub = data.skyHub === true;
             if (Number.isSafeInteger(data.bestRoom) && data.bestRoom! >= 0) this.bestRoom = data.bestRoom!;
+            if (data.body === 'boy' || data.body === 'girl') this.body = data.body;
         } catch (error) {
             console.warn('[lava] could not read progress', error);
         }
@@ -69,6 +72,12 @@ export class LavaProgress {
         return true;
     }
 
+    /** Boy or girl picked: saved (never asked again). */
+    public chooseBody(body: string): void {
+        this.body = body;
+        this.save();
+    }
+
     public finishRun(): void {
         this.runs++;
         this.save();
@@ -84,6 +93,6 @@ export class LavaProgress {
     }
 
     private save(): void {
-        SaveStorage.setItem(PROGRESS_KEY, JSON.stringify({ level: this.level, xp: this.xp, runs: this.runs, skyHub: this.skyHub, bestRoom: this.bestRoom } satisfies Saved));
+        SaveStorage.setItem(PROGRESS_KEY, JSON.stringify({ level: this.level, xp: this.xp, runs: this.runs, skyHub: this.skyHub, bestRoom: this.bestRoom, body: this.body } satisfies Saved));
     }
 }

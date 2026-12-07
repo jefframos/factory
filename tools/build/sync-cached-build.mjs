@@ -45,8 +45,11 @@ if (!fs.existsSync(distDir)) {
 // just ran did NOT have fresh assets to bundle (e.g. you last packed a
 // different game) — its dist output is silently incomplete, so don't let it
 // clobber a previously-good cached build.
+// (A game with its own vite.config.ts (lava) bundles every asset from its own folder and has no public/<GAME>: nothing
+// to be stale, so the check doesn't apply.)
 const publicDir = resolve(projectRoot, 'public', GAME);
-if (!fs.existsSync(publicDir)) {
+const bundlesOwnAssets = fs.existsSync(resolve(projectRoot, 'games', GAME, 'vite.config.ts'));
+if (!bundlesOwnAssets && !fs.existsSync(publicDir)) {
     console.warn(
         `⚠️  Skipping cache sync: public/${GAME} doesn't exist, so this build likely has stale/missing assets. ` +
         `Run \`npm run all -- "--${GAME}"\` (or \`npm run build:cached\`) first.`

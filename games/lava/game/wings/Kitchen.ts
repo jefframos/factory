@@ -6,6 +6,7 @@
 
 import { TOYS, ENTRY_X, type WingKit, type WingResult } from '../Wing';
 import { EXITS } from '../House';
+import { axes } from '../Traps';
 
 const LENGTH = 26;
 
@@ -46,5 +47,11 @@ export function build(w: WingKit): WingResult {
     w.decor('lamp_standing', 6.8, 0, 1.5);
     w.decor('pictureframe_large_A', -7.8, 3, 6, 1, false);
     w.decor('pictureframe_large_A', 0, 3.5, LENGTH - 0.05, 2, false);
-    return { spawn: w.world(ENTRY_X, 0.5, 1), heading: w.heading(0) };
+    // (Two axes swinging across the way: over the long green block (across it, side to side), and over the high blue
+    // one (along the way, so you cross its line); time the run past. A hit: back on the block before.)
+    const blades = axes(w, [
+        { x: -2.6, z: 6.2, top: 1, axis: 'x', back: [-2.6, 0.5, 2.7] },
+        { x: 0.4, z: 11.72, top: 2.5, axis: 'z', phase: 0.5, back: [-2.6, 2, 11.75] },
+    ]);
+    return { spawn: w.world(ENTRY_X, 0.5, 1), heading: w.heading(0), hazards: [blades] };
 }

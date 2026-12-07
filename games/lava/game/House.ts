@@ -217,10 +217,13 @@ export function buildHub(kit: WingKit): void {
     ceiling(left - WALL, back - WALL, right + WALL, 0);
     ceiling(left - WALL, shopBack - WALL, shopRight + WALL, back - WALL);
     ceiling(portalLeft - WALL, 0, right + WALL, portalFar + WALL);
-    kit.path(HUB_AREAS.map(area => {
+    // (Only the front is a step of the way (the runners'): the three parts' union would reach over the living room's
+    // lava (the portal hall runs alongside it), and they'd run across it.)
+    const floors = HUB_AREAS.map(area => {
         const size = area.getSize(new THREE.Vector2()), centre = area.getCenter(new THREE.Vector2());
         return kit.block(centre.x, centre.y, size.x, size.y, top, COLORS.floor);
-    }), top);
+    });
+    kit.path([floors[0]], top);
     kit.decor('rug_rectangle_A', 2, top, -8, 1, false);
     kit.decor('cabinet_medium_decorated', WARDROBE.x - 2.6, top, WARDROBE.z - 2.2, 0);
     kit.decor('lamp_standing', HALF + 1, top, -1);

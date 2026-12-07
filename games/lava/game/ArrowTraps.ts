@@ -4,8 +4,11 @@
 // fires (ARROWS.warn), fires every `period` seconds (`offset` staggers them into a wave), and its arrow flies `range`
 // metres to the far wall, sticks there a moment and goes. An arrow touching the player knocks them back to the trap's
 // `back` (world). Laid out in the wing's frame. LAVA_FX.arrows off: none fire.
+// Each slit's line across (core's WarningBeam, LAVA_FX.arrowBeams): faint while it's safe to cross, blinking red as it's
+// about to fire, solid red while the arrow flies.
 
 import * as THREE from 'three';
+import { WarningBeam } from 'core/three/traps/WarningBeam';
 import { ARROWS, LAVA_FX } from './LavaConfig';
 import { angleOf, directionToWorld, toLocal, type Frame, type Hazard, type HazardHit } from './Wing';
 
@@ -25,6 +28,7 @@ interface Trap {
     slit: THREE.Mesh;
     glow: THREE.MeshStandardMaterial;
     arrow: THREE.Object3D;
+    beam: WarningBeam;
     phase: number;
     /** Seconds since it fired (-1: not flying). */
     flying: number;
@@ -59,8 +63,11 @@ export class ArrowTraps implements Hazard {
             arrow.add(copy);
             arrow.rotation.y = Math.atan2(along.x, along.z);
             arrow.visible = false;
-            this.view.add(slit, arrow);
-            this.traps.push({ def, along, slit, glow, arrow, phase: def.offset, flying: -1 });
+            // (The arrow's line: from the slit to where it sticks.)
+            const from = new THREE.Vector3(...def.at);
+            const beam = new WarningBeam(from, from.clone().addScaledVector(along, def.range));
+            this.view.add(slit, arrow, beam.view);
+            this.traps.push({ def, along, slit, glow, arrow, beam, phase: def.offset, flying: -1 });
         }
     }
 
@@ -76,6 +83,12 @@ export class ArrowTraps implements Hazard {
             }
             const warn = trap.phase > period - ARROWS.warn ? (trap.phase - (period - ARROWS.warn)) / ARROWS.warn : 0;
             trap.glow.emissiveIntensity = warn > 0 ? 0.6 + 1.6 * warn * (0.75 + 0.25 * Math.sin(trap.phase * 40)) : 0;
+            const inFlight = trap.flying >= 0 && trap.flying * ARROWS.speed < range;
+            trap.beam.view.visible = LAVA_FX.arrowBeams;
+            if (inFlight) trap.beam.fire();
+            else if (trap.phase > period - ARROWS.beamWarn) trap.beam.warn((trap.phase - (period - ARROWS.beamWarn)) / ARROWS.beamWarn);
+            else trap.beam.safe();
+            trap.beam.update(delta);
             if (trap.flying < 0) continue;
             trap.flying += delta;
             const flight = range / ARROWS.speed;
@@ -109,7 +122,7 @@ export class ArrowTraps implements Hazard {
 
     public dispose(): void {
         this.slitGeometry.dispose();
-        for (const trap of this.traps) trap.glow.dispose();
+        for (const trap of this.traps) { trap.glow.dispose(); trap.beam.dispose(); }
         this.view.removeFromParent();
     }
 }

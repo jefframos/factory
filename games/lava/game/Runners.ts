@@ -13,7 +13,58 @@ import * as THREE from 'three';
 import type { CharacterInstance, CharacterLook, CharacterPack } from '../../character/packs/types';
 import { catalogFor, defaults, type Section } from '../../character/customization/catalog';
 import { LAVA_FX, RUNNERS } from './LavaConfig';
-import { centreOf, footprint, hop, topOf, type RouteStep } from './Wing';
+import { centreOf, footprint, topOf, type RouteStep } from './Wing';
+
+/**
+ * The runners' way from step `a` to step `b`: the nearest points of the two (their footprints, `margin` in from the
+ * edges), not their middles: two that touch are walked across, a gap jumped straight over (a big floor next to a small
+ * block: the shortest way, not a leap across the lava toward its middle). Where both span the same stretch (x or z),
+ * the crossing is as near `near` (where the runner is) as that stretch allows: straight on, no zigzag.
+ */
+export function crossing(a: RouteStep, b: RouteStep, near: THREE.Vector2, margin = 0.3): { from: THREE.Vector3; to: THREE.Vector3; gap: number } {
+    const fa = footprint(a), fb = footprint(b);
+    const from = new THREE.Vector2(), to = new THREE.Vector2(), rawFrom = new THREE.Vector2(), rawTo = new THREE.Vector2();
+    for (const axis of ['x', 'y'] as const) {
+        const a0 = fa.min[axis], a1 = fa.max[axis], b0 = fb.min[axis], b1 = fb.max[axis];
+        const inset = (lo: number, hi: number, value: number) => {
+            const m = Math.min(margin, (hi - lo) / 2);
+            return THREE.MathUtils.clamp(value, lo + m, hi - m);
+        };
+        const lo = Math.max(a0, b0), hi = Math.min(a1, b1);
+        if (lo <= hi) {
+            // (Side by side along this axis: cross where the runner already is (within both).)
+            const at = THREE.MathUtils.clamp(near[axis], lo, hi);
+            from[axis] = inset(a0, a1, at);
+            to[axis] = inset(b0, b1, at);
+            rawFrom[axis] = rawTo[axis] = at;
+        } else if (a1 < b0) {
+            from[axis] = inset(a0, a1, a1);
+            to[axis] = inset(b0, b1, b0);
+            rawFrom[axis] = a1;
+            rawTo[axis] = b0;
+        } else {
+            from[axis] = inset(a0, a1, a0);
+            to[axis] = inset(b0, b1, b1);
+            rawFrom[axis] = a0;
+            rawTo[axis] = b1;
+        }
+    }
+    return {
+        from: new THREE.Vector3(from.x, topOf(a, from.x, from.y), from.y),
+        to: new THREE.Vector3(to.x, topOf(b, to.x, to.y), to.y),
+        gap: rawFrom.distanceTo(rawTo),
+    };
+}
+
+/** A random spot on `step` within `radius` of `around` (kept in from its edges). */
+function scatter(step: RouteStep, around: THREE.Vector2, radius: number, inset = 0.5): THREE.Vector2 {
+    const { min, max } = footprint(step);
+    const angle = Math.random() * Math.PI * 2, distance = Math.sqrt(Math.random()) * radius;
+    const clamp = (value: number, lo: number, hi: number) =>
+        hi - lo > inset * 2 ? THREE.MathUtils.clamp(value, lo + inset, hi - inset) : (lo + hi) / 2;
+    return new THREE.Vector2(clamp(around.x + Math.cos(angle) * distance, min.x, max.x),
+        clamp(around.y + Math.sin(angle) * distance, min.y, max.y));
+}
 
 const NAMES = ['LavaLeaper', 'toastyfeet', 'Pixel_Pip', 'mira.jpg', 'kai_jumps', 'Jellybean', 'Zed', 'sunny_d', 'FloorIsLava99',
     'hopscotch', 'NotOnTheFloor', 'Bubbles', 'Captain_Couch', 'Marsh', 'ninjacat', 'Lulu', 'TheRealTomas', 'speedy.g', 'Momo',
@@ -113,7 +164,12 @@ export class Runners {
         step = Math.min(step, this.route.length - 3);
         // (Never on something moving, never right on top of the player.)
         while (step < this.route.length - 2 && this.route[step].moving) step++;
-        const at = checkpoint ? new THREE.Vector2(checkpoint.x, checkpoint.z) : centreOf(this.route[step]);
+        // (Round a spot, not on it: a checkpoint, the hub's start (its floor's huge: by the way out), else the step's
+        // middle; spread over the step, so no two turn up in the same place.)
+        const start0 = this.checkpoints()[0];
+        const around = checkpoint ? new THREE.Vector2(checkpoint.x, checkpoint.z)
+            : this.route[step].wing === 0 && start0 ? new THREE.Vector2(start0.x, start0.z) : centreOf(this.route[step]);
+        const at = scatter(this.route[step], around, checkpoint ? RUNNERS.spread[0] : RUNNERS.spread[1]);
         if (at.distanceTo(new THREE.Vector2(player.x, player.z)) < 3) return;
         this.spawning = true;
         try {
@@ -149,7 +205,7 @@ export class Runners {
             return;
         }
         const a = this.route[runner.step], b = this.route[next];
-        const way = hop(a, b);
+        const way = crossing(a, b, new THREE.Vector2(from.x, from.z));
         const speed = this.playerSpeed() * runner.speed;
         if (from.distanceTo(way.from) > 0.25) {
             runner.leg = { kind: 'run', from, to: way.from, time: 0, duration: from.distanceTo(way.from) / speed, apex: 0 };
@@ -167,7 +223,9 @@ export class Runners {
         const to = miss ? way.from.clone().lerp(way.to, 0.55).setY(a.lava ?? 0) : way.to.clone();
         const across = Math.hypot(to.x - from.x, to.z - from.z);
         const climb = rise > 1.25;
-        runner.leg = { kind: 'jump', from, to, time: 0, duration: Math.max(climb ? 0.75 : 0.4, across / speed), apex: Math.max(from.y, to.y) + (climb ? 0.4 : 0.9) };
+        // (As long in the air as a jump that far takes (the player's jump: about RUNNERS.air), never a slow float.)
+        runner.leg = { kind: 'jump', from, to, time: 0, apex: Math.max(from.y, to.y) + (climb ? 0.4 : 0.9),
+            duration: THREE.MathUtils.clamp(across / (speed * 1.1), climb ? 0.6 : RUNNERS.air[0], RUNNERS.air[1]) };
         if (miss) runner.leaving = 0;
         else runner.step = next;
     }

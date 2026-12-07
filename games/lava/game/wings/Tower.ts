@@ -35,7 +35,7 @@ export function build(w: WingKit): WingResult {
     // (Arrows from the right wall across the climb, over the green and teal blocks.)
     const back = w.world(2.4, 5.2, 8.2);
     const traps: ArrowTrapDef[] = [[15, 6.6], [18.4, 7.2]].map(([z, top], i): ArrowTrapDef => ({
-        at: [HALF - 0.05, top + 0.9, z], direction: '-x', range: HALF * 2, period: 2.4, offset: i * 1.1, back }));
+        at: [HALF - 0.05, top + 0.9, z], direction: '-x', range: HALF * 2, period: 3.8, offset: i * 1.9, back }));
     const arrows = new ArrowTraps(w.frame, traps, w.model('arrow_A'));
 
     w.decor('lamp_standing', 6.8, 0, 3);

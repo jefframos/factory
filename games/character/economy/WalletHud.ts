@@ -38,7 +38,8 @@ export class WalletHud extends PIXI.Container {
             const bar = new PIXI.Container();
             bar.name = `wallet:${currency.id}`;
             bar.position.set((index % columns - (columns - 1) / 2) * width, Math.floor(index / columns) * 86);
-            const plate = parts.frame('BasicFrame_Round12', [12, 12, 12, 12], width - 12, 70);
+            // (Thin: the + button's gap to the plate's edge the same above, below and to its right.)
+            const plate = parts.frame('BasicFrame_Round12', [12, 12, 12, 12], width - 12, 46 + 2 * 7);
             plate.tint = 0x182940;
             plate.alpha = 0.94;
             const icon = parts.sprite(currency.icon, 50);
@@ -47,7 +48,7 @@ export class WalletHud extends PIXI.Container {
             text.x = -2;
             const plus = new PIXI.Container();
             plus.name = `wallet-plus:${currency.id}`;
-            plus.position.set(width / 2 - 35, 0);
+            plus.position.set(width / 2 - 6 - 7 - 23, 0);
             plus.addChild(parts.button('Green', 46, 46), parts.text('+', 38));
             plus.eventMode = 'static';
             plus.cursor = 'pointer';

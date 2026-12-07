@@ -1,8 +1,8 @@
 // Bedroom.ts: the third wing, the long one. In from the left, a drop onto a big block (where the bed was), a small one, a
 // long one, a storage crate going up and down, three ledges up a wall, the crate stack (the way on: toy blocks and crates
 // only; the bed and desk stand by the walls). Then the arrow gallery: tall toy pillars in a line
-// with gaps between, slits in the left wall shooting arrows across in a wave, across to the right at the end (more slits in
-// the end wall) to the way out in the end wall. Other ways: the guest bed (coins, a gem); a climb up toy towers on the right, and off the last
+// with gaps between, two slits in the left wall shooting arrows across together (a long safe gap between), across to the
+// right at the end (one slit in the end wall) to the way out in the end wall. Other ways: the guest bed (coins, a gem); a climb up toy towers on the right, and off the last
 // one the high road down the right side (the same arrows across it) to the way out.
 
 import * as THREE from 'three';
@@ -43,12 +43,11 @@ export function build(w: WingKit): WingResult {
     const start = w.world(-3.6, GALLERY.top, 22.6);
     const corner = w.world(GALLERY.x, GALLERY.top, GALLERY.turn);
     const traps: ArrowTrapDef[] = [
-        // (Down the left wall, across the line: a wave running along it.)
-        ...[25.5, 28.7, 31.9, 35.1].map((z, i): ArrowTrapDef => ({
-            at: [-HALF + 0.05, GALLERY.top + 0.9, z], direction: 'x', range: HALF * 2, period: 2.6, offset: i * 0.55, back: start })),
-        // (Out of the end wall, across the way to the door.)
-        ...[-0.3, 2.9].map((x, i): ArrowTrapDef => ({
-            at: [x, GALLERY.top + 0.9, LENGTH - 0.05], direction: '-z', range: 10, period: 2.2, offset: 0.4 + i * 0.7, back: corner })),
+        // (Down the left wall, across the line: two, firing together (one long safe gap between, the lines green).)
+        ...[27, 33].map((z): ArrowTrapDef => ({
+            at: [-HALF + 0.05, GALLERY.top + 0.9, z], direction: 'x', range: HALF * 2, period: 4.2, offset: 0, back: start })),
+        // (Out of the end wall, across the way to the door: one, out of step with the wall's.)
+        { at: [1.3, GALLERY.top + 0.9, LENGTH - 0.05], direction: '-z', range: 10, period: 4.2, offset: 2.1, back: corner },
     ];
     const arrows = new ArrowTraps(w.frame, traps, w.model('arrow_A'));
     w.sign('MIND THE ARROWS', GALLERY.x, 7, 23.8, Math.PI, 3);

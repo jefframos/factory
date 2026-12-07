@@ -57,7 +57,13 @@ export const BOULDERS = { radius: 0.65, speed: 4, every: 1.3, lanes: 3, knock: [
  * The arrow traps: how long an arrow is, how fast it flies, how long the slit glows before it fires, how long it stays
  * stuck in the far wall, and how close it must pass to hit.
  */
-export const ARROWS = { length: 1, speed: 11, warn: 0.6, stuck: 0.5, reach: 0.18, knock: [5, 3] };
+/** `beamWarn`: how long before firing its line (the laser) starts blinking (s; under the period). */
+export const ARROWS = { length: 1, speed: 11, warn: 0.6, beamWarn: 1.2, stuck: 0.5, reach: 0.18, knock: [5, 3] };
+/** The swinging axes (core's Pendulum): pivot to head (m), widest swing (rad), a swing there and back (s); a hit's shove
+ * (across, up). */
+export const PENDULUMS = { length: 3.6, amplitude: 1.05, period: 2.6, knock: [7, 4] };
+/** The stompers (core's Stomper): how high they're held (m), a cycle (s); a hit's shove (out, up). */
+export const STOMPERS = { rise: 2.6, period: 3.2, knock: [5, 5] };
 
 /** A hazard's hit: limp (the ragdoll) this long before back at its checkpoint. */
 export const KNOCK = { ragdoll: 1.2 };
@@ -66,6 +72,10 @@ export const KNOCK = { ragdoll: 1.2 };
 export const RUNNERS = { max: 3, every: [3, 7], speed: [0.85, 1.1], fail: 0.07, pause: 0.5, far: 45, behind: [2, 5],
     /** How often one turns up on a checkpoint (as if back from the lava) rather than behind you. */
     checkpoint: 0.45,
+    /** Where one turns up: within this of a checkpoint, of a step's middle (m). */
+    spread: [1.6, 4.5],
+    /** A jump's time in the air (s): at least, at most (the player's is about 0.7). */
+    air: [0.4, 0.75],
     /** In the sky hub: how long one wanders round (seconds) before it takes the teleporter. */
     wander: [8, 18] };
 
@@ -114,12 +124,15 @@ export const HUD_LANDSCAPE: HudLandscape = {
  * aiming `snapInset` in from its edge). */
 /** checkpointGate: a safe room's whole landing saves (and takes its trophy), not only touching the trophy; showGates:
  * those areas drawn (debug). */
-export const GAMEPLAY = { autoSnap: true, snapReach: 1.6, snapSpeed: 3.5, snapAngle: 0.8, snapInset: 0.45, checkpointGate: true, showGates: false };
+export const GAMEPLAY = {
+    /** Back from a death: the camera stays as it was (off: it turns round to the checkpoint's way on). */
+    keepCameraOnDeath: true, autoSnap: true, snapReach: 1.6, snapSpeed: 3.5, snapAngle: 0.8, snapInset: 0.45, checkpointGate: true, showGates: false };
 
 /** The timed chest under the wheel (core's RewardChest, as in mow and dig): coins it gives (by level), its size (px). */
 export const CHEST = { coins: (level: number): number => 60 + level * 15, size: 92 };
 
-export const FORGIVING = { coyoteTime: 0.22, jumpBuffer: 0.22, jumpCut: 0.5 };
+/** jumpCut: a jump let go early keeps this much of its rise (a tap hops a fair way: holding is never required). */
+export const FORGIVING = { coyoteTime: 0.22, jumpBuffer: 0.22, jumpCut: 0.72 };
 
 /** Keys to find: the rooms (numbers) whose last gem is a key, the first time through. */
 export const KEYS = { rooms: [2, 4, 6, 8, 10, 12] };
@@ -128,12 +141,20 @@ export const KEYS = { rooms: [2, 4, 6, 8, 10, 12] };
 export const GUIDE_ON = { stages: 3, until: 6 };
 
 export const LAVA_FX = {
+    /** The way signs: >>> on the runs' walls to the way out, and at the start to the shops and portals (off: none). */
+    wayArrows: true,
     /** The first rooms' arrow to the trophy (off: none). Off for now: the user found it confusing. */
     guide: false,
     /** The playroom ramp's boulders (off: none roll). */
     boulders: true,
     /** The bedroom gallery's arrow traps (off: none fire). */
     arrows: true,
+    /** The arrows' lines (lasers): faint when safe, blinking before they fire, red while they fly. */
+    arrowBeams: true,
+    /** The swinging axes (the kitchen). */
+    pendulums: true,
+    /** The stompers (the attic). */
+    stompers: true,
     /** The made-up other runners (off: none). */
     runners: true,
     /** Into a new wing, the camera eases round to look down it (off: it stays where you left it). */

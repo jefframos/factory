@@ -5,6 +5,7 @@
 
 import { ENTRY_X, TOYS, type WingKit, type WingResult } from '../Wing';
 import { EXITS } from '../House';
+import { stompers } from '../Traps';
 
 const LENGTH = 30;
 
@@ -41,5 +42,11 @@ export function build(w: WingKit): WingResult {
     w.decor('lamp_standing', -6.8, 0, 2);
     w.decor('pictureframe_large_A', -7.8, 4, 12, 1, false);
     w.decor('pictureframe_large_A', 0, 5, LENGTH - 0.05, 2, false);
-    return { spawn: w.world(ENTRY_X, landing, 1.2), heading: w.heading(0) };
+    // (Stompers: over the green block (jump on when it's up), and over the wide yellow one by the way out (run under it).
+    // A hit: back on the block before.)
+    const slams = stompers(w, [
+        { x: 4.4, z: 14, width: 2.2, depth: 2.2, top: 3.2, back: [4.8, 2.6, 10.6] },
+        { x: 6.4, z: 25.8, width: 2.6, depth: 2.6, top: 4.4, phase: 0.45, back: [4.6, 4.4, 21] },
+    ]);
+    return { spawn: w.world(ENTRY_X, landing, 1.2), heading: w.heading(0), hazards: [slams] };
 }

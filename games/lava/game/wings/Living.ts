@@ -1,5 +1,6 @@
-// Living.ts: the first wing, on from the hallway. It teaches: big tops, short gaps, nothing moving; then a long block, a
-// corridor to run (no gaps to fall through), across to the right and on through the doorway in the end wall. The way on is
+// Living.ts: the first wing, on from the hub. No gaps at all: a walkway on from the hub's floor (level with it), one low
+// step up to the corridor, across to the right and on through the doorway in the end wall: you can just walk to the
+// first door. The way on is
 // plain toy blocks only (the first rooms: easy to read); the furniture stands round the walls. Two other ways: off the third
 // block right, a cabinet (coins, a gem) and toy blocks up the right side to the doorway's block; off the corridor left, a
 // tall block to climb (coins) and down two more back to the corridor's end.
@@ -11,11 +12,10 @@ const LENGTH = 26;
 
 export function build(w: WingKit): WingResult {
     w.walls(LENGTH, { end: EXITS.living }, 'LIVING ROOM');
-    // (Where the couch, the low table, the armchair and a cabinet were: the same tops, the same gaps.)
-    w.hop(0.35, 2.2, 1.6, 3, 0.5, TOYS.blue);
-    w.hop(0.3, 5.3, 1.5, 2.4, 0.5, TOYS.yellow);
-    w.hop(0.6, 7.95, 1.8, 1.6, 0.5, TOYS.green);
-    w.hop(0, 10.3, 1, 2, 1, TOYS.purple);
+    // (The walkway: on from the hub's floor at its height, end to end with the step (they touch: nothing overlaps); the
+    // step up to the corridor (0.25: under the controller's step height, walked up).)
+    w.hop(0.3, 5.65, 2.4, 11.3, 0.5, TOYS.blue);
+    w.hop(0.3, 11.75, 2.4, 0.9, 0.75, TOYS.yellow);
     // (The corridor: one long block (blocks end to end would flicker where they meet), then right along to the doorway.)
     w.hop(0, 17.2, 2, 10, 1, TOYS.teal);
     w.hop(4.3, 21.8, 6.6, 2, 1, TOYS.teal);

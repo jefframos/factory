@@ -18,11 +18,13 @@ import { createCustomizationDemo } from '../character/game/CustomizationDemo';
 import { loadControlsAtlas, loadEconomyAtlas, loadUiAtlas } from '../character/customization/assets';
 import { WardrobeParts } from '../character/customization/parts';
 import { LavaTransition } from './game/LavaTransition';
-import { FRAMES, ROOM_NUMBER, SUMMIT_TROPHY, TROPHY_NUMBER } from './game/House';
+import { FRAMES, ROOM_COUNT, ROOM_NUMBER, SUMMIT_TROPHY, TROPHY_NUMBER } from './game/House';
 import { HubShop, type DrawIcon, type StandPrompt } from './game/HubShop';
 import { RoomSigns } from './game/RoomSigns';
-import { Portals, type PortalPrompt } from './game/Portals';
+import { PORTAL_WINGS, Portals, type PortalPrompt } from './game/Portals';
+import { BodyChoice } from './game/BodyChoice';
 import { LavaGuide } from './game/LavaGuide';
+import { WayArrows } from './game/WayArrows';
 import keyIcon from './assets/images/key.png?url';
 import { IconButton, MapViewer, snapshotMap, type MapSpot } from './game/MapSnapshot';
 import { Runners } from './game/Runners';
@@ -30,6 +32,7 @@ import { Ragdoll } from '../character/game/Ragdoll';
 import { Aura } from '../character/customization/Aura';
 import type { CustomizationPopup } from '../character/customization/Popup';
 import { createStoredEconomy } from '../character/economy/demo';
+import type { Economy } from '../character/economy/Economy';
 import { EconomyShop } from '../character/economy/EconomyShop';
 import { RewardWheel } from '../character/economy/RewardWheel';
 import { RewardFeedback } from '../character/economy/RewardFeedback';
@@ -147,7 +150,9 @@ async function start(): Promise<() => void> {
         },
     });
     const progress = new LavaProgress();
-    const dev = new URLSearchParams(location.search).has('debug');
+    // (?dev=1 as the other games, or ?debug: the debug panels, the map, the wardrobe's dev bits.)
+    const params = new URLSearchParams(location.search);
+    const dev = Boolean(params.get('dev') || params.get('debug') || params.has('debug'));
 
     // ---- the 3D world ----
     const canvas = element('world', HTMLCanvasElement);
@@ -185,6 +190,8 @@ async function start(): Promise<() => void> {
     const cornerOptions = { get cornerCamera() { return LAVA_FX.cornerCamera; }, get cornerRate() { return CAMERA.turnRate; } };
     let character: CharacterInstance | undefined;
     let wardrobePopup: CustomizationPopup | undefined;
+    /** The first time: boy or girl (over everything till picked). */
+    let bodyChoice: BodyChoice | undefined;
     let economyShop: EconomyShop | undefined;
     let rewardWheel: RewardWheel | undefined;
     let chestOpening: ChestOpening | undefined;
@@ -196,11 +203,16 @@ async function start(): Promise<() => void> {
     /** The MAP button, once there (a press on it doesn't turn the camera). */
     const hudExtras: PIXI.Container[] = [];
     let onWardrobePad = false;
+    /** Into the lava or knocked out: the respawn coming keeps the camera as it was. */
+    let died = false;
+    /** The furthest room the camera's turned round for this run: going back into one you've been in (after a death)
+     * never turns it again. A portal or home: from there. */
+    let turnedFor = 0;
     let pagePaused = false;
     let disposed = false;
     const look: CharacterLook = {};
     const aura = new Aura(scene);
-    const popupOpen = () => !!wardrobePopup?.isOpen || !!economyShop?.isOpen || !!rewardWheel?.isOpen || !!chestOpening?.isOpen;
+    const popupOpen = () => !!bodyChoice?.isOpen || !!wardrobePopup?.isOpen || !!economyShop?.isOpen || !!rewardWheel?.isOpen || !!chestOpening?.isOpen;
     const paused = () => mapOpen || platformPaused || pagePaused || !!gameplay?.adPlaying || hud.controlsOpen || popupOpen();
 
     const tryJump = () => { if (input.enabled && !character?.busy && !course?.frozen) controller.jump(); };
@@ -254,7 +266,7 @@ async function start(): Promise<() => void> {
     hudCanvas.addEventListener('pointerup', event => { if (hud.containsPoint(event.clientX, event.clientY)) audio.play('click'); }, options);
 
     const applyModals = () => {
-        const blocked = platformPaused || pagePaused || !!gameplay?.adPlaying || hud.controlsOpen || !!wardrobePopup?.blocksGameplay
+        const blocked = platformPaused || pagePaused || !!gameplay?.adPlaying || hud.controlsOpen || !!bodyChoice?.isOpen || !!wardrobePopup?.blocksGameplay
             || !!economyShop?.isOpen || !!rewardWheel?.isOpen || !!chestOpening?.isOpen;
         input.enabled = !blocked;
         hud.setModal(blocked, !!chestOpening?.revealing && !rewardWheel?.isOpen && !economyShop?.isOpen && !wardrobePopup?.isOpen);
@@ -513,6 +525,7 @@ async function start(): Promise<() => void> {
                 title: summit ? 'SUMMIT! GOLD TROPHY' : `CHECKPOINT ${stage}!`, icon: 'Economy_Trophy', confetti: true }));
         },
         knocked: (push) => {
+            died = true;
             audio.play('burn');
             character?.cancelAction();
             endRagdoll();
@@ -530,6 +543,7 @@ async function start(): Promise<() => void> {
             gsap.fromTo(flash, { alpha: 0.5 }, { alpha: 0, duration: 0.5, ease: 'power2.out' });
         },
         burned: () => {
+            died = true;
             audio.play('burn');
             if (LAVA_FX.sizzle) audio.play('sizzle');
             character?.cancelAction();
@@ -542,8 +556,18 @@ async function start(): Promise<() => void> {
         respawned: () => {
             endRagdoll();
             respawnFx.play(controller.position);
-            // (No snap round: it eases to face the way on, and a drag stops that at once.)
-            corner.reset(course?.roomAt(controller.position.x, controller.position.z) ?? 0, controller.heading, cornerOptions);
+            const room = course?.roomAt(controller.position.x, controller.position.z) ?? 0;
+            if (!died || !GAMEPLAY.keepCameraOnDeath) turnedFor = room;
+            if (died && GAMEPLAY.keepCameraOnDeath) {
+                // (Back after the lava or a knock: the camera keeps looking the way it was (a turn each time lost you);
+                // you face that way too.)
+                controller.teleport(controller.position.clone(), cameraRig.yaw);
+                corner.reset(room, undefined, cornerOptions);
+            } else {
+                // (Somewhere new (a portal, home): no snap round, it eases to face the way on; a drag stops that at once.)
+                corner.reset(room, controller.heading, cornerOptions);
+            }
+            died = false;
             cameraRig.update(controller.position, controller.heading, 0, physics.statics, true);
         },
         hubUnlocked: () => progress.skyHub,
@@ -587,8 +611,12 @@ async function start(): Promise<() => void> {
         const spots = course!.standSpots(wing);
         if (spots) hubShop!.addCourseStands(wing, TROPHY_NUMBER[wing], spots);
     };
-    course.onWing = wing => { addRoomSign(wing); addCourseStands(wing); };
+    // (The way signs: >>> on the runs' walls to the way out; at the start, to the shops and the portals.)
+    const wayArrows = new WayArrows(reportError);
+    scene.add(wayArrows.view);
+    course.onWing = wing => { addRoomSign(wing); addCourseStands(wing); wayArrows.addWing(wing, course!.route); };
     addRoomSign(0);
+    wayArrows.addWing(0, course.route);
     // (The portal hall: ten portals up the house, a key each; the key stands.)
     const portals = new Portals({
         economy, bestRoom: () => progress.bestRoom, skyHub: () => progress.skyHub, drawIcon, report: reportError,
@@ -621,6 +649,20 @@ async function start(): Promise<() => void> {
     hud.progression.set('secondary', { value: 0, max: 100, label: roomLabel }, false);
     DebugOverlay.instance.initialize(dev, 'lava');
     buildDebug({ cameraRig, camera, hud, applyLevel, progress, collect: (count) => { for (const level of progress.collect(count)) levelUp(level); } });
+    buildDevPanel({
+        economy, progress, report: reportError,
+        portal: async wing => {
+            const went = await course!.goTo(wing);
+            if (went && LAVA_FX.respawnFx) respawnFx.play(controller.position);
+        },
+        resetCamera: () => {
+            cameraRig.distance = CAMERA.distance;
+            cameraRig.pitch = CAMERA.pitch;
+            corner.reset(course?.roomAt(controller.position.x, controller.position.z) ?? 0, controller.heading, cornerOptions);
+            cameraRig.update(controller.position, controller.heading, 0, physics.statics, true);
+        },
+        saves: [ECONOMY_KEY, PROGRESS_KEY, `${NAMESPACE}.wardrobe.v1.${blockPack.id}`],
+    });
 
     const resize = () => {
         renderer.setSize(window.innerWidth, window.innerHeight, false);
@@ -866,6 +908,8 @@ async function start(): Promise<() => void> {
         hubShop!.beams = LAVA_FX.shopBeams;
         hubShop!.update(delta, controller.position, !stopped && !burning && !popupOpen());
         portals.update(delta, controller.position, !stopped && !burning && !popupOpen());
+        wayArrows.view.visible = LAVA_FX.wayArrows;
+        if (LAVA_FX.wayArrows && !stopped) wayArrows.update(delta);
         if (LAVA_FX.guide && !stopped && course!.stage <= GUIDE_ON.stages && progress.bestRoom <= GUIDE_ON.until) {
             // (In the hub (the first room's trophy isn't built yet): the way into the first room.)
             const inHub = course!.roomAt(controller.position.x, controller.position.z) === 0;
@@ -916,7 +960,11 @@ async function start(): Promise<() => void> {
         sun.target.position.copy(renderPosition);
         // (Into a new wing: the camera eases round to look down it.)
         const room = course!.roomAt(renderPosition.x, renderPosition.z);
-        if (room > 0) corner.enter(room, FRAMES[room - 1].turns * Math.PI / 2, cornerOptions);
+        // (Only a room further on than any yet this run: back into one after a death, the camera stays yours.)
+        if (room > turnedFor) {
+            turnedFor = room;
+            corner.enter(room, FRAMES[room - 1].turns * Math.PI / 2, cornerOptions);
+        }
         if (!stopped) {
             corner.update(cameraRig, delta, cornerOptions);
             cameraRig.update(renderPosition, heading, delta, physics.statics, false, controller.mode !== 'air');
@@ -976,10 +1024,26 @@ async function start(): Promise<() => void> {
         // (The map (it jumps you about): dev only.)
         mapButton.visible = dev && !popupOpen();
         mapViewer.update();
+        if (bodyChoice && !bodyChoice.isOpen) { bodyChoice = undefined; syncModals(); }
+        bodyChoice?.update();
         transition?.update();
         if (++frames === 2) void transition?.reveal().then(() => { transition = undefined; });
         frame = requestAnimationFrame(tick);
     };
+    // (The first time: boy or girl. Picking wears that body's free starter look (the wardrobe's body item: saved
+    // with the outfit), and it's never asked again.)
+    if (!progress.body) {
+        bodyChoice = await BodyChoice.create(blockPack, () => hud.app.screen, async body => {
+            const wardrobe = wardrobePopup!.wardrobe;
+            const item = wardrobe.items.find(item => item.section === 'body' && item.look.body === body && !item.hidden);
+            if (item && !wardrobe.wearing(item)) await wardrobe.equip(item);
+            progress.chooseBody(body);
+            if (LAVA_FX.interactSounds) audio.play('pop');
+        }, reportError);
+        hud.app.stage.addChild(bodyChoice.view);
+        bodyChoice.update();
+        syncModals();
+    }
     frame = requestAnimationFrame(tick);
 
     return () => {
@@ -1018,6 +1082,53 @@ async function start(): Promise<() => void> {
         hud.dispose();
         audio.dispose();
     };
+}
+
+/**
+ * ?dev=1 (or ?debug): the Dev panel first: money (each currency up), progress (rooms reached: the portals; levels),
+ * a portal to each checkpoint, the camera back to the start's, and every save wiped (a fresh player; the page reloads).
+ */
+function buildDevPanel(on: {
+    economy: Economy; progress: LavaProgress; report(error: unknown): void;
+    portal(wing: number): Promise<void>; resetCamera(): void; saves: readonly string[];
+}): void {
+    const { economy, progress } = on;
+    const panel = DebugOverlay.instance.panel('Dev', { id: 'lava.dev' });
+    let receipt = 0;
+    const give = (currencies: Record<string, number>) =>
+        void economy.grant(`dev-${Date.now()}-${receipt++}`, { currencies }).catch(on.report);
+
+    const money = panel.folder('Economy');
+    money.monitor('Balance', () => ['coins', 'cash', 'gems', 'keys'].map(id => `${id} ${economy.balance(id)}`).join(', '));
+    money.button('+1000 coins', () => give({ coins: 1000 }));
+    money.button('+100 cash', () => give({ cash: 100 }));
+    money.button('+50 gems', () => give({ gems: 50 }));
+    money.button('+5 keys', () => give({ keys: 5 }));
+    money.button('Lots of everything', () => give({ coins: 100000, cash: 10000, gems: 5000, keys: 50 }));
+
+    const run = panel.folder('Progress');
+    run.monitor('Now', () => `best room ${progress.bestRoom}/${ROOM_COUNT}, level ${progress.level}, runs ${progress.runs}`);
+    run.button('Every room reached (all portals can open)', () => { progress.reachRoom(ROOM_COUNT); });
+
+    const travel = panel.folder('Portal to', { collapsed: true });
+    for (const wing of PORTAL_WINGS) {
+        travel.button(`Before room ${ROOM_NUMBER[wing + 1]}`, () => void on.portal(wing).catch(on.report));
+    }
+
+    const view = panel.folder('Camera');
+    view.toggle(GAMEPLAY, 'keepCameraOnDeath', { label: 'Keep the camera on a death' });
+    view.toggle(LAVA_FX, 'cornerCamera', { label: 'Turn with the rooms' });
+    view.button('Camera back to the start (distance, pitch)', () => on.resetCamera());
+
+    const saves = panel.folder('Saves');
+    saves.button('Wipe all saves (economy, progress, wardrobe) and reload', () => {
+        for (const key of on.saves) {
+            SaveStorage.removeItem(key);
+            localStorage.removeItem(key);
+        }
+        // (A beat for the platform's own storage to take the removals.)
+        window.setTimeout(() => location.reload(), 400);
+    });
 }
 
 /** ?debug: every effect's switch (one per row), and coins to test the levels. */

@@ -16,7 +16,8 @@ const POP = { rise: 70, seconds: 0.75 };
 
 export class LevelFx {
     public readonly view = new PIXI.Container();
-    private current?: PIXI.Container;
+    /** Ends the banner up now (its tweens stopped, it destroyed). */
+    private endBanner?: () => void;
 
     public constructor(private readonly parts: WardrobeParts, private readonly screen: () => PIXI.Rectangle) {
         this.view.eventMode = 'none';
@@ -41,9 +42,16 @@ export class LevelFx {
         const at = new PIXI.Point(width / 2, height * 0.3);
         middle(at);
         if (!LAVA_FX.levelBanner) return;
-        this.current?.destroy({ children: true });
+        // (One at a time: the one before goes, its tweens stopped first (a tween on a destroyed one throws every frame).)
+        this.endBanner?.();
         const banner = new PIXI.Container();
-        this.current = banner;
+        const tweens: gsap.core.Animation[] = [];
+        const end = () => {
+            for (const tween of tweens) tween.kill();
+            if (this.endBanner === end) this.endBanner = undefined;
+            banner.destroy({ children: true });
+        };
+        this.endBanner = end;
         banner.position.copyFrom(at);
         const fit = Math.min(1, (width * 0.92) / BANNER.width);
         const rays = this.parts.sprite('Image_Effect_Rotate', 420);
@@ -74,18 +82,19 @@ export class LevelFx {
                 chip.addChild(back, art, text);
                 chips.addChild(chip);
                 chip.scale.set(0);
-                gsap.to(chip.scale, { x: 1, y: 1, duration: 0.35, delay: 0.25 + i * 0.12, ease: 'back.out(2.5)' });
+                tweens.push(gsap.to(chip.scale, { x: 1, y: 1, duration: 0.35, delay: 0.25 + i * 0.12, ease: 'back.out(2.5)' }));
             });
         banner.addChild(rays, ribbon, title, chips);
         this.view.addChild(banner);
         banner.scale.set(0.2 * fit);
-        gsap.to(rays, { rotation: Math.PI, duration: LEVELS.banner + 0.6, ease: 'none' });
-        gsap.timeline({ onComplete: () => { if (this.current === banner) this.current = undefined; banner.destroy({ children: true }); } })
+        tweens.push(gsap.to(rays, { rotation: Math.PI, duration: LEVELS.banner + 0.6, ease: 'none' }));
+        tweens.push(gsap.timeline({ onComplete: end })
             .to(banner.scale, { x: fit, y: fit, duration: 0.4, ease: 'back.out(2.2)' })
-            .to(banner, { y: at.y - 40, alpha: 0, duration: 0.4, ease: 'power2.in' }, LEVELS.banner);
+            .to(banner, { y: at.y - 40, alpha: 0, duration: 0.4, ease: 'power2.in' }, LEVELS.banner));
     }
 
     public dispose(): void {
+        this.endBanner?.();
         gsap.killTweensOf(this.view);
         this.view.destroy({ children: true });
     }
