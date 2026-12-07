@@ -6,6 +6,7 @@
 
 import * as PIXI from 'pixi.js';
 import * as THREE from 'three';
+import gsap from 'gsap';
 import type { CharacterPack } from '../../character/packs/types';
 import { bodyDefaults } from '../../character/packs/block/defaults';
 import { defaults } from '../../character/customization/catalog';
@@ -59,6 +60,7 @@ export class BodyChoice {
     private readonly cards: { body: Body; view: PIXI.Container }[] = [];
     private size = '';
     private busy = false;
+    private readonly animations: gsap.core.Animation[] = [];
 
     private constructor(private readonly screen: () => PIXI.Rectangle, private readonly picked: (body: Body) => Promise<void>,
         pictures: Record<Body, HTMLCanvasElement>, private readonly report: (error: unknown) => void) {
@@ -99,23 +101,28 @@ export class BodyChoice {
 
     public destroy(): void {
         this.isOpen = false;
+        for (const animation of this.animations) animation.kill();
         this.view.destroy({ children: true, texture: true, baseTexture: true });
     }
 
-    /** A card: white, a dark rim, the picture, its word on the band; its middle at (0, 0). */
+    /** A blue/pink card, a dark rim, the picture, its word on the band; its middle at (0, 0). */
     private card(body: Body, picture: HTMLCanvasElement): PIXI.Container {
         const { card: width } = BODY_CHOICE;
         const height = width * 1.42, band = 74, color = BODY_CHOICE.colors[body];
         const view = new PIXI.Container();
         const back = new PIXI.Graphics()
-            .lineStyle(8, 0x241d18).beginFill(0xffffff).drawRoundedRect(-width / 2, -height / 2, width, height, 34).endFill()
-            .lineStyle(0).beginFill(color, 0.18).drawRoundedRect(-width / 2 + 10, -height / 2 + 10, width - 20, height - band - 30, 26).endFill()
+            .lineStyle(8, 0x241d18).beginFill(color).drawRoundedRect(-width / 2, -height / 2, width, height, 34).endFill()
+            .lineStyle(0).beginFill(0xffffff, 0.2).drawRoundedRect(-width / 2 + 10, -height / 2 + 10, width - 20, height - band - 30, 26).endFill()
             .lineStyle(6, 0x241d18).beginFill(color).drawRoundedRect(-width / 2 + 14, height / 2 - band - 14, width - 28, band, 26).endFill();
         const sprite = new PIXI.Sprite(PIXI.Texture.from(picture));
         sprite.anchor.set(0.5, 1);
         const room = height - band - 40;
         sprite.scale.set(Math.min((width - 24) / picture.width, room / picture.height));
         sprite.position.set(0, height / 2 - band - 22);
+        if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            this.animations.push(gsap.to(sprite, { y: sprite.y - 10, rotation: body === 'boy' ? 0.025 : -0.025,
+                duration: 1.1, repeat: -1, yoyo: true, ease: 'sine.inOut', delay: body === 'boy' ? 0 : 0.3 }));
+        }
         const word = new PIXI.Text(body.toUpperCase(), { fontFamily: FONT, fontSize: 46, fill: 0xffffff, stroke: 0x241d18, strokeThickness: 8 });
         word.anchor.set(0.5);
         word.position.set(0, height / 2 - 14 - band / 2);

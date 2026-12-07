@@ -60,6 +60,8 @@ export class CameraRig {
     public yaw = Math.PI;
     public pitch = 0.32;
     public surfaces?: MeshCollision;
+    /** Accepted manual look travel in pixels, excluding automatic camera turns. */
+    public lookTravel = 0;
     private readonly rear = new RearCamera();
     private readonly target = new THREE.Vector3();
     private readonly look = new THREE.Vector3();
@@ -84,11 +86,13 @@ export class CameraRig {
         }, options);
         window.addEventListener('pointermove', (event) => {
             if (this.mouseCaptured || event.pointerId !== this.dragging || blocked()) return;
+            this.lookTravel += Math.hypot(event.movementX, event.movementY);
             this.yaw -= event.movementX * this.limits.yawSpeed;
             this.pitch = this.clampPitch(this.pitch + event.movementY * this.limits.pitchSpeed);
         }, options);
         document.addEventListener('mousemove', (event) => {
             if (!this.mouseCaptured || blocked()) return;
+            this.lookTravel += Math.hypot(event.movementX, event.movementY);
             this.yaw -= event.movementX * this.limits.yawSpeed;
             this.pitch = this.clampPitch(this.pitch + event.movementY * this.limits.pitchSpeed);
         }, options);

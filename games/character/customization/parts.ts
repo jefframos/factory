@@ -40,7 +40,7 @@ export class WardrobeParts {
     }
     public ribbonTitle(label: string, panelWidth: number, ribbonY: number, color: 'Purple' | 'Orange' | 'Yellow' | 'Sky' = 'Purple',
         width = Math.min(440, panelWidth - 170)): { ribbon: PIXI.NineSlicePlane; title: PIXI.Text } {
-        const ribbon = this.frame(`Title_Ribbon01_${color}`, [150, 25, 150, 55], width, 74, 0.5);
+        const ribbon = this.frame(`Title_Ribbon01_${color}`, [150, 0, 150, 0], width, 74, 0.5);
         ribbon.position.set((panelWidth - width) / 2, ribbonY);
         const title = this.text(label, 36, 0xffffff, width - 120);
         title.position.set(panelWidth / 2, ribbonY + 34);

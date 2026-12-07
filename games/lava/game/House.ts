@@ -14,6 +14,7 @@ import { SAFE_LENGTH, type SafeRoomDef } from './wings/SafeRoomDef';
 import { KEYS } from './LavaConfig';
 import { roomExit, roomHeights, roomModels, type RoomData } from './wings/RoomJson';
 import housePlan from '../rooms/house.json';
+import { scoreRoom } from '../web/public/score.js';
 
 const urls = import.meta.glob<string>('../assets/models/house/*.glb', { query: '?url', import: 'default' });
 const cache = new Map<string, Promise<THREE.Object3D>>();
@@ -70,6 +71,7 @@ const layout = (id: string): RoomData => {
 };
 /** The plan's rooms, in order. */
 export const PLAN_ROOMS = (housePlan as HousePlan).rooms;
+export const ROOM_DIFFICULTIES: readonly number[] = PLAN_ROOMS.map(plan => scoreRoom(layout(plan.layout)).score);
 
 /**
  * The rooms in order: each of the plan's rooms (built from its layout, RoomJson.ts), then its corridor (a safe room: the

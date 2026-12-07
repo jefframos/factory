@@ -1,7 +1,7 @@
 // LevelFx.ts
 //
-// What makes collecting feel good: "+N" popping over each pickup (bigger in a streak), the LEVEL UP banner (rays turning
-// behind it, the level, how much faster and higher you are now), and in the world a ring and sparks bursting round the
+// What makes collecting feel good: "+N" popping over each pickup (bigger in a streak), a compact LEVEL UP notice
+// (the level, how much faster and higher you are now), and in the world a ring and sparks bursting round the
 // player. Each has its switch in LAVA_FX.
 
 import * as PIXI from 'pixi.js';
@@ -11,7 +11,7 @@ import type { WardrobeParts } from '../../character/customization/parts';
 import { LAVA_FX, LEVELS } from './LavaConfig';
 
 /** The banner's size and look; the pops' rise. */
-const BANNER = { width: 540, height: 118, title: 64, stat: 30, chip: { width: 230, height: 62, gap: 18, icon: 40 } };
+const BANNER = { width: 360, height: 66, title: 36, stat: 18, chip: { width: 156, height: 34, gap: 10, icon: 24 } };
 const POP = { rise: 70, seconds: 0.75 };
 
 export class LevelFx {
@@ -39,7 +39,9 @@ export class LevelFx {
     /** The LEVEL UP banner for `level`; `middle` gets where its centre is (for the bonus coins to fly from). */
     public banner(level: number, middle: (at: PIXI.Point) => void): void {
         const { width, height } = this.screen();
-        const at = new PIXI.Point(width / 2, height * 0.3);
+        const totalHeight = BANNER.height + 8 + BANNER.chip.height;
+        const fit = Math.min(1, (width * 0.72) / BANNER.width, (height * 0.16) / totalHeight);
+        const at = new PIXI.Point(width / 2, height * 0.14 + BANNER.height * fit / 2);
         middle(at);
         if (!LAVA_FX.levelBanner) return;
         // (One at a time: the one before goes, its tweens stopped first (a tween on a destroyed one throws every frame).)
@@ -53,19 +55,15 @@ export class LevelFx {
         };
         this.endBanner = end;
         banner.position.copyFrom(at);
-        const fit = Math.min(1, (width * 0.92) / BANNER.width);
-        const rays = this.parts.sprite('Image_Effect_Rotate', 420);
-        rays.alpha = 0.7;
-        rays.tint = 0xffe27a;
         // (The package's ribbon slices: parts.ribbonTitle's.)
-        const ribbon = this.parts.frame('Title_Ribbon01_Yellow', [150, 25, 150, 55], BANNER.width, BANNER.height, 0.5);
+        const ribbon = this.parts.frame('Title_Ribbon01_Yellow', [150, 0, 150, 0], BANNER.width, BANNER.height, 0.5);
         ribbon.position.set(-BANNER.width / 2, -BANNER.height / 2);
-        const title = this.parts.text(`LEVEL ${level}!`, BANNER.title, 0xffffff, BANNER.width - 150);
+        const title = this.parts.text(`LEVEL ${level}!`, BANNER.title, 0xffffff, BANNER.width - 90);
         title.y = -BANNER.height / 2 + BANNER.height * 0.46;
         const steps = Math.min(level, LEVELS.cap) - 1;
         const capped = level >= LEVELS.cap;
         const chips = new PIXI.Container();
-        chips.y = BANNER.height / 2 + BANNER.chip.height / 2 + 10;
+        chips.y = BANNER.height / 2 + BANNER.chip.height / 2 + 8;
         [['PictoIcon_Boots', capped ? 'MAX SPEED' : `SPEED +${Math.round(LEVELS.speedPer * steps * 100)}%`],
             ['PictoIcon_Arrow_Up', capped ? 'MAX JUMP' : `JUMP +${Math.round(LEVELS.jumpPer * steps * 100)}%`]]
             .forEach(([icon, words], i) => {
@@ -76,21 +74,20 @@ export class LevelFx {
                 back.alpha = 0.92;
                 back.position.set(-BANNER.chip.width / 2, -BANNER.chip.height / 2);
                 const art = this.parts.sprite(icon, BANNER.chip.icon);
-                art.x = -BANNER.chip.width / 2 + 32;
-                const text = this.parts.text(words, BANNER.stat, 0x9dffb0, BANNER.chip.width - 70);
-                text.x = 22;
+                art.x = -BANNER.chip.width / 2 + 20;
+                const text = this.parts.text(words, BANNER.stat, 0x9dffb0, BANNER.chip.width - 46);
+                text.x = 15;
                 chip.addChild(back, art, text);
                 chips.addChild(chip);
                 chip.scale.set(0);
-                tweens.push(gsap.to(chip.scale, { x: 1, y: 1, duration: 0.35, delay: 0.25 + i * 0.12, ease: 'back.out(2.5)' }));
+                tweens.push(gsap.to(chip.scale, { x: 1, y: 1, duration: 0.2, delay: 0.15 + i * 0.08, ease: 'power2.out' }));
             });
-        banner.addChild(rays, ribbon, title, chips);
+        banner.addChild(ribbon, title, chips);
         this.view.addChild(banner);
         banner.scale.set(0.2 * fit);
-        tweens.push(gsap.to(rays, { rotation: Math.PI, duration: LEVELS.banner + 0.6, ease: 'none' }));
         tweens.push(gsap.timeline({ onComplete: end })
-            .to(banner.scale, { x: fit, y: fit, duration: 0.4, ease: 'back.out(2.2)' })
-            .to(banner, { y: at.y - 40, alpha: 0, duration: 0.4, ease: 'power2.in' }, LEVELS.banner));
+            .to(banner.scale, { x: fit, y: fit, duration: 0.2, ease: 'power2.out' })
+            .to(banner, { y: at.y - 12, alpha: 0, duration: 0.25, ease: 'power2.in' }, LEVELS.banner));
     }
 
     public dispose(): void {

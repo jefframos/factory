@@ -40,7 +40,6 @@ export class EconomyShop {
     private size = '';
     private refreshed = '';
     private drag?: { pointer: number; y: number; start: number; moved: boolean };
-    private readonly lanePositions = new Map<string, number>();
     private readonly abort = new AbortController();
 
     public constructor(public readonly economy: Economy, private readonly mount: PopupMount, private readonly options: EconomyShopOptions) {
@@ -57,8 +56,9 @@ export class EconomyShop {
         const lane = laneId ? this.economy.config.lanes.find(l => l.id === laneId)
             : this.economy.config.lanes.find(l => l.currency === currency) ?? this.economy.config.lanes[0];
         if (!lane) throw new Error('Unknown or empty economy shop section');
+        if (this.section !== lane.id) this.scroll = 0;
         this.section = lane.id;
-        if (this.isOpen) { this.jump(lane.id); return; }
+        if (this.isOpen) { if (this.parts) this.build(); return; }
         const token = ++this.token;
         this.isOpen = true;
         this.closeRequested = false;
@@ -69,7 +69,6 @@ export class EconomyShop {
             this.parts = new WardrobeParts(await loadEconomyAtlas());
             if (token !== this.token || !this.isOpen) return;
             this.build();
-            this.jump(lane.id);
         } catch (error) {
             this.close();
             this.economy.host.report(error);
@@ -139,7 +138,7 @@ export class EconomyShop {
         close.hitArea = new PIXI.Rectangle(-closeHit, -closeHit, closeHit * 2, closeHit * 2);
         close.position.set(this.width - 40, 38);
         this.panel.addChild(close);
-        const columns = Math.min(3, this.economy.config.currencies.length);
+        const columns = this.economy.config.currencies.length;
         const balanceWidth = (this.width - 40) / columns;
         this.economy.config.currencies.forEach((currency, index) => {
             const x = 20 + balanceWidth * (index % columns + 0.5), y = 93 + Math.floor(index / columns) * 55;
@@ -158,32 +157,36 @@ export class EconomyShop {
         this.economy.config.lanes.forEach((lane, index) => {
             const label = lane.tabLabel ?? lane.title;
             this.button(this.panel, `lane:${lane.id}`, 18 + tabWidth * (index + 0.5), tabsY + 10, tabWidth - 7, 72,
-                lane.id === this.section ? 'Yellow' : 'Purple', label, () => { this.section = lane.id; this.jump(lane.id); this.build(); }, 24);
+                lane.id === this.section ? 'Yellow' : 'Purple', label, () => { this.section = lane.id; this.scroll = 0; this.build(); }, 24);
         });
         this.gridTop = tabsY + 60;
         this.gridHeight = this.height - this.gridTop - 63;
         this.mask.clear().beginFill(0xffffff).drawRect(14, this.gridTop, this.width - 28, this.gridHeight).endFill();
         this.content.mask = this.mask;
         this.panel.addChild(this.mask, this.content, this.scrollbar);
-        const cardColumns = 3, gap = 12, cardWidth = (this.width - 44 - gap * (cardColumns - 1)) / cardColumns;
+        const cardColumns = 3, gap = 12, cardHeight = 302;
+        const cardWidth = Math.min(280, (this.width - 44 - gap * (cardColumns - 1)) / cardColumns);
         let y = 0;
-        this.lanePositions.clear();
-        for (const lane of this.economy.config.lanes) {
-            this.lanePositions.set(lane.id, y);
+        for (const lane of this.economy.config.lanes.filter(lane => lane.id === this.section)) {
             const heading = ui.text(lane.title, 30, 0xffe6a3, this.width - 50);
             heading.anchor.x = 0;
-            heading.position.set(22, y + 24);
+            heading.position.set(22, y + 20);
             const subtitle = ui.text(lane.subtitle, 20, 0xffe9cf, this.width - 50);
             subtitle.anchor.x = 0;
-            subtitle.position.set(22, y + 53);
+            subtitle.position.set(22, y + 46);
             this.content.addChild(heading, subtitle);
-            y += 80;
+            y += 66;
             lane.offers.forEach((offer, index) => {
-                const card = this.offerCard(offer, cardWidth, 340);
-                card.position.set(22 + index % cardColumns * (cardWidth + gap), y + Math.floor(index / cardColumns) * 354);
+                const card = this.offerCard(offer, cardWidth, cardHeight);
+                const rowStart = Math.floor(index / cardColumns) * cardColumns;
+                const count = Math.min(cardColumns, lane.offers.length - rowStart);
+                const left = (this.width - count * cardWidth - (count - 1) * gap) / 2;
+                card.position.set(left + index % cardColumns * (cardWidth + gap),
+                    y + Math.floor(index / cardColumns) * (cardHeight + gap));
                 this.content.addChild(card);
             });
-            y += Math.ceil(lane.offers.length / cardColumns) * 354 + 14;
+            const rows = Math.ceil(lane.offers.length / cardColumns);
+            y += rows * (cardHeight + gap) - (rows ? gap : 0) + 10;
         }
         this.scrollMax = Math.max(0, y - this.gridHeight);
         this.setScroll(this.scroll);
@@ -197,7 +200,7 @@ export class EconomyShop {
         this.panel.on('pointerdown', (event: PIXI.FederatedPointerEvent) => {
             event.stopPropagation();
             const point = this.panel.toLocal(event.global);
-            if (point.y >= this.gridTop && point.y <= this.gridTop + this.gridHeight) {
+            if (this.scrollMax > 0 && point.y >= this.gridTop && point.y <= this.gridTop + this.gridHeight) {
                 this.drag = { pointer: event.pointerId, y: point.y, start: this.scroll, moved: false };
             }
         });
@@ -225,15 +228,13 @@ export class EconomyShop {
         card.addChild(frame);
         const tag = ui.text(offer.featured ?? (offer.chest ? 'TIMED REWARD' : 'REWARD PACK'), 17, 0xffe292, width - 18);
         tag.position.set(width / 2, 19);
-        const icon = ui.sprite(offer.icon, 90);
-        icon.position.set(width / 2, 83);
-        const title = ui.text(offer.title, 26, 0xffffff, width - 18);
-        title.position.set(width / 2, 143);
-        const description = ui.text(offer.description, 20, 0xffefda);
-        description.style.wordWrap = true;
-        description.style.wordWrapWidth = width - 24;
+        const icon = ui.sprite(offer.icon, 62);
+        icon.position.set(width / 2, 60);
+        const title = ui.text(offer.title, 24, 0xffffff, width - 18);
+        title.position.set(width / 2, 105);
+        const description = ui.text(offer.description, 18, 0xffefda, width - 24);
         description.style.align = 'center';
-        description.position.set(width / 2, 184);
+        description.position.set(width / 2, 133);
         const rewards = [
             ...Object.entries(offer.reward.currencies ?? {}).map(([id, amount]) => ({
                 amount: `+${formatBalance(amount)}`, icon: this.economy.config.currencies.find(c => c.id === id)!.icon,
@@ -246,9 +247,9 @@ export class EconomyShop {
             const size = (width - 16) / rewards.length;
             const x = 8 + size * (index + 0.5);
             const art = ui.sprite(reward.icon, 28);
-            art.position.set(x - size * 0.27, 229);
+            art.position.set(x - size * 0.27, 160);
             const text = ui.text(reward.amount, 20, 0xffefbc, size * 0.65);
-            text.position.set(x + size * 0.15, 229);
+            text.position.set(x + size * 0.15, 160);
             card.addChild(art, text);
         });
         let label: string, detail = '', run: () => Promise<void>;
@@ -284,23 +285,23 @@ export class EconomyShop {
         }
         const info = ui.text(detail, 18, 0xffdf8e, width - 14);
         info.name = `offer-progress:${offer.id}`;
-        info.position.set(width / 2, 265);
+        info.position.set(width / 2, 186);
         if ('ads' in offer.price && !claimed) {
             const ratio = this.economy.progress(offer.id) / offer.price.ads;
-            const progress = new PIXI.Graphics().beginFill(0x282134).drawRoundedRect(12, 278, width - 24, 8, 4).endFill();
-            if (ratio) progress.beginFill(0x82ec96).drawRoundedRect(12, 278, (width - 24) * ratio, 8, 4).endFill();
+            const progress = new PIXI.Graphics().beginFill(0x282134).drawRoundedRect(12, 199, width - 24, 5, 2).endFill();
+            if (ratio) progress.beginFill(0x82ec96).drawRoundedRect(12, 199, (width - 24) * ratio, 5, 2).endFill();
             card.addChild(progress);
         }
         card.addChild(tag, icon, title, description, info);
-        this.button(card, `offer:${offer.id}`, width / 2, 311, width - 18, 45, claimed ? 'Green' : offer.chest ? 'Yellow' : 'Green', label,
+        this.button(card, `offer:${offer.id}`, width / 2, height - 48, width - 32, 76, claimed ? 'Green' : offer.chest ? 'Yellow' : 'Green', label,
             () => { if (!this.drag?.moved) void this.operation(run); }, 22);
         const action = card.getChildByName<PIXI.Container>(`offer:${offer.id}`)!;
         if (!claimed && ('ads' in offer.price || offer.chest?.skipWithAd && this.economy.remaining(offer.id) > 0)) {
             const video = ui.sprite('ItemIcon_Video', 25);
-            video.x = -(width - 18) / 2 + 19;
+            video.x = -(width - 32) / 2 + 22;
             const text = action.children[1];
             text.x = 13;
-            text.scale.set(Math.min(1, (width - 68) / text.getLocalBounds().width));
+            text.scale.set(Math.min(1, (width - 88) / text.getLocalBounds().width));
             action.addChild(video);
         }
         if (claimed && !Object.keys(offer.reward.items ?? {}).some(id => this.economy.owns(id))
@@ -325,7 +326,6 @@ export class EconomyShop {
         button.on('pointertap', event => { event.stopPropagation(); if (!this.working) run(); });
         parent.addChild(button);
     }
-    private jump(id: string): void { this.setScroll(this.lanePositions.get(id) ?? 0); }
     private setScroll(value: number): void {
         this.scroll = Math.max(0, Math.min(this.scrollMax, value));
         this.content.position.set(0, this.gridTop - this.scroll);

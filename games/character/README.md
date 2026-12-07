@@ -644,8 +644,10 @@ browser dependencies.
 
 - Multiple configured currencies (demo: **Coins, Cash, Gems**) with library artwork, HUD counters and
   `+` buttons that jump to the corresponding shop lane. The chest shortcut shows the next countdown.
-- A compact orange/gold reward shop, distinct from Customize, with scrollable currency packs, exchanges,
-  gear bundles and timed chests. Tabs jump to lanes. Full Customize also leaves more space around its
+- A compact orange/gold reward shop, distinct from Customize, with currency packs, exchanges,
+  gear bundles and timed chests. Tabs show only the selected lane. Compact cards keep a single row
+  visible without scrolling; short rows of one or two offers are centered. Larger catalogs scroll
+  only when their selected lane exceeds the available height. Full Customize also leaves more space around its
   panel; focus shops retain their smaller layout.
 - Opt-in single-ad and multi-ad offers: saved progress bars, rewards only after the configured number
   of completed ads, no progress for cancelled/unavailable/failed ads.
