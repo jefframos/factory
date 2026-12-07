@@ -21,9 +21,10 @@ import silverUrl from '../assets/models/trophy-silver.glb?url';
 import goldUrl from '../assets/models/trophy-gold.glb?url';
 import { boxesDistance } from 'core/three/ShoreSea';
 import { createLava } from './LavaSurface';
+import { loadEconomyModel } from '../../character/economy/EconomyModels';
 import { COINS, GAMEPLAY, GEMS, KNOCK, LAVA, LAVA_FX, TROPHIES } from './LavaConfig';
-import { FRAMES, HUB_MODELS, HUB_PAD, HUB_SPAWN, ROOMS, STAGES, SUMMIT_TROPHY, TROPHY_NUMBER, WARDROBE, WINGS, buildHub, loadModels } from './House';
-import { WingKit, centreOf, toLocal, topOf, type Hazard, type RouteStep, type WingResult, type WingSink } from './Wing';
+import { FRAMES, HUB_AREAS, HUB_MODELS, HUB_SPAWN, ROOMS, STAGES, SUMMIT_TROPHY, TROPHY_NUMBER, WARDROBE, WINGS, buildHub, loadModels } from './House';
+import { ENTRY_X, WingKit, centreOf, toLocal, toWorld, topOf, type Hazard, type RouteStep, type WingResult, type WingSink } from './Wing';
 
 export interface LavaCourseHost {
     scene: THREE.Scene;
@@ -47,13 +48,19 @@ export interface LavaCourseHost {
     /** On the wardrobe's pad (and off it). */
     wardrobe(): void;
     leftWardrobe(): void;
+    /** Off by a teleporter pad or the portal home (a whoosh, say). */
+    teleported?(): void;
+    /** Wing `index` (a run) has a key to find: its receipt (undefined: none, or it's been found). Its last gem becomes it. */
+    keyIn?(index: number): string | undefined;
+    /** A key found (its receipt), where it was. */
+    key?(receipt: string, at: THREE.Vector3): void;
     canShop(): boolean;
     report(error: unknown): void;
 }
 
 const COLORS = { wardrobe: '#b990f4' };
 
-interface Coin { view: THREE.Object3D; home: THREE.Vector3; away: number; pop: number; gem: boolean }
+interface Coin { view: THREE.Object3D; home: THREE.Vector3; away: number; pop: number; gem: boolean; key?: string }
 interface Trophy { view: THREE.Object3D; glow: THREE.Mesh; at: THREE.Vector3; taken: boolean; gate?: THREE.Box3; gateView?: THREE.Box3Helper }
 /** A wing once built: its checkpoint, its lava, its hazards, its way out's door (shut till the next wing's built). */
 interface BuiltWing { result: WingResult; lava: THREE.Mesh; hazards: Hazard[]; door?: { mesh: THREE.Object3D; collider: Collider } }
@@ -104,19 +111,19 @@ export class LavaCourse {
 
     /** Loads the pickups' and the hallway's models, builds the hallway and the first wing. */
     public static async create(host: LavaCourseHost): Promise<LavaCourse> {
-        const [hub, [coin, gem, bronze, silver, gold]] = await Promise.all([loadModels(HUB_MODELS),
-            Promise.all([coinUrl, gemUrl, bronzeUrl, silverUrl, goldUrl].map(url => loader.loadAsync(url)))]);
+        const [hub, [coin, gem, bronze, silver, gold], key] = await Promise.all([loadModels(HUB_MODELS),
+            Promise.all([coinUrl, gemUrl, bronzeUrl, silverUrl, goldUrl].map(url => loader.loadAsync(url))), loadEconomyModel('key', 0.9)]);
         // (Bronze first, silver on the way, gold the summit's.)
         // (By the safe rooms' order: the first bronze, the sky hub's (the summit's) and the very last gold, silver between.)
         const trophies = WINGS.map((_wing, i) => TROPHY_NUMBER[i] === 1 ? bronze.scene
             : TROPHY_NUMBER[i] === SUMMIT_TROPHY || TROPHY_NUMBER[i] === STAGES ? gold.scene : silver.scene);
-        const course = new LavaCourse(host, hub, coin.scene, gem.scene, trophies);
+        const course = new LavaCourse(host, hub, coin.scene, gem.scene, trophies, key);
         await course.load(0);
         return course;
     }
 
     private constructor(private readonly host: LavaCourseHost, hub: Record<string, THREE.Object3D>, private readonly coinModel: THREE.Object3D,
-        private readonly gemModel: THREE.Object3D, private readonly trophyModels: THREE.Object3D[]) {
+        private readonly gemModel: THREE.Object3D, private readonly trophyModels: THREE.Object3D[], private readonly keyModel: THREE.Object3D) {
         this.view.name = 'LavaCourse';
         host.scene.add(this.view);
         this.parkour = new Parkour(host.scene, host.physics, { lipFrom: Infinity });
@@ -127,13 +134,26 @@ export class LavaCourse {
         this.view.add(this.embers);
         buildHub(new WingKit(this.parkour, { x: 0, z: 0, turns: 0 }, hub, this.sink, 0));
         this.takeBuilt();
-        this.buildWardrobe();
         this.buildPortal();
-        this.addPad(HUB_PAD, true);
         this.shop = new FocusShopArea(new THREE.Box3(new THREE.Vector3(WARDROBE.x - 1.5, 0.5, WARDROBE.z - 1.5),
             new THREE.Vector3(WARDROBE.x + 1.5, 2.5, WARDROBE.z + 1.5)), 'hats',
             () => host.wardrobe(), () => host.leftWardrobe());
-        void this.spawnMannequin().catch(host.report);
+    }
+
+    /** The wardrobe's pad, its sign and its mannequin: only once the player owns something to wear (HubShop). */
+    public showWardrobe(): void {
+        if (this.wardrobeShown) return;
+        this.wardrobeShown = true;
+        this.buildWardrobe();
+        void this.spawnMannequin().catch(this.host.report);
+    }
+    private wardrobeShown = false;
+
+    /** Where wing `index`'s way in is (world): over the doorway, at its first step's height. */
+    public entryOf(index: number): THREE.Vector3 {
+        const at = toWorld(FRAMES[index], ENTRY_X, 0.6);
+        const step = this.route.find(step => step.wing === index + 1);
+        return new THREE.Vector3(at.x, step ? step.top : FRAMES[index].y ?? 0, at.y);
     }
 
     /** Where the last checkpoint puts you back, and facing which way. */
@@ -171,6 +191,7 @@ export class LavaCourse {
 
     public roomAt(x: number, z: number): number {
         const at = new THREE.Vector2(x, z);
+        if (HUB_AREAS.some(area => area.containsPoint(at))) return 0;
         return ROOMS.findIndex(room => room.containsPoint(at));
     }
 
@@ -219,6 +240,10 @@ export class LavaCourse {
         const platforms = this.parkour.platforms.length;
         const kit = new WingKit(this.parkour, FRAMES[index], models, this.sink, index + 1);
         const result = module.build(kit);
+        // (A run with a key to find: its last gem's spot holds the key instead.)
+        const keyReceipt = this.host.keyIn?.(index);
+        const keySpot = keyReceipt ? this.sink.gems.pop() : undefined;
+        if (keyReceipt && keySpot) this.addPickup(this.keyModel, 0.9, ...keySpot, false, keyReceipt);
         kit.autoCoins([result.trophy, result.hub?.pad, result.portal].filter((spot): spot is THREE.Vector3 => !!spot));
         const door = result.door ?? (index < WINGS.length - 1 ? kit.exitDoor(def.length) : undefined);
         // (Its lava: its floor, bright round its own blocks and walls.)
@@ -231,9 +256,9 @@ export class LavaCourse {
         if (result.trophy) this.addTrophy(this.trophyModels[index], result.trophy, index, result.gate);
         if (result.hub) {
             this.hubWing = index;
-            this.addPad(result.hub.pad, false);
+            this.addPad(result.hub.pad, false, result.heading);
         }
-        if (result.portal) this.portalAt = result.portal;
+        if (result.portal) { this.portalAt = result.portal; this.portal.rotation.y = result.heading; }
         this.takeBuilt();
         // (The door into it, open now.)
         const previous = this.wings[index - 1];
@@ -263,7 +288,8 @@ export class LavaCourse {
         pad.rotation.x = -Math.PI / 2;
         pad.position.set(WARDROBE.x, 0.515, WARDROBE.z);
         this.view.add(pad);
-        this.parkour.sign('WARDROBE', WARDROBE.x, 3.4, WARDROBE.z + 2.4, Math.PI, 2.6);
+        // (You come down the shop hall from the front (+z): the mannequin and its sign stand past the pad, facing you.)
+        this.parkour.sign('WARDROBE', WARDROBE.x, 3.4, WARDROBE.z - 2.4, 0, 2.6);
     }
 
     /**
@@ -284,7 +310,7 @@ export class LavaCourse {
         return lava;
     }
 
-    private addPickup(source: THREE.Object3D, size: number, x: number, y: number, z: number, gem: boolean): void {
+    private addPickup(source: THREE.Object3D, size: number, x: number, y: number, z: number, gem: boolean, key?: string): void {
         const view = new THREE.Group();
         const copy = source.clone(true);
         copy.scale.setScalar(size);
@@ -292,7 +318,7 @@ export class LavaCourse {
         view.position.set(x, y, z);
         view.rotation.y = (x + z) * 0.7;
         this.view.add(view);
-        this.coins.push({ view, home: new THREE.Vector3(x, y, z), away: 0, pop: 0, gem });
+        this.coins.push({ view, home: new THREE.Vector3(x, y, z), away: 0, pop: 0, gem, key });
     }
 
     private addTrophy(model: THREE.Object3D, at: THREE.Vector3, index: number, gate?: THREE.Box3): void {
@@ -313,7 +339,8 @@ export class LavaCourse {
     }
 
     /** A teleporter: up (the hallway's, to the sky hub; locked till it's reached) or down (the sky hub's, home). */
-    private addPad(at: THREE.Vector3, up: boolean): void {
+    /** `facing`: the way its ring faces (radians about y; the way on from there). */
+    private addPad(at: THREE.Vector3, up: boolean, facing = 0): void {
         const material = new THREE.MeshStandardMaterial({ color: '#68dbef', emissive: '#268ebf', emissiveIntensity: 1 });
         const view = new THREE.Group();
         const ring = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.16, 12, 40), material);
@@ -323,6 +350,7 @@ export class LavaCourse {
         pad.position.y = 0.06;
         view.add(ring, pad);
         view.position.copy(at);
+        view.rotation.y = facing;
         this.view.add(view);
         this.pads.push({ view, ring, material, at: at.clone(), up });
     }
@@ -346,10 +374,10 @@ export class LavaCourse {
         const npc = await pack.create({ ...defaults(pack), shirt: '#9b5ce5', topPattern: 'stars', ...(hat ? { hat: hat.value } : {}) });
         if (this.disposed) { npc.dispose(); return; }
         this.mannequin = npc;
-        npc.root.position.set(WARDROBE.x, 0.5, WARDROBE.z + 2.2);
-        npc.root.rotation.y = Math.PI;
+        npc.root.position.set(WARDROBE.x, 0.5, WARDROBE.z - 2.2);
+        npc.root.rotation.y = 0;
         this.view.add(npc.root);
-        this.parkour.block(WARDROBE.x, WARDROBE.z + 2.2, 0.8, 0.7, 0.5 + npc.metrics.height, COLORS.wardrobe, 0, false);
+        this.parkour.block(WARDROBE.x, WARDROBE.z - 2.2, 0.8, 0.7, 0.5 + npc.metrics.height, COLORS.wardrobe, 0, false);
         // (The block is the mannequin's collider: hidden.)
         const hidden = this.parkour.group.children[this.parkour.group.children.length - 1];
         hidden.visible = false;
@@ -434,6 +462,8 @@ export class LavaCourse {
             }
             if (coin.view.position.distanceTo(this.chest) < COINS.reach) {
                 coin.view.visible = false;
+                // (A key: once, ever (never back).)
+                if (coin.key) { coin.away = Infinity; this.host.key?.(coin.key, coin.view.position.clone()); continue; }
                 coin.away = coin.gem ? GEMS.respawn : COINS.respawn;
                 coin.view.scale.setScalar(1);
                 this.host.coin(coin.view.position, coin.gem);
@@ -466,9 +496,9 @@ export class LavaCourse {
         if (portal && this.won) {
             this.portal.position.copy(portal);
             this.portal.getObjectByName('ring')!.rotation.z += delta * 0.6;
-            if (controller.grounded && Math.hypot(feet.x - portal.x, feet.z - portal.z) < 1.2 && Math.abs(feet.y - portal.y) < 0.6) this.goHome();
+            if (controller.grounded && Math.hypot(feet.x - portal.x, feet.z - portal.z) < 1.2 && Math.abs(feet.y - portal.y) < 0.6) { this.host.teleported?.(); this.goHome(); }
         }
-        this.shop.update(feet, controller.settings.bodyRadius, controller.height, this.host.canShop());
+        this.shop.update(feet, controller.settings.bodyRadius, controller.height, this.wardrobeShown && this.host.canShop());
     }
 
     private updateEmbers(delta: number, around: THREE.Vector3): void {
@@ -512,9 +542,49 @@ export class LavaCourse {
             if (!open || this.teleporting || this.padRest > 0 || !this.host.controller.grounded) continue;
             if (Math.hypot(feet.x - pad.at.x, feet.z - pad.at.z) > 1.1 || Math.abs(feet.y - pad.at.y) > 0.6) continue;
             this.padRest = 1;
+            this.host.teleported?.();
             if (pad.up) void this.goUp().catch(this.host.report);
             else this.goHome();
         }
+    }
+
+    /**
+     * A portal in the hub: every wing built up to safe room `index` (a checkpoint), then there (its checkpoint now, the
+     * trophies before it taken). False: it couldn't be built.
+     */
+    public async goTo(index: number): Promise<boolean> {
+        if (this.teleporting || !WINGS[index]?.safe) return false;
+        this.teleporting = true;
+        try {
+            for (let i = 0; i <= index; i++) {
+                if (this.disposed) return false;
+                if (!this.wings[i] && !this.loading.has(i)) this.want(i);
+                await this.loading.get(i);
+            }
+            const wing = this.wings[index];
+            if (this.disposed || !wing) return false;
+            this.checkpoint = index + 1;
+            this.trophies.forEach((trophy, i) => { if (trophy && i <= index) trophy.taken = true; });
+            this.placeAt(wing.result.spawn, wing.result.heading);
+            return true;
+        } finally {
+            this.teleporting = false;
+            this.padRest = 1;
+        }
+    }
+
+    /** Wing `index`'s spots for the shop's stands (once it's built). */
+    public standSpots(index: number): THREE.Vector3[] | undefined { return this.wings[index]?.result.stands; }
+
+    /** The next trophy to take from where you are (the guide's target): its spot (world). */
+    public nextTrophy(): THREE.Vector3 | undefined {
+        const feet = this.host.controller.position;
+        const from = Math.max(0, this.roomAt(feet.x, feet.z) - 1);
+        for (let i = from; i < this.trophies.length; i++) {
+            const trophy = this.trophies[i];
+            if (trophy && !trophy.taken) return trophy.view.position;
+        }
+        return undefined;
     }
 
     /** The hallway's teleporter: every wing built up to the sky hub, then there (its checkpoint now). */

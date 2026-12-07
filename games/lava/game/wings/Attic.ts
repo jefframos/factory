@@ -3,7 +3,7 @@
 // round by the wall (a gem on the tall blue one) and back across. On over the purple block to the yellow one and the way
 // out in the end wall. Crate stacks along the walls.
 
-import { COLORS, ENTRY_X, TOYS, type WingKit, type WingResult } from '../Wing';
+import { ENTRY_X, TOYS, type WingKit, type WingResult } from '../Wing';
 import { EXITS } from '../House';
 
 const LENGTH = 30;
@@ -13,7 +13,7 @@ export function build(w: WingKit): WingResult {
     const landing = 0.5;
     w.walls(LENGTH, { end: EXITS.attic }, 'ATTIC');
     const from = ENTRY_X - 1.8, to = 1;
-    w.path([w.block((from + to) / 2, 1.2, to - from, 2.4, landing, COLORS.floor)], landing);
+    w.path(w.entryFloor((from + to) / 2, to - from, 2.4, landing, ENTRY_X), landing);
 
     // ---- the right way: steadily up ----
     w.hop(0.4, 4.2, 2.4, 2.2, 1.2, TOYS.blue);

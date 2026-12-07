@@ -1,12 +1,13 @@
-// Bedroom.ts: the third wing, the long one. In from the left, a drop onto the big bed; the nightstand, the desk, a storage
-// crate going up and down, three shelves up a wall, the crate stack. Then the arrow gallery: tall toy pillars in a line
+// Bedroom.ts: the third wing, the long one. In from the left, a drop onto a big block (where the bed was), a small one, a
+// long one, a storage crate going up and down, three ledges up a wall, the crate stack (the way on: toy blocks and crates
+// only; the bed and desk stand by the walls). Then the arrow gallery: tall toy pillars in a line
 // with gaps between, slits in the left wall shooting arrows across in a wave, across to the right at the end (more slits in
 // the end wall) to the way out in the end wall. Other ways: the guest bed (coins, a gem); a climb up toy towers on the right, and off the last
 // one the high road down the right side (the same arrows across it) to the way out.
 
 import * as THREE from 'three';
 import { ArrowTraps, type ArrowTrapDef } from '../ArrowTraps';
-import { BOXES, COLORS, HALF, TOYS, ENTRY_X, type WingKit, type WingResult } from '../Wing';
+import { COLORS, HALF, TOYS, ENTRY_X, type WingKit, type WingResult } from '../Wing';
 import { EXITS } from '../House';
 
 const LENGTH = 42.3;
@@ -15,16 +16,17 @@ const GALLERY = { top: 4.8, x: -3.6, turn: LENGTH - 4.2 };
 
 export function build(w: WingKit): WingResult {
     w.walls(LENGTH, { end: EXITS.bedroom }, 'BEDROOM');
-    w.step('bed_double_A', ENTRY_X, 2.6, 0.5, 0, 0, BOXES.bed_double_A);
-    w.step('cabinet_small', -2.8, 5.3, 1);
-    w.step('desk', -3.6, 8, 1, 1);
+    // (Where the bed, the nightstand and the desk were: the same tops.)
+    w.hop(-3.65, 2.6, 3.1, 3, 0.5, TOYS.blue);
+    w.hop(-2.8, 5.3, 1, 1, 1, TOYS.yellow);
+    w.hop(-3.6, 8, 1.5, 3, 1, TOYS.green);
     // (A storage crate going up and down: its top from 1 to 3.)
     w.moving(new THREE.Vector3(2, 0.8, 2), (t, out) => out.set(-3.6, 1.6 - Math.cos(t * 0.7), 11), w.model('crate'));
     // (A wall down the room, three shelves up its side.)
     w.block(-4.05, 17.1, 0.3, 8.6, 6, COLORS.partition);
     for (const [z, top] of [[14.2, 3.4], [17, 3.8], [19.8, 4.2]]) {
-        // (A shelf's top is 0.1 over its origin; its back against the wall.)
-        w.path(w.prop('shelf_A_big', -3.9, top - 0.1, z, 1), top);
+        // (A ledge where a shelf was: half a metre out from the wall, two wide.)
+        w.path([w.toy(-3.65, z, 0.5, 2, top, TOYS.yellow, top - 0.4)], top);
     }
     const crates: ReturnType<WingKit['prop']> = [];
     for (const x of [-4.6, -2.6]) for (let level = 0; level < 6; level++) crates.push(...w.prop('crate', x, level * 0.8, 22.6));
@@ -67,8 +69,11 @@ export function build(w: WingKit): WingResult {
     for (const [x, z, color] of road) w.toy(x, z, 2.2, 2.2, GALLERY.top, color);
     // (Along the top of the wall: for the high levels.)
 
+    // (The bedroom by the walls, off the way: the bed, the desk and its books.)
+    w.decor('bed_double_A', -6.3, 0, 7, 1);
+    w.decor('desk', 6.8, 0, 12, 3);
+    w.decor('book_set', 6.8, 1, 12, 3, false);
     w.decor('lamp_standing', 6.5, 0, 9);
-    w.decor('book_set', -3.0, 1.25, 8.4, 1, false);
     w.decor('pictureframe_large_A', -7.8, 3, 5, 1, false);
     w.decor('pictureframe_large_A', 7.8, 3, 14, 3, false);
     return { spawn: w.world(ENTRY_X, 0.5, 2.6), heading: w.heading(0), hazards: [arrows] };

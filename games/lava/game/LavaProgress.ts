@@ -2,7 +2,7 @@
 //
 // The player's level, saved (lava.progress): coins collected fill the bar to the next level; a full bar levels up at once
 // (no claim). The controller's speed and jump come from the level. And whether the sky hub's been reached (the hallway's
-// teleporter up to it unlocked).
+// teleporter up to it unlocked), and the best room reached (its number: House's ROOM_NUMBER).
 
 import { SaveStorage } from 'core/platforms/SaveStorage';
 import { CONTROLLER_SETTINGS } from '../../character/game/FreeController';
@@ -10,7 +10,7 @@ import { LEVELS } from './LavaConfig';
 
 export const PROGRESS_KEY = 'lava.progress';
 
-interface Saved { level: number; xp: number; runs: number; skyHub?: boolean }
+interface Saved { level: number; xp: number; runs: number; skyHub?: boolean; bestRoom?: number }
 
 export class LavaProgress {
     public level = 1;
@@ -20,6 +20,8 @@ export class LavaProgress {
     public runs = 0;
     /** The sky hub reached once: the hallway's teleporter takes you up to it. */
     public skyHub = false;
+    /** The furthest room reached (its number; 0: none yet). */
+    public bestRoom = 0;
 
     public constructor() {
         try {
@@ -30,6 +32,7 @@ export class LavaProgress {
             if (Number.isSafeInteger(data.xp) && data.xp! >= 0) this.xp = data.xp!;
             if (Number.isSafeInteger(data.runs) && data.runs! >= 0) this.runs = data.runs!;
             this.skyHub = data.skyHub === true;
+            if (Number.isSafeInteger(data.bestRoom) && data.bestRoom! >= 0) this.bestRoom = data.bestRoom!;
         } catch (error) {
             console.warn('[lava] could not read progress', error);
         }
@@ -58,6 +61,14 @@ export class LavaProgress {
         return true;
     }
 
+    /** Into room `room` (its number): saved if it's the furthest yet (true then). */
+    public reachRoom(room: number): boolean {
+        if (room <= this.bestRoom) return false;
+        this.bestRoom = room;
+        this.save();
+        return true;
+    }
+
     public finishRun(): void {
         this.runs++;
         this.save();
@@ -73,6 +84,6 @@ export class LavaProgress {
     }
 
     private save(): void {
-        SaveStorage.setItem(PROGRESS_KEY, JSON.stringify({ level: this.level, xp: this.xp, runs: this.runs, skyHub: this.skyHub } satisfies Saved));
+        SaveStorage.setItem(PROGRESS_KEY, JSON.stringify({ level: this.level, xp: this.xp, runs: this.runs, skyHub: this.skyHub, bestRoom: this.bestRoom } satisfies Saved));
     }
 }

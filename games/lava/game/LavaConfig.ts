@@ -95,6 +95,8 @@ export const LAVA = {
  * closer on the climbs. All tunable in the debug overlay's Camera panel (?debug). */
 export const CAMERA = {
     distance: 7, pitch: 0.36, turnRate: 1.6, fov: 55,
+    /** The near clipping plane (m): higher, the depth buffer's finer far off (less flicker down long rooms). */
+    near: 0.12,
     limits: { ...DEFAULT_CAMERA_LIMITS, minPitch: 0.15, maxPitch: 1.1, minDistance: 3, maxDistance: 11, followBelow: 1,
         frameBelow: 1.4 } as CameraLimits,
 };
@@ -119,7 +121,15 @@ export const CHEST = { coins: (level: number): number => 60 + level * 15, size: 
 
 export const FORGIVING = { coyoteTime: 0.22, jumpBuffer: 0.22, jumpCut: 0.5 };
 
+/** Keys to find: the rooms (numbers) whose last gem is a key, the first time through. */
+export const KEYS = { rooms: [2, 4, 6, 8, 10, 12] };
+
+/** The guide's arrows: through the first `stages` stages, till you've reached room `until` once. */
+export const GUIDE_ON = { stages: 3, until: 6 };
+
 export const LAVA_FX = {
+    /** The first rooms' arrow to the trophy (off: none). Off for now: the user found it confusing. */
+    guide: false,
     /** The playroom ramp's boulders (off: none roll). */
     boulders: true,
     /** The bedroom gallery's arrow traps (off: none fire). */
@@ -132,6 +142,18 @@ export const LAVA_FX = {
     ragdoll: true,
     /** A puff and sparkles where you come back (lava, a hit, the portal home). */
     respawnFx: true,
+    /** Footsteps, the jump, landings, ledge grabs (off: silent moves). */
+    moveSounds: true,
+    /** Into the lava: a sizzle over the burn (off: just the burn). */
+    sizzle: true,
+    /** The wardrobe pad's pop, a stand's, a teleporter's whoosh (off: none). */
+    interactSounds: true,
+    /** Into a run: its number big on screen a moment (off: none). */
+    roomBanner: true,
+    /** The room numbers over the doorways, the best gold, the hub's BEST board (off: none; the HUD says the room). */
+    roomSigns: false,
+    /** Light beams up from the hub's stands (off: just the pads). */
+    shopBeams: true,
     /** The loading cover opens with a wipe from the middle (off: it just goes). */
     loadWipe: true,
     flash: true,

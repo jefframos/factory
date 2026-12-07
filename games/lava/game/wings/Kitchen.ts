@@ -1,6 +1,7 @@
-// Kitchen.ts: the second wing. In from the left: stools, the table, the counters (the stove, a pot on top), up onto the
-// oven; turning right along the fridges' tops; then the high road on toy blocks (one to climb, a gem on it) to the way out
-// in the end wall. Other ways: off the second stool right, toy blocks up the right side (one to climb, coins) onto the high
+// Kitchen.ts: the second wing. In from the left: two small blocks, a long one, up a step, up onto a taller one; turning
+// right along a high block; then the high road on toy blocks (one to climb, a gem on it) to the way out in the end wall
+// (the way on: plain toy blocks only, as the stools, table, counters, oven and fridges were; the kitchen's furniture stands
+// by the walls). Other ways: off the second stool right, toy blocks up the right side (one to climb, coins) onto the high
 // road; down off the oven to the left, the counters along the wall, coins, the sink (a gem).
 
 import { TOYS, ENTRY_X, type WingKit, type WingResult } from '../Wing';
@@ -10,17 +11,14 @@ const LENGTH = 26;
 
 export function build(w: WingKit): WingResult {
     w.walls(LENGTH, { end: EXITS.kitchen }, 'KITCHEN');
-    w.step('chair_stool', ENTRY_X, 1, 0.5);
-    w.step('chair_stool', -2.6, 2.7, 0.5);
-    w.step('table_medium_long', -2.6, 5, 1);
-    w.step('kitchencounter_straight_A', -2.6, 7, 1);
-    w.decor('stove_multi_countertop', -2.6, 0, 7);
-    w.prop('kitchencounter_straight_A', -2.6, 0, 9.08);
-    w.step('pot_A', -2.6, 9.3, 1.5, 0, 1);
-    w.step('oven', -2.6, 11.6, 2);
-    // (Right, along the fridges.)
-    w.step('fridge_A', -0.6, 11.6, 2.5);
-    w.step('fridge_A', 1.4, 11.6, 2.5);
+    // (Where the stools, the table and counter, the pot, the oven and the fridges were: the same tops.)
+    w.hop(ENTRY_X, 1, 0.8, 0.8, 0.5, TOYS.blue);
+    w.hop(-2.6, 2.7, 0.8, 0.8, 0.5, TOYS.yellow);
+    w.hop(-2.6, 6.02, 3, 4.04, 1, TOYS.green);
+    w.hop(-2.6, 9.1, 2, 2.04, 1.5, TOYS.purple);
+    w.hop(-2.6, 11.75, 2, 2.35, 2, TOYS.pink);
+    // (Right, along the high block.)
+    w.hop(0.4, 11.72, 4, 2.24, 2.5, TOYS.blue);
     // (The high road: a block, one to climb (a gem on it), down to the pink one in the doorway.)
     w.hop(3.4, 15, 2, 2, 2.2, TOYS.teal);
     w.hop(5.6, 17.8, 2, 2, 3.6, TOYS.yellow);
@@ -42,6 +40,9 @@ export function build(w: WingKit): WingResult {
     w.decor('pan_A', -5.6, 1, 12, 0, false);
     w.gem(-5.6, 3.4, 16.2);
 
+    // (The kitchen by the walls, off the way: the stove, the fridges.)
+    w.decor('stove_multi_countertop', -6.85, 0, 2, 1);
+    w.decor('fridge_A', 6.8, 0, 4, 3);
     w.decor('lamp_standing', 6.8, 0, 1.5);
     w.decor('pictureframe_large_A', -7.8, 3, 6, 1, false);
     w.decor('pictureframe_large_A', 0, 3.5, LENGTH - 0.05, 2, false);

@@ -71,6 +71,8 @@ export interface WingResult {
     hazards?: Hazard[];
     /** The last wing's: the way home. */
     portal?: THREE.Vector3;
+    /** Spots for the shop's stands (world, on the floor): the safe rooms' (HubShop's course stands). */
+    stands?: THREE.Vector3[];
     /** A hub (safe, a save point): its teleporter's pad (world). */
     hub?: { pad: THREE.Vector3 };
     /** Its own way out, shut till the next wing's built (default: a door in the DOOR gap, for all but the last). */
@@ -274,6 +276,19 @@ export class WingKit {
         mesh.position.y += (Math.random() - 0.5) * 0.004;
     }
 
+    /**
+     * A floor from the way in: `width` across at `x`, `depth` along from z 0, its top `top`. The wall before stands in the
+     * first WALL of this wing (its inner face on z 0): the floor starts past it, and only the doorway's opening (its
+     * middle `entryX`, DOOR wide) gets floor in that first WALL, so no face of it lies on the wall's (which flickers).
+     */
+    public entryFloor(x: number, width: number, depth: number, top: number, entryX: number, color = COLORS.floor): Collider[] {
+        const colliders = [this.block(x, (WALL + depth) / 2, width, depth - WALL, top, color)];
+        const half = (DOOR.from - DOOR.to) / 2;
+        const from = Math.max(x - width / 2, entryX - half), to = Math.min(x + width / 2, entryX + half);
+        if (to - from > 0.05) colliders.push(this.block((from + to) / 2, WALL / 2, to - from, WALL, top, color));
+        return colliders;
+    }
+
     /** A wall or ceiling piece: casts no shadow (the light's from above). */
     public shell(x: number, z: number, width: number, depth: number, height: number, color: string, base = 0): THREE.Object3D {
         this.block(x, z, width, depth, height, color, base);
@@ -449,6 +464,10 @@ export class WingKit {
         if (way) this.exit = way;
         const top = CEILING_HEIGHT;
         const bottom = -this.base;
+        // (Every wing after the living room comes in through the wall of the one before (its end or side wall, WALL
+        // thick, the first WALL of this one's length): its own walls, wainscot and ceiling start past it, so no two
+        // wings' boxes overlap (they'd flicker where they did: z-fighting).)
+        const start = this.wing >= 2 ? WALL : 0;
         // (A wall piece from `from` to `to` (along it), `low` to `high` up; across x (the ends) or along z (the sides).)
         const piece = (across: boolean, at: number, from: number, to: number, low: number, high: number) => {
             if (to - from < 0.01 || high - low < 0.01) return;
@@ -465,22 +484,24 @@ export class WingKit {
         const side = (sign: number, from: number, to: number, gap?: WallGap) => {
             if (to - from < 0.01) return;
             wall(false, sign * (HALF + WALL / 2), from, to, gap);
-            this.shell(sign * (HALF - 0.02), (from + to) / 2, 0.06, to - from, 1.4, COLORS.wainscot);
+            // (The wainscot's ends kept off the walls across them.)
+            const a = Math.max(from, start) + 0.02, b = to - 0.02;
+            if (b - a > 0.05) this.shell(sign * (HALF - 0.02), (a + b) / 2, 0.06, b - a, 1.4, COLORS.wainscot);
         };
         const full = { bottom, top };
         if (way === 'left') {
-            side(-1, 0, LEFT_DOOR.from);
+            side(-1, start, LEFT_DOOR.from);
             side(-1, LEFT_DOOR.to, length);
-        } else side(-1, 0, length, options.hole);
+        } else side(-1, start, length, options.hole);
         if (way === 'right') {
-            side(1, 0, length - DOOR.from);
+            side(1, start, length - DOOR.from);
             side(1, length - DOOR.to, length);
-        } else side(1, 0, length);
+        } else side(1, start, length);
         const half = (DOOR.from - DOOR.to) / 2;
         wall(true, length + WALL / 2, -HALF - WALL, HALF + WALL,
             typeof way === 'object' ? { from: way.end - half, to: way.end + half, ...full } : undefined);
         if (options.entry) wall(true, -WALL / 2, -HALF - WALL, HALF + WALL, options.entry);
-        this.shell(0, length / 2, HALF * 2 + WALL * 2, length + WALL, 0.3, COLORS.ceiling, top).name = CEILING;
+        this.shell(0, (start + length + WALL) / 2, HALF * 2 + WALL * 2, length + WALL - start, 0.3, COLORS.ceiling, top).name = CEILING;
     }
 
     /** A door (shut till the next wing's built): `width` across x, `depth` along z, `height` up from `base`. */

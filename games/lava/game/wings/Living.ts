@@ -1,28 +1,24 @@
-// Living.ts: the first wing, on from the hallway. It teaches: big tops, short gaps, nothing moving; then the tables end to
-// end, a corridor to run (no gaps to fall through), across to the right and on through the doorway in the end wall. Two other ways: off the
-// armchair right, a cabinet (coins, a gem) and toy blocks up the right side to the doorway's tables; off the tables left,
-// a tall block to climb (coins) and down two more back to the corridor's end.
+// Living.ts: the first wing, on from the hallway. It teaches: big tops, short gaps, nothing moving; then a long block, a
+// corridor to run (no gaps to fall through), across to the right and on through the doorway in the end wall. The way on is
+// plain toy blocks only (the first rooms: easy to read); the furniture stands round the walls. Two other ways: off the third
+// block right, a cabinet (coins, a gem) and toy blocks up the right side to the doorway's block; off the corridor left, a
+// tall block to climb (coins) and down two more back to the corridor's end.
 
-import { BOXES, TOYS, type WingKit, type WingResult } from '../Wing';
+import { TOYS, type WingKit, type WingResult } from '../Wing';
 import { EXITS } from '../House';
 
 const LENGTH = 26;
 
 export function build(w: WingKit): WingResult {
     w.walls(LENGTH, { end: EXITS.living }, 'LIVING ROOM');
-    w.step('couch', 0.3, 2.2, 0.5, 1, 0, BOXES.couch);
-    w.step('table_low', 0.3, 5.3, 0.5, 1);
-    w.step('armchair', 0.6, 8, 0.5, 2, 0, BOXES.armchair);
-    w.step('cabinet_medium', 0, 10.3, 1, 1);
-    // (The tables end to end: a corridor.)
-    w.step('table_medium', 0, 13.2, 1);
-    w.step('table_medium_long', 0, 15.7, 1, 1);
-    w.step('table_medium', 0, 18.2, 1);
-    w.step('table_medium_long', 0, 20.7, 1, 1);
-    // (Turning right, on through the doorway.)
-    w.step('table_medium_long', 2.5, 21.8, 1);
-    w.step('table_medium', 5, 21.8, 1);
-    w.step('table_medium', 7, 21.8, 1);
+    // (Where the couch, the low table, the armchair and a cabinet were: the same tops, the same gaps.)
+    w.hop(0.35, 2.2, 1.6, 3, 0.5, TOYS.blue);
+    w.hop(0.3, 5.3, 1.5, 2.4, 0.5, TOYS.yellow);
+    w.hop(0.6, 7.95, 1.8, 1.6, 0.5, TOYS.green);
+    w.hop(0, 10.3, 1, 2, 1, TOYS.purple);
+    // (The corridor: one long block (blocks end to end would flicker where they meet), then right along to the doorway.)
+    w.hop(0, 17.2, 2, 10, 1, TOYS.teal);
+    w.hop(4.3, 21.8, 6.6, 2, 1, TOYS.teal);
     // (On to the way out: a block up to the end wall's doorway.)
     w.hop(EXITS.living, 24.4, 3.2, 3.2, 1, TOYS.teal);
 
@@ -43,6 +39,10 @@ export function build(w: WingKit): WingResult {
     // (Over the seam of the first two tables: a jump for it.)
     w.gem(0, 2.6, 14.2);
 
+    // (The furniture round the walls, off the way: a couch and its table, an armchair.)
+    w.decor('couch', -6.9, 0, 3, 1);
+    w.decor('table_low', -4.8, 0, 3, 1);
+    w.decor('armchair', -6.6, 0, 8, 1);
     w.decor('lamp_standing', -5.5, 0, 6);
     w.decor('lamp_standing', -6.5, 0, 24.6);
     w.decor('cabinet_medium_decorated', -6.6, 0, 10.5, 1);

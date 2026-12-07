@@ -18,7 +18,7 @@ export function build(w: WingKit, def: SafeRoomDef): WingResult {
     w.walls(SAFE_LENGTH, turn === 'none' ? false : turn, 'SAFE ROOM');
     const landingFrom = STAIRS.from + STAIRS.length;
     // (The floor, the way in's side of it.)
-    w.path([w.block(0, landingFrom / 2, HALF * 2, landingFrom, floor, COLORS.floor)], floor);
+    w.path(w.entryFloor(0, HALF * 2, landingFrom, floor, def.entryX), floor);
     // (The stairs: each step under 0.3 high, walked up.)
     const count = Math.max(1, Math.ceil(rise / 0.3));
     const run = STAIRS.length / count;
@@ -62,5 +62,8 @@ export function build(w: WingKit, def: SafeRoomDef): WingResult {
     w.decor('pictureframe_large_A', 0, top + 3, SAFE_LENGTH - 0.05, 2, false);
     // (The checkpoint's area: the whole landing, from just below its top step: a big target, never missed.)
     const gate = new THREE.Box3().setFromPoints([w.world(-HALF, top - 0.6, landingFrom - 0.8), w.world(HALF, top + 4, SAFE_LENGTH)]);
-    return { trophy: w.world(turn === 'right' ? 1 : -2.2, top, turn === 'right' ? 12.6 : 11.4), spawn, heading, gate };
+    // (Two stands on the landing, on the side away from the trophy and the way on: something to get in every safe room.)
+    const side = turn === 'left' ? 5.2 : -5.2;
+    const stands = [w.world(side, top, landingFrom + 1.8), w.world(side, top, landingFrom + 5)];
+    return { trophy: w.world(turn === 'right' ? 1 : -2.2, top, turn === 'right' ? 12.6 : 11.4), spawn, heading, gate, stands };
 }

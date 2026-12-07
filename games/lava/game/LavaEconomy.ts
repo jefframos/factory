@@ -1,8 +1,8 @@
 // LavaEconomy.ts
 //
 // Lava's catalog on the character package's Economy: coins (picked up on the course, spent in the wardrobe), gems (the
-// course's gem pickups), cash (each checkpoint's prize), trophies (the checkpoints'), a lucky wheel, and offers (videos,
-// timed chests). Saved under lava.economy.v1 (an old save gets the new currencies at 0).
+// course's gem pickups), cash (each checkpoint's prize: it buys keys), keys (the hub's portals: one opens one; found on
+// the course or bought), trophies (the checkpoints'), a lucky wheel, and offers (videos, timed chests). Saved under lava.economy.v1 (an old save gets the new currencies at 0).
 
 import type { EconomyConfig } from '../../character/economy/Economy';
 
@@ -13,6 +13,8 @@ export const LAVA_ECONOMY: EconomyConfig = {
         { id: 'coins', label: 'Coins', icon: 'Economy_Coin', color: 0xffd24b, initial: 0 },
         { id: 'cash', label: 'Cash', icon: 'Economy_Cash', color: 0x5de9a4, initial: 0 },
         { id: 'gems', label: 'Gems', icon: 'Economy_Gem', color: 0xc98fff, initial: 0 },
+        // (Its icon: the library's gold key, added to the atlases by the game (index.ts).)
+        { id: 'keys', label: 'Keys', icon: 'Economy_Key', color: 0xffc83d, initial: 0 },
     ],
     items: [
         { id: 'trophies', label: 'Trophies', icon: 'Economy_Trophy', description: 'Reach a checkpoint over the lava.' },
@@ -45,6 +47,12 @@ export const LAVA_ECONOMY: EconomyConfig = {
         { id: 'gems', title: 'GEMS', tabLabel: 'GEMS', subtitle: 'Rare gems, found on the course or here.', currency: 'gems', offers: [
             { id: 'gems-ad', title: 'Gem Handful', description: 'One video, 2 gems.', icon: 'Economy_Gem',
                 price: { ads: 1 }, reward: { currencies: { gems: 2 } }, repeatable: true, featured: 'QUICK REWARD' },
+        ] },
+        { id: 'keys', title: 'KEYS', tabLabel: 'KEYS', subtitle: 'A key opens a portal up the house.', currency: 'keys', offers: [
+            { id: 'key-ad', title: 'Free Key', description: 'One video, one key.', icon: 'Economy_Key',
+                price: { ads: 1 }, reward: { currencies: { keys: 1 } }, repeatable: true, featured: 'QUICK REWARD' },
+            { id: 'key-cash', title: 'Key', description: '20 cash, one key.', icon: 'Economy_Key',
+                price: { currency: 'cash', amount: 20 }, reward: { currencies: { keys: 1 } }, repeatable: true },
         ] },
         { id: 'chests', title: 'FREE CHESTS', tabLabel: 'CHESTS', subtitle: 'Free when ready, or a video to open now.', offers: [
             { id: 'chest-wood', title: 'Pocket Chest', description: 'Every 2 minutes.', icon: 'Economy_Chest_Wood',

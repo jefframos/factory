@@ -15,10 +15,15 @@ import { PlayerInput } from '../character/game/PlayerInput';
 import { PlayHud } from '../character/game/PlayHud';
 import { MOVEMENT_INPUT, usesTouchControls } from '../character/game/Controls';
 import { createCustomizationDemo } from '../character/game/CustomizationDemo';
-import { loadControlsAtlas } from '../character/customization/assets';
+import { loadControlsAtlas, loadEconomyAtlas, loadUiAtlas } from '../character/customization/assets';
 import { WardrobeParts } from '../character/customization/parts';
 import { LavaTransition } from './game/LavaTransition';
-import { FRAMES, SUMMIT_TROPHY } from './game/House';
+import { FRAMES, ROOM_NUMBER, SUMMIT_TROPHY, TROPHY_NUMBER } from './game/House';
+import { HubShop, type DrawIcon, type StandPrompt } from './game/HubShop';
+import { RoomSigns } from './game/RoomSigns';
+import { Portals, type PortalPrompt } from './game/Portals';
+import { LavaGuide } from './game/LavaGuide';
+import keyIcon from './assets/images/key.png?url';
 import { IconButton, MapViewer, snapshotMap, type MapSpot } from './game/MapSnapshot';
 import { Runners } from './game/Runners';
 import { Ragdoll } from '../character/game/Ragdoll';
@@ -46,6 +51,17 @@ import coinSound from './assets/audio/coin.ogg?url';
 import levelSound from './assets/audio/level.ogg?url';
 import winSound from './assets/audio/win.ogg?url';
 import burnSound from './assets/audio/burn.ogg?url';
+import sizzleSound from './assets/audio/sizzle.ogg?url';
+import landSound from './assets/audio/land.ogg?url';
+import grabSound from './assets/audio/grab.ogg?url';
+import whooshSound from './assets/audio/whoosh.ogg?url';
+import popSound from './assets/audio/pop.ogg?url';
+import step0 from './assets/audio/step-0.ogg?url';
+import step1 from './assets/audio/step-1.ogg?url';
+import step2 from './assets/audio/step-2.ogg?url';
+import step3 from './assets/audio/step-3.ogg?url';
+import step4 from './assets/audio/step-4.ogg?url';
+import { MoveSounds } from '../character/game/MoveSounds';
 import mapIcon from './assets/images/map.png?url';
 import shopIcon from './assets/images/shop.png?url';
 import { RewardChest } from 'core/ui/chest/RewardChest';
@@ -53,7 +69,7 @@ import platformConfig from './platforms.config.json';
 import { LavaCourse } from './game/LavaCourse';
 import { LavaProgress, PROGRESS_KEY } from './game/LavaProgress';
 import { ECONOMY_KEY, LAVA_ECONOMY } from './game/LavaEconomy';
-import { CAMERA, CHEST, COINS, SKY_HUB, FORGIVING, GAMEPLAY, GEMS, HUD_LANDSCAPE, LAVA, LAVA_FX, LEVELS, TROPHIES } from './game/LavaConfig';
+import { CAMERA, CHEST, COINS, SKY_HUB, FORGIVING, GAMEPLAY, GEMS, GUIDE_ON, HUD_LANDSCAPE, KEYS, LAVA, LAVA_FX, LEVELS, TROPHIES } from './game/LavaConfig';
 import { DebugOverlay } from 'core/debug/DebugOverlay';
 import { CornerCamera } from '../character/game/PlayOptions';
 import { LevelBurst, LevelFx, RespawnFx } from './game/LevelFx';
@@ -104,6 +120,20 @@ async function start(): Promise<() => void> {
     loaded(0.15);
     await SaveStorage.load([`${NAMESPACE}.audio.music`, `${NAMESPACE}.audio.sfx`, PROGRESS_KEY]);
     const controls = await loadControlsAtlas();
+    // (The hub's stands: the HUD's own coin, gem and video icons, on their price tags and on the stand's button.)
+    // (The keys' icon (the library's gold key) into both atlases: the wallet's and the shop's.)
+    const economyIcons = await loadEconomyAtlas();
+    controls.Economy_Key = economyIcons.Economy_Key = await PIXI.Assets.load<PIXI.Texture>(keyIcon);
+    // (The wardrobe's atlas first: the only one with the grey button (a locked portal, too dear to buy).)
+    const icons = { ...await loadUiAtlas(), ...controls, ...economyIcons };
+    const drawIcon: DrawIcon = (context, name, x, y, size) => {
+        const texture = icons[name];
+        const source = (texture?.baseTexture.resource as { source?: CanvasImageSource } | undefined)?.source;
+        if (!texture || !source) return;
+        const { frame } = texture;
+        context.drawImage(source, frame.x, frame.y, frame.width, frame.height, x, y + (size - size * frame.height / frame.width) / 2,
+            size, size * frame.height / frame.width);
+    };
     loaded(0.3);
     const audio = new AudioChannels({
         storage: SaveStorage, storageKey: `${NAMESPACE}.audio`, report: reportError,
@@ -111,7 +141,9 @@ async function start(): Promise<() => void> {
         sounds: {
             click: { src: click, volume: 0.35 }, reward: { src: reward, volume: 0.45 }, jump: { src: jump, volume: 0.25 },
             coin: { src: coinSound, volume: 0.3 }, level: { src: levelSound, volume: 0.5 }, win: { src: winSound, volume: 0.5 },
-            burn: { src: burnSound, volume: 0.45 },
+            burn: { src: burnSound, volume: 0.45 }, sizzle: { src: sizzleSound, volume: 0.6 }, land: { src: landSound, volume: 0.16 },
+            grab: { src: grabSound, volume: 0.3 }, whoosh: { src: whooshSound, volume: 0.3 }, pop: { src: popSound, volume: 0.2 },
+            ...Object.fromEntries([step0, step1, step2, step3, step4].map((src, i) => [`step-${i}`, { src, volume: 0.14 }])),
         },
     });
     const progress = new LavaProgress();
@@ -134,10 +166,12 @@ async function start(): Promise<() => void> {
     Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, far: 60 });
     sun.shadow.normalBias = 0.025;
     scene.add(sun, sun.target);
-    const camera = new THREE.PerspectiveCamera(CAMERA.fov, 1, 0.05, 140);
+    const camera = new THREE.PerspectiveCamera(CAMERA.fov, 1, CAMERA.near, 140);
     const physics = new PhysicsWorld();
     // (Ledges on, but only the toy blocks' (each frame: everything else's ledge flag off).)
     const controller = new FreeController({}, { ledges: true, ladders: false, roll: false });
+    const moveSounds = new MoveSounds(controller, (name, rate) => audio.play(name, rate),
+        { steps: ['step-0', 'step-1', 'step-2', 'step-3', 'step-4'], jump: 'jump', land: 'land', grab: 'grab' });
     // (The landing assist from the Gameplay options: on, it reaches GAMEPLAY.snapReach.)
     const applyLevel = () => Object.assign(controller.settings, progress.movement(), FORGIVING, {
         landAssist: GAMEPLAY.autoSnap ? GAMEPLAY.snapReach : 0, landAssistSpeed: GAMEPLAY.snapSpeed,
@@ -156,6 +190,7 @@ async function start(): Promise<() => void> {
     let chestOpening: ChestOpening | undefined;
     let gameplay: GameplaySession | undefined;
     let course: LavaCourse | undefined;
+    let hubShop: HubShop | undefined;
     let platformPaused = false;
     let mapOpen = false;
     /** The MAP button, once there (a press on it doesn't turn the camera). */
@@ -273,8 +308,15 @@ async function start(): Promise<() => void> {
         if (wardrobePopup?.isOpen || rewardWheel?.isOpen) return;
         cameraRig.releaseMouse();
         void economyShop!.open(currency, lane).catch(reportError);
-    }, { chests: false });
+    }, { chests: false, hidden: ['keys'] });
+    // (Down the right: the trophies, then the keys (its +: the keys' shop).)
     hud.attachItemCounter(economy, 'trophies');
+    hud.attachCounter(economy, 'keys', { kind: 'currency', plus: () => {
+        if (wardrobePopup?.isOpen || rewardWheel?.isOpen) return;
+        audio.play('click');
+        cameraRig.releaseMouse();
+        void economyShop!.open('keys').catch(reportError);
+    } });
     const feedback = new RewardFeedback(economy, parts, {
         screen: mount.screen,
         target: (currency, item) => rewardWheel?.isOpen ? rewardWheel.target(currency)
@@ -339,17 +381,29 @@ async function start(): Promise<() => void> {
         Object.assign(look, saved.look);
         if (!await rebuild()) throw new Error('Could not apply the outfit');
         aura.set(saved.aura);
-    }, () => syncModals(), reportError, { masterColor: '#e0662f', pattern: 'diamonds' }, mount, dev, platform, NAMESPACE);
+    }, () => syncModals(), reportError, { masterColor: '#e0662f', pattern: 'diamonds' }, mount, dev, platform, NAMESPACE,
+        item => hubShop?.priceOf(item));
     const saved = wardrobePopup.wardrobe.snapshot();
     Object.assign(look, saved.look);
     aura.set(saved.aura);
     if (!await rebuild()) throw new Error('Could not build the character');
     let opening = false;
+    /**
+     * The wardrobe (shown once something's been bought at the hub's stands): only what you own, and one item to get for
+     * an ad (a different one each day; never one a stand's showing). Buying is the stands' job.
+     */
     async function openWardrobe(): Promise<void> {
-        if (opening || !wardrobePopup || paused()) return;
+        if (opening || !wardrobePopup || paused() || !hubShop?.ownsAny) return;
         opening = true;
         cameraRig.releaseMouse();
-        try { await wardrobePopup.open({ dev }); } catch (error) { reportError(error); }
+        const wardrobe = wardrobePopup.wardrobe;
+        const candidates = wardrobe.items.filter(item => !item.free && !item.hidden && item.rewarded && !wardrobe.owns(item)
+            && !hubShop!.showing(item) && (!!item.thumbnail || !!item.thumbnailsByBody || !!item.aura));
+        const ad = candidates[Math.floor(Date.now() / 86400000) % Math.max(1, candidates.length)];
+        try {
+            await wardrobePopup.open({ dev, visible: item => wardrobe.owns(item) || item === ad,
+                methods: item => item === ad ? ['rewarded'] : [] });
+        } catch (error) { reportError(error); }
         finally { opening = false; syncModals(); }
     }
 
@@ -477,6 +531,7 @@ async function start(): Promise<() => void> {
         },
         burned: () => {
             audio.play('burn');
+            if (LAVA_FX.sizzle) audio.play('sizzle');
             character?.cancelAction();
             if (!LAVA_FX.flash) return;
             const { width, height } = hud.app.screen;
@@ -501,12 +556,58 @@ async function start(): Promise<() => void> {
                 title: 'SKY HUB UNLOCKED!', icon: 'Economy_Trophy', confetti: true }));
         },
         // (On the pad: a button to open it (it never opens by itself: a screen suddenly covered puzzles players).)
-        wardrobe: () => { onWardrobePad = true; },
+        wardrobe: () => { onWardrobePad = true; if (LAVA_FX.interactSounds) audio.play('pop'); },
+        teleported: () => { if (LAVA_FX.interactSounds) audio.play('whoosh'); },
+        // (A key to find in some runs, the first time: its receipt, so it's only ever found once.)
+        keyIn: index => {
+            const receipt = `key-room-${ROOM_NUMBER[index]}`;
+            return KEYS.rooms.includes(ROOM_NUMBER[index]) && !economy.hasEntitlement(`grant:${receipt}`) ? receipt : undefined;
+        },
+        key: (receipt) => {
+            audio.play('reward');
+            earn(() => economy.grant(receipt, { currencies: { keys: 1 } }, { title: 'KEY FOUND!', icon: 'Economy_Key' }));
+        },
         leftWardrobe: () => { onWardrobePad = false; },
         canShop: () => input.enabled && controller.grounded && !popupOpen() && !paused(),
         report: reportError,
     });
     course.respawn();
+    // (The hub's stands; the wardrobe once there's something of yours to wear.)
+    hubShop = new HubShop(wardrobePopup.wardrobe, economy, drawIcon, reportError);
+    hubShop.onEnter = () => { if (LAVA_FX.interactSounds) audio.play('pop'); };
+    scene.add(hubShop.view);
+    if (hubShop.ownsAny) course.showWardrobe();
+    hud.allowCustomize(hubShop.ownsAny);
+    // (Room numbers over the runs' doorways, the best gold, the hub's board.)
+    const roomSigns = new RoomSigns(new THREE.Vector3(0, 5.6, -0.6));
+    scene.add(roomSigns.view);
+    const addRoomSign = (wing: number) => roomSigns.add(wing, ROOM_NUMBER[wing], course!.entryOf(wing).add(new THREE.Vector3(0, 3.4, 0)));
+    // (Every safe room: two stands on its landing (coins, an ad).)
+    const addCourseStands = (wing: number) => {
+        const spots = course!.standSpots(wing);
+        if (spots) hubShop!.addCourseStands(wing, TROPHY_NUMBER[wing], spots);
+    };
+    course.onWing = wing => { addRoomSign(wing); addCourseStands(wing); };
+    addRoomSign(0);
+    // (The portal hall: ten portals up the house, a key each; the key stands.)
+    const portals = new Portals({
+        economy, bestRoom: () => progress.bestRoom, skyHub: () => progress.skyHub, drawIcon, report: reportError,
+        go: async wing => {
+            if (LAVA_FX.interactSounds) audio.play('whoosh');
+            const went = await course!.goTo(wing);
+            if (went && LAVA_FX.respawnFx) respawnFx.play(controller.position);
+            return went;
+        },
+    });
+    portals.onEnter = () => { if (LAVA_FX.interactSounds) audio.play('pop'); };
+    scene.add(portals.view);
+    // (The first rooms: arrows to the trophy.)
+    const guide = new LavaGuide();
+    scene.add(guide.view);
+    roomSigns.setBest(progress.bestRoom);
+    let lastRoom = -1;
+    /** The HUD's second bar's label: the room you're in (a safe room: the one you came out of), or the hub. */
+    let roomLabel = 'HUB';
     // (The landing assist aims only for things standing up out of the lava: never the floor under it.)
     controller.landTargets = box => box.max.y > course!.lavaAt((box.min.x + box.max.x) / 2, (box.min.z + box.max.z) / 2) + 0.1;
     // (The made-up other runners, on the way as far as it's built.)
@@ -517,7 +618,7 @@ async function start(): Promise<() => void> {
         () => course!.checkpoints, at => runnerFx.play(at), () => course!.runnerHub);
     scene.add(runners.view);
     hud.progression.set('main', { value: progress.xp, max: progress.needed, label: `LEVEL ${progress.level}` }, false);
-    hud.progression.set('secondary', { value: 0, max: 100, label: 'STAGE 1' }, false);
+    hud.progression.set('secondary', { value: 0, max: 100, label: roomLabel }, false);
     DebugOverlay.instance.initialize(dev, 'lava');
     buildDebug({ cameraRig, camera, hud, applyLevel, progress, collect: (count) => { for (const level of progress.collect(count)) levelUp(level); } });
 
@@ -618,9 +719,111 @@ async function start(): Promise<() => void> {
         });
         wardrobeButton.visible = false;
     }
-    extrasLayer.addChild(shopButton, chestHolder, wardrobeButton);
+    // (The pad you're on's button: a stand's price (coins, gems), FREE for an ad, WEAR, WEARING; a portal's OPEN (a key),
+    // GO, LOCKED; a key stand's price.)
+    const standButton = new PIXI.Container();
+    const standParts = new WardrobeParts(icons);
+    let standKey = '';
+    let standBusy = false;
+    type ButtonColor = Parameters<WardrobeParts['button']>[0];
+    const buttonOf = (shop: StandPrompt | undefined, portal: PortalPrompt | undefined): { color: ButtonColor; icon?: string; label: string } | undefined => {
+        if (shop) {
+            const buying = shop.action === 'buy', ad = shop.action === 'ad';
+            return { color: shop.action === 'wearing' ? 'DarkGray' : shop.action === 'equip' ? 'Green' : ad ? 'Pink' : shop.affordable ? 'Yellow' : 'DarkGray',
+                icon: buying ? (shop.pay === 'gems' ? 'Economy_Gem' : 'Economy_Coin') : ad ? 'ItemIcon_Video' : 'PictoIcon_Clothes',
+                label: buying ? `${shop.price}` : ad ? 'FREE' : shop.action === 'equip' ? 'WEAR' : 'WEARING' };
+        }
+        if (!portal) return undefined;
+        switch (portal.kind) {
+            case 'locked': return { color: 'DarkGray', label: 'LOCKED' };
+            case 'open': return { color: portal.affordable ? 'Yellow' : 'DarkGray', icon: 'Economy_Key', label: 'OPEN' };
+            case 'go': return { color: 'Blue', label: 'GO!' };
+            case 'key-cash': return { color: portal.affordable ? 'Yellow' : 'DarkGray', icon: 'Economy_Cash', label: `${portal.price}` };
+            case 'key-ad': return { color: 'Pink', icon: 'ItemIcon_Video', label: 'FREE' };
+        }
+    };
+    const drawStandButton = (view: { color: ButtonColor; icon?: string; label: string }) => {
+        const key = `${view.color}|${view.icon}|${view.label}`;
+        if (key === standKey) return;
+        standKey = key;
+        for (const child of standButton.removeChildren()) child.destroy();
+        const face = standParts.button(view.color, 300, 92);
+        const label = standParts.text(view.label, 36);
+        standButton.addChild(face, label);
+        if (view.icon) {
+            const icon = standParts.sprite(view.icon, 56);
+            icon.position.set(-100, -3);
+            label.position.set(26, -3);
+            standButton.addChild(icon);
+        } else label.position.set(0, -3);
+    };
+    standButton.eventMode = 'static';
+    standButton.cursor = 'pointer';
+    standButton.hitArea = new PIXI.Rectangle(-158, -54, 316, 108);
+    standButton.on('pointerdown', (event: PIXI.FederatedPointerEvent) => { event.stopPropagation(); standButton.alpha = 0.8; });
+    for (const name of ['pointerup', 'pointerupoutside', 'pointerout'] as const) standButton.on(name, () => { standButton.alpha = 1; });
+    standButton.on('pointertap', (event: PIXI.FederatedPointerEvent) => {
+        event.stopPropagation();
+        void useStand();
+    });
+    standButton.visible = false;
+    /** The stand you're on: buy it (too dear: the shop for more), the ad for it, or wear it. Bought: the wardrobe shows. */
+    async function useStand(): Promise<void> {
+        const prompt = hubShop?.active;
+        if (!prompt && portals.active) { await usePortal(portals.active); return; }
+        if (!prompt || standBusy || paused() || prompt.action === 'wearing') return;
+        standBusy = true;
+        audio.play('click');
+        try {
+            const result = await hubShop!.act();
+            if (result === 'poor') void economyShop!.open(prompt.pay).catch(reportError);
+            else if (result === 'done' && prompt.action !== 'equip') {
+                audio.play('reward');
+                if (LAVA_FX.respawnFx) respawnFx.play(controller.position);
+                if (hubShop!.ownsAny) { course?.showWardrobe(); hud.allowCustomize(true); }
+            }
+        } catch (error) { reportError(error); }
+        finally { standBusy = false; syncModals(); }
+    }
+    /** A portal's pad: open it with a key (none: the keys' shop), go; a key stand's: a key (too poor: the cash shop). */
+    async function usePortal(prompt: PortalPrompt): Promise<void> {
+        if (standBusy || paused() || prompt.kind === 'locked') return;
+        standBusy = true;
+        audio.play('click');
+        try {
+            const result = await portals.act();
+            if (result === 'poor') void economyShop!.open(prompt.kind === 'open' ? 'keys' : 'cash').catch(reportError);
+            else if (result === 'done') audio.play('reward');
+        } catch (error) { reportError(error); }
+        finally { standBusy = false; syncModals(); }
+    }
+    // (Into a run: its number, big, a moment (and a new best, or the best so far).)
+    const roomBanner = new PIXI.Container();
+    const roomInner = new PIXI.Container();
+    const roomTitle = standParts.text('ROOM 1', 88);
+    const roomSub = standParts.text('', 38, 0xffd84a);
+    roomSub.position.y = 72;
+    roomInner.addChild(roomTitle, roomSub);
+    roomBanner.addChild(roomInner);
+    roomBanner.visible = false;
+    roomBanner.eventMode = 'none';
+    function showRoom(number: number, newBest: boolean): void {
+        if (!LAVA_FX.roomBanner) return;
+        roomTitle.text = `ROOM ${number}`;
+        roomSub.text = newBest ? 'NEW BEST!' : progress.bestRoom > number ? `BEST: ROOM ${progress.bestRoom}` : '';
+        roomSub.style.fill = newBest ? 0xffd84a : 0xffffff;
+        gsap.killTweensOf(roomInner);
+        gsap.killTweensOf(roomInner.scale);
+        roomBanner.visible = true;
+        roomInner.alpha = 0;
+        roomInner.scale.set(0.6);
+        gsap.to(roomInner.scale, { x: 1, y: 1, duration: 0.35, ease: 'back.out(2)' });
+        gsap.to(roomInner, { alpha: 1, duration: 0.2 });
+        gsap.to(roomInner, { alpha: 0, duration: 0.5, delay: 1.8, onComplete: () => { roomBanner.visible = false; } });
+    }
+    extrasLayer.addChild(shopButton, chestHolder, wardrobeButton, standButton, roomBanner);
     hud.app.stage.addChild(mapViewer);
-    hudExtras.push(mapButton, shopButton, chestHolder, wardrobeButton);
+    hudExtras.push(mapButton, shopButton, chestHolder, wardrobeButton, standButton);
 
     // ---- the loop (the package's fixed step) ----
     let last = performance.now();
@@ -637,7 +840,6 @@ async function start(): Promise<() => void> {
         const delta = Math.min((now - last) / 1000, 0.05);
         last = now;
         const stopped = paused();
-        const wasGrounded = controller.grounded;
         const burning = !!course?.frozen;
         if (!stopped) {
             accumulator += delta;
@@ -654,12 +856,38 @@ async function start(): Promise<() => void> {
                 }
                 accumulator -= fixedDelta;
             }
-            if (wasGrounded && !controller.grounded && controller.verticalVelocity > 0) audio.play('jump');
         }
+        // (Steps, jumps (every one), landings, ledge grabs: from the controller's counters.)
+        moveSounds.update(delta, !stopped && !burning && LAVA_FX.moveSounds);
         let heading = controller.heading;
         if (!stopped && !burning) heading = controller.sampleRenderPose(accumulator / fixedDelta, renderPosition);
         else renderPosition.copy(controller.position);
         if (!stopped) course!.update(delta);
+        hubShop!.beams = LAVA_FX.shopBeams;
+        hubShop!.update(delta, controller.position, !stopped && !burning && !popupOpen());
+        portals.update(delta, controller.position, !stopped && !burning && !popupOpen());
+        if (LAVA_FX.guide && !stopped && course!.stage <= GUIDE_ON.stages && progress.bestRoom <= GUIDE_ON.until) {
+            // (In the hub (the first room's trophy isn't built yet): the way into the first room.)
+            const inHub = course!.roomAt(controller.position.x, controller.position.z) === 0;
+            guide.update(delta, controller.position, course!.nextTrophy() ?? (inHub ? course!.entryOf(0) : undefined));
+        } else guide.hide();
+        roomSigns.view.visible = LAVA_FX.roomSigns;
+        {
+            // (Into a run: its number (and a new best, saved).)
+            const room = course!.roomAt(controller.position.x, controller.position.z);
+            if (room >= 0 && room !== lastRoom) {
+                lastRoom = room;
+                if (room === 0) roomLabel = 'HUB';
+                const number = room > 0 ? ROOM_NUMBER[room - 1] : 0;
+                if (number > 0) {
+                    roomLabel = `ROOM ${number}`;
+                    const before = progress.bestRoom;
+                    const best = progress.reachRoom(number);
+                    roomSigns.setBest(progress.bestRoom);
+                    showRoom(number, best && before > 0);
+                }
+            }
+        }
         if (!stopped) runners.update(delta, renderPosition);
         if (course!.frozen) renderPosition.copy(controller.position);
         if (character) {
@@ -697,7 +925,7 @@ async function start(): Promise<() => void> {
         renderer.render(scene, camera);
         hud.progression.set('main', { value: progress.xp, max: progress.needed, label: `LEVEL ${progress.level}` });
         hud.progression.set('secondary', { value: Math.round(course!.progress * 100), max: 100,
-            label: course!.won ? 'SKY HUB' : `STAGE ${course!.stage}` });
+            label: roomLabel });
         hud.update('', false, undefined, false, '', {
             camera: cameraRig.mode, canCaptureMouse: !usesTouchControls() && cameraRig.canCaptureMouse && !popupOpen(),
             mouseCaptured: cameraRig.mouseCaptured, canRoll: false, running: true,
@@ -716,26 +944,37 @@ async function start(): Promise<() => void> {
             if (width > height) {
                 // (Landscape: in a row left of the trophy, clear of the jump button under it.)
                 mapButton.position.set(trophy.x - 110 * scale, trophy.y + 8 * scale);
-                shopButton.position.set(trophy.x - 200 * scale, trophy.y + 8 * scale);
+                shopButton.position.set(trophy.x - (dev ? 200 : 110) * scale, trophy.y + 8 * scale);
             } else {
-                mapButton.position.set(trophy.x, trophy.y + 130 * scale);
-                shopButton.position.set(trophy.x, trophy.y + 230 * scale);
+                // (Under the side counters (the trophies, the keys), right aligned with them; the map (dev only) first.)
+                const stack = hud.countersBottom();
+                const x = stack.x - mapButton.size / 2;
+                mapButton.position.set(x, stack.y + 52 * scale);
+                shopButton.position.set(x, stack.y + (dev ? 140 : 52) * scale);
             }
             // (Bottom middle, over the bars.)
             const buttonScale = Math.min(width / 720, height / 600, 0.85) * (width > height ? HUD_LANDSCAPE.toolbar : 1);
             wardrobeButton.scale.set(buttonScale);
             wardrobeButton.position.set(width / 2, height - hud.progression.bottomInset - 70 * buttonScale);
             wardrobeButton.visible = onWardrobePad && !paused();
+            standButton.scale.set(buttonScale);
+            standButton.position.copyFrom(wardrobeButton.position);
+            const view = buttonOf(hubShop!.active, portals.active);
+            standButton.visible = !!view && !paused() && !wardrobeButton.visible;
+            if (view) drawStandButton(view);
+            roomBanner.scale.set(buttonScale);
+            roomBanner.position.set(width / 2, height * 0.24);
             const wheel = rewardWheel!.button.toGlobal(new PIXI.Point());
             chestHolder.scale.set(scale / 0.85);
             chestHolder.position.set(wheel.x, wheel.y + 150 * scale);
             rewardChest.show(rewardWheel!.button.visible && !popupOpen());
             if (!stopped) rewardChest.tick(delta);
-            shopButton.visible = mapButton.visible;
+            shopButton.visible = !popupOpen();
         }
         // (Any popup open (the settings too): the extras hide, the popup alone on top.)
         extrasLayer.visible = !popupOpen() && !hud.controlsOpen && !mapOpen;
-        mapButton.visible = !popupOpen();
+        // (The map (it jumps you about): dev only.)
+        mapButton.visible = dev && !popupOpen();
         mapViewer.update();
         transition?.update();
         if (++frames === 2) void transition?.reveal().then(() => { transition = undefined; });
@@ -821,6 +1060,8 @@ function buildDebug(on: {
         onChange: v => { camera.fov = v; camera.updateProjectionMatrix(); } });
     start.number(CAMERA, 'turnRate', { label: 'Corner ease (per second)', min: 0.2, max: 6, step: 0.1 });
     start.number(cameraRig, 'height', { label: 'Height (raises the look)', min: 0, max: 6, step: 0.05 });
+    start.number(CAMERA, 'near', { label: 'Near plane (m; higher: less flicker)', min: 0.02, max: 0.5, step: 0.01,
+        onChange: v => { camera.near = v; camera.updateProjectionMatrix(); } });
     const limits = view.folder('Limits');
     const l = cameraRig.limits;
     limits.number(l, 'minPitch', { label: 'Lowest pitch', min: -0.5, max: 1, step: 0.01 });

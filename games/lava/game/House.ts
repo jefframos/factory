@@ -69,15 +69,15 @@ function safe(y: number, def: SafeRoomDef): WingDef {
  */
 export const WINGS: readonly WingDef[] = [
     { name: 'LIVING ROOM', length: 26, y: 0, exit: { end: LIVING_EXIT }, load: () => import('./wings/Living'),
-        models: ['couch', 'table_low', 'armchair', 'cabinet_medium', 'cabinet_medium_decorated', 'table_medium', 'table_medium_long',
-            'table_small', 'lamp_standing', 'pictureframe_large_A', 'cactus_medium_A'] },
+        models: ['couch', 'table_low', 'armchair', 'cabinet_medium', 'cabinet_medium_decorated', 'table_small', 'lamp_standing',
+            'pictureframe_large_A', 'cactus_medium_A'] },
     safe(0, { entryX: LIVING_EXIT, floor: 1, rise: 2, turn: 'right' }),
     { name: 'KITCHEN', length: 26, y: 2, exit: { end: KITCHEN_EXIT }, load: () => import('./wings/Kitchen'),
-        models: ['chair_stool', 'table_medium_long', 'kitchencounter_straight_A', 'kitchencounter_sink', 'stove_multi_countertop', 'pot_A',
-            'pan_A', 'oven', 'fridge_A', 'lamp_standing', 'pictureframe_large_A'] },
+        models: ['kitchencounter_straight_A', 'kitchencounter_sink', 'stove_multi_countertop', 'pan_A', 'fridge_A', 'lamp_standing',
+            'pictureframe_large_A'] },
     safe(2, { entryX: KITCHEN_EXIT, floor: 3, rise: 2, turn: 'right' }),
     { name: 'BEDROOM', length: 42.3, y: 4, exit: { end: BEDROOM_EXIT }, load: () => import('./wings/Bedroom'),
-        models: ['bed_double_A', 'bed_single_A', 'cabinet_small', 'desk', 'crate', 'shelf_A_big', 'lamp_standing', 'book_set', 'arrow_A',
+        models: ['bed_double_A', 'bed_single_A', 'cabinet_small', 'desk', 'crate', 'lamp_standing', 'book_set', 'arrow_A',
             'pictureframe_large_A'] },
     safe(4, { entryX: BEDROOM_EXIT, floor: 4.8, rise: 2, turn: 'right' }),
     { name: 'PLAYROOM', length: 36, y: 6, exit: { end: PLAYROOM_EXIT }, load: () => import('./wings/Playroom'),
@@ -131,57 +131,106 @@ export const SUMMIT_TROPHY = TROPHY_NUMBER[WINGS.findIndex(wing => wing.name ===
 
 
 
-/** The hallway (the hub: safe floor), its back wall at `back`, its floor's top at `top`; it opens onto the living room. */
-export const HUB = { back: -15.85, top: 0.5 };
+/**
+ * The hub (safe floor), three parts (floor rectangles), every floor's top at `top`:
+ *  - the front: across the way into the living room (it opens off its middle), where you start;
+ *  - the shop hall: deep, back off its left end (the cosmetics' stands in the front's left, the wardrobe and the hats
+ *    down the hall, the dearest hats along its back wall: well away from the start's camera);
+ *  - the portal hall: forward off its right end, into the courtyard (the teleporters down both its sides).
+ * (It can't go deeper in the middle: the playroom runs behind it.)
+ */
+export const HUB = { back: -15.85, top: 0.5, left: -56, right: 30, shopRight: -20, shopBack: -46, portalLeft: 10, portalFar: 24 };
+export const HUB_AREAS: readonly THREE.Box2[] = [
+    new THREE.Box2(new THREE.Vector2(HUB.left, HUB.back), new THREE.Vector2(HUB.right, 0)),
+    new THREE.Box2(new THREE.Vector2(HUB.left, HUB.shopBack), new THREE.Vector2(HUB.shopRight, HUB.back)),
+    new THREE.Box2(new THREE.Vector2(HUB.portalLeft, 0), new THREE.Vector2(HUB.right, HUB.portalFar)),
+];
 export const HUB_SPAWN = new THREE.Vector3(1.5, HUB.top, -10);
-/** The wardrobe's pad in the hallway (its middle). */
-export const WARDROBE = { x: -5, z: -6 };
-/** The hallway's teleporter up to the sky hub (locked till it's been reached). */
-export const HUB_PAD = new THREE.Vector3(4.6, HUB.top, -4.2);
+/** The wardrobe's pad (its middle): down the shop hall (shown once the first thing's bought); its mannequin past it. */
+export const WARDROBE = { x: -38, z: -26 };
+/** The portal hall's teleporters: five down each side, facing in (`facing`: the way the ring faces, radians about y). */
+export const PORTAL_SLOTS: readonly { at: THREE.Vector3; facing: number }[] = [0, 1].flatMap(side => [3.5, 7.5, 11.5, 15.5, 19.5].map(z => ({
+    at: new THREE.Vector3(side === 0 ? HUB.portalLeft + 2.2 : HUB.right - 2.2, HUB.top, z),
+    facing: side === 0 ? Math.PI / 2 : -Math.PI / 2,
+})));
+/** The key stands, down the portal hall's middle: keys for cash, a key for an ad. */
+export const KEY_STANDS = { cash: new THREE.Vector3(20, HUB.top, 4), ad: new THREE.Vector3(20, HUB.top, 9) };
 
-/** Every room's floor (the hub's, then each wing's), world. */
+/** Each wing's room number (the runs, 1 on; 0: a safe room). */
+export const ROOM_NUMBER: readonly number[] = WINGS.map((wing, i) => wing.safe ? 0 : WINGS.slice(0, i + 1).filter(w => !w.safe).length);
+export const ROOM_COUNT = WINGS.filter(wing => !wing.safe).length;
+
+/** Every room's floor (the hub's front, then each wing's), world. (The hub's other parts: HUB_AREAS.) */
 export const ROOMS: readonly THREE.Box2[] = [
-    new THREE.Box2(new THREE.Vector2(-HALF, HUB.back), new THREE.Vector2(HALF, 0)),
+    HUB_AREAS[0],
     ...WINGS.map((wing, i) => wingRect(FRAMES[i], wing.length)),
 ];
 
 // (Rooms must never overlap (the walls reach the ground, the rooms are found by their floor plan): say so at once.)
-for (let i = 0; i < ROOMS.length; i++) for (let j = i + 1; j < ROOMS.length; j++) {
-    const overlap = ROOMS[i].clone().intersect(ROOMS[j]);
+const PLAN = [...ROOMS, HUB_AREAS[1], HUB_AREAS[2]];
+for (let i = 1; i < PLAN.length; i++) for (let j = i + 1; j < PLAN.length; j++) {
+    const overlap = PLAN[i].clone().intersect(PLAN[j]);
     if (!overlap.isEmpty() && overlap.getSize(new THREE.Vector2()).x > 0.05 && overlap.getSize(new THREE.Vector2()).y > 0.05) {
-        console.error(`Lava house: rooms ${i} and ${j} overlap (${WINGS[j - 1]?.name}): change the turns or lengths`);
+        console.error(`Lava house: rooms ${i} and ${j} overlap (${WINGS[j - 1]?.name ?? 'hub'}): change the turns or lengths`);
     }
 }
 
 /** The whole house from above (the debug map). */
-export const MAP_BOUNDS = ROOMS.reduce((all, room) => all.union(room), new THREE.Box2()).expandByScalar(WALL);
+export const MAP_BOUNDS = PLAN.reduce((all, room) => all.union(room), new THREE.Box2()).expandByScalar(WALL);
 
 /** The hub's models. */
-export const HUB_MODELS = ['rug_rectangle_A', 'cabinet_medium_decorated', 'lamp_standing', 'armchair', 'table_low', 'book_set',
-    'cactus_medium_A', 'pictureframe_large_A'];
+export const HUB_MODELS = ['rug_rectangle_A', 'cabinet_medium_decorated', 'lamp_standing', 'cactus_medium_A', 'pictureframe_large_A'];
 
-/** The hallway: walls, its wooden floor (safe), the wardrobe's dresser, toy blocks to learn climbing on (coins on top). */
+/** The hub: walls round its three parts, their wooden floors (safe), the wardrobe's dresser, toy blocks to climb. */
 export function buildHub(kit: WingKit): void {
-    const back = HUB.back, top = HUB.top;
-    const length = -back;
-    const middle = back / 2;
-    for (const sign of [-1, 1]) {
-        kit.shell(sign * (HALF + WALL / 2), middle, WALL, length, CEILING_HEIGHT, COLORS.wall);
-        kit.shell(sign * (HALF - 0.02), middle, 0.06, length, 1.4, COLORS.wainscot);
-    }
-    kit.shell(0, back - WALL / 2, HALF * 2 + WALL * 2, WALL, CEILING_HEIGHT, COLORS.wall);
-    kit.shell(0, middle, HALF * 2 + WALL * 2, length + WALL, 0.3, COLORS.ceiling, CEILING_HEIGHT).name = CEILING;
-    kit.path([kit.block(0, middle, HALF * 2, length, top, COLORS.floor)], top);
+    const { back, top, left, right, shopRight, shopBack, portalLeft, portalFar } = HUB;
+    /** A wall from (x1, z1) to (x2, z2) (its footprint's corners). */
+    const wall = (x1: number, z1: number, x2: number, z2: number) =>
+        kit.shell((x1 + x2) / 2, (z1 + z2) / 2, x2 - x1, z2 - z1, CEILING_HEIGHT, COLORS.wall);
+    // (Each wall's footprint ends where the next begins: no two overlap, so no face is drawn over another.)
+    wall(left - WALL, 0, -HALF - WALL, WALL);                    // the front, left of the living room
+    wall(HALF + WALL, 0, portalLeft - WALL, WALL);               // the front, between it and the portal hall
+    wall(portalLeft - WALL, 0, portalLeft, portalFar);           // the portal hall's left
+    wall(portalLeft - WALL, portalFar, right + WALL, portalFar + WALL); // its far end
+    wall(right, back, right + WALL, portalFar);                  // the right, all along
+    wall(shopRight + WALL, back - WALL, right + WALL, back);      // the front's back, right of the shop hall
+    wall(shopRight, shopBack, shopRight + WALL, back);           // the shop hall's right
+    wall(left - WALL, shopBack - WALL, shopRight + WALL, shopBack); // its back
+    wall(left - WALL, shopBack, left, 0);                        // the left, all along
+    /** The wainscot along a wall's inside face at `at` (x for one along z), facing `into` (+1/-1), `from` to `to`. */
+    const wainscot = (alongZ: boolean, at: number, into: number, from: number, to: number) => {
+        const length = to - from - 0.2, middle = (from + to) / 2, across = at + into * 0.02;
+        if (alongZ) kit.shell(across, middle, 0.06, length, 1.4, COLORS.wainscot);
+        else kit.shell(middle, across, length, 0.06, 1.4, COLORS.wainscot);
+    };
+    wainscot(true, left, 1, shopBack, 0);
+    wainscot(false, shopBack, 1, left, shopRight);
+    wainscot(true, shopRight, -1, shopBack, back);
+    wainscot(false, back, 1, shopRight + WALL, right);
+    wainscot(true, right, -1, back, portalFar);
+    wainscot(false, portalFar, -1, portalLeft, right);
+    wainscot(true, portalLeft, 1, 0, portalFar);
+    wainscot(false, 0, -1, left, -HALF - WALL);
+    // (The ceilings: the front's ends where the living room's starts (z 0); none over another.)
+    const ceiling = (x1: number, z1: number, x2: number, z2: number) =>
+        kit.shell((x1 + x2) / 2, (z1 + z2) / 2, x2 - x1, z2 - z1, 0.3, COLORS.ceiling, CEILING_HEIGHT).name = CEILING;
+    ceiling(left - WALL, back - WALL, right + WALL, 0);
+    ceiling(left - WALL, shopBack - WALL, shopRight + WALL, back - WALL);
+    ceiling(portalLeft - WALL, 0, right + WALL, portalFar + WALL);
+    kit.path(HUB_AREAS.map(area => {
+        const size = area.getSize(new THREE.Vector2()), centre = area.getCenter(new THREE.Vector2());
+        return kit.block(centre.x, centre.y, size.x, size.y, top, COLORS.floor);
+    }), top);
     kit.decor('rug_rectangle_A', 2, top, -8, 1, false);
-    kit.decor('cabinet_medium_decorated', -7.3, top, WARDROBE.z, 1);
-    kit.decor('lamp_standing', 6.8, top, -15);
-    kit.decor('lamp_standing', -6.8, top, -1);
-    kit.decor('armchair', 5.5, top, -12.5, 3);
-    kit.decor('table_low', 5.5, top, -9.5, 1);
-    kit.decor('book_set', 5.5, top + 0.75, -9.5, 1, false);
-    kit.decor('cactus_medium_A', -6.8, top, -14.6, 0, false);
-    kit.decor('pictureframe_large_A', 0, 3, back + 0.05, 0, false);
-    kit.decor('pictureframe_large_A', HALF - 0.05, 3, -8, 3, false);
+    kit.decor('cabinet_medium_decorated', WARDROBE.x - 2.6, top, WARDROBE.z - 2.2, 0);
+    kit.decor('lamp_standing', HALF + 1, top, -1);
+    kit.decor('lamp_standing', -HALF - 1, top, -1);
+    kit.decor('lamp_standing', shopRight - 1, top, shopBack + 1);
+    kit.decor('cactus_medium_A', left + 0.8, top, shopBack + 0.8, 0, false);
+    kit.decor('pictureframe_large_A', -HALF - 4, 3.6, -0.05, 2, false);
+    kit.decor('pictureframe_large_A', right - 0.05, 3, -8, 3, false);
+    kit.decor('pictureframe_large_A', left + 0.05, 3, -8, 1, false);
+    kit.decor('pictureframe_large_A', left + 0.05, 3, -30, 1, false);
     // (Toy blocks on the safe floor: a step, then one too tall to jump on: jump at it, grab, climb. Coins on top to show
     // the way up: the hallway's only ones.)
     kit.toy(-2.6, -4.6, 1.8, 1.8, 1.2, TOYS.yellow, top);
