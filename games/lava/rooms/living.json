@@ -5,6 +5,7 @@
   "source": "hand",
   "length": 26,
   "exitX": 3.65,
+  "start": 0.5,
   "spawn": [
     0.3,
     0.5,

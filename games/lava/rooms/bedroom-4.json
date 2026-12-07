@@ -5,6 +5,7 @@
   "source": "feature",
   "length": 42.3,
   "exitX": 5.5,
+  "start": 3,
   "spawn": [
     -3.65,
     0.5,

@@ -11,16 +11,15 @@
 import * as THREE from 'three';
 import type { Economy } from '../../character/economy/Economy';
 import { loadEconomyModel } from '../../character/economy/EconomyModels';
-import { KEY_STANDS, PORTAL_SLOTS, ROOM_NUMBER, WINGS } from './House';
+import { KEY_STANDS, PORTAL_SLOTS, ROOM_NUMBER, TELEPORTER_WINGS, WINGS } from './House';
 import { roundRect, type DrawIcon } from './HubShop';
 
 /** The key offers (LavaEconomy's keys lane). */
 export const KEY_OFFERS = { cash: 'key-cash', ad: 'key-ad' };
 export const KEY_CASH_PRICE = 20;
 
-/** Where the portals go: the safe rooms with a room after them, from the second (the first's a room away) on: ten. */
-export const PORTAL_WINGS: readonly number[] = WINGS.map((_wing, i) => i)
-    .filter(i => WINGS[i].safe && i + 1 < WINGS.length && ROOM_NUMBER[i + 1] > 0).slice(1, 1 + PORTAL_SLOTS.length);
+/** Where the portals go: the corridors after the house plan's teleporter rooms (every fifth room: house.json). */
+export const PORTAL_WINGS: readonly number[] = TELEPORTER_WINGS.slice(0, PORTAL_SLOTS.length);
 
 export const PORTALS = { reach: 1.1, colors: { locked: '#7a7f88', key: '#ffc83d', open: '#68dbef' } };
 

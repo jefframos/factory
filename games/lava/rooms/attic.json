@@ -314,5 +314,6 @@
       ]
     }
   ],
-  "exit": "end"
+  "exit": "end",
+  "start": 0.5
 }

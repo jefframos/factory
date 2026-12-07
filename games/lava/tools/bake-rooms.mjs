@@ -3,16 +3,17 @@
 //
 //   node games/lava/tools/bake-rooms.mjs               (rooms saved from the editor, `edited: true`, are kept)
 //   node games/lava/tools/bake-rooms.mjs --force <id>  (that one from code again; --force alone: all of them)
+//   node games/lava/tools/bake-rooms.mjs --check       (every room file built the game's way, compared with the file)
 //
 // The hand-made rooms (game/wings/Living.ts ... Tower.ts) are code: each builder is run here against a recorder in place
 // of the game's WingKit, and every call it makes is written down (in the room's own frame: x across, z along, y up; the
 // way in at z 0, ENTRY_X across). The traps (ArrowTraps, Boulders, Traps' axes and stompers) are swapped for recorders of
 // their definitions; moving blocks (a function of time in the code) are sampled into an axis, a reach and a speed. The
-// generated runs (game/chunks.ts) go through their builder (wings/Chunk.ts) the same way. Nothing in the game reads these yet.
+// generated runs (game/chunks.ts) go through their builder (wings/Chunk.ts) the same way. The game builds its house from these (game/House.ts, wings/RoomJson.ts).
 //
 // The format (`version: 1`), every number in metres (the room's frame):
 //   id, name, source ('hand' | 'generated'), length, exit ('end' | 'right' | 'left' | 'none'), exitX (an end exit's
-//   middle across), spawn [x, y, z], heading
+//   middle across), start (the way in's height; default the first step's top), spawn [x, y, z], heading
 //   route:    the way, in order: { kind: 'hop' | 'path' | 'mover' | 'step', ... } (a hop: a toy block on the way; a path:
 //             other colliders on the way ({ list, index } into toys/blocks/hidden/floors: an entry floor, a stair); a mover:
 //             a moving block's index; a step: furniture on the way (`prop`: its index in props, its `top`))
@@ -35,12 +36,12 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const GAME = resolve(HERE, '..');
 const OUT = resolve(GAME, 'rooms');
 const ROOMS = [
-    { id: 'living', file: 'Living', name: 'LIVING ROOM' },
-    { id: 'kitchen', file: 'Kitchen', name: 'KITCHEN' },
-    { id: 'bedroom', file: 'Bedroom', name: 'BEDROOM' },
-    { id: 'playroom', file: 'Playroom', name: 'PLAYROOM' },
-    { id: 'attic', file: 'Attic', name: 'ATTIC' },
-    { id: 'tower', file: 'Tower', name: 'TOWER' },
+    { id: 'living', start: 0.5, file: 'Living', name: 'LIVING ROOM' },
+    { id: 'kitchen', start: 1, file: 'Kitchen', name: 'KITCHEN' },
+    { id: 'bedroom', start: 3, file: 'Bedroom', name: 'BEDROOM' },
+    { id: 'playroom', start: 4.8, file: 'Playroom', name: 'PLAYROOM' },
+    { id: 'attic', start: 0.5, file: 'Attic', name: 'ATTIC' },
+    { id: 'tower', start: 4.4, file: 'Tower', name: 'TOWER' },
 ];
 
 // (House.ts reads asset globs: only its EXITS are wanted by the rooms, taken from its source.)
@@ -59,7 +60,7 @@ const STUBS = {
 };
 
 const entry = ROOMS.map(room => `export { build as ${room.id} } from './game/wings/${room.file}';`).join('\n')
-    + `\nexport { CHUNKS } from './game/chunks';\nexport { build as chunk } from './game/wings/Chunk';`;
+    + `\nexport { CHUNKS } from './game/chunks';\nexport { build as chunk } from './game/wings/Chunk';\nexport { build as json } from './game/wings/RoomJson';`;
 const bundle = await build({
     stdin: { contents: entry, resolveDir: GAME, loader: 'ts' },
     bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'error',
@@ -195,6 +196,43 @@ function recorder(room) {
     return { w, data };
 }
 
+// ---- --check: every room file built the game's way (wings/RoomJson.ts) through the same recorder, compared with the
+// file: what the game builds is what the file (and the editor) says. Writes nothing. ----
+if (process.argv.includes('--check')) {
+    const { readdirSync } = await import('node:fs');
+    const near = (a, b) => typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 0.02 : JSON.stringify(a) === JSON.stringify(b);
+    const same = (a, b) => {
+        if (Array.isArray(a) || (a && typeof a === 'object')) {
+            if (!b || typeof b !== 'object') return false;
+            if (Array.isArray(a) && (!Array.isArray(b) || a.length !== b.length)) return false;
+            const keys = new Set([...Object.keys(a), ...Object.keys(b)].filter(k => a[k] !== undefined && a[k] !== null && b[k] !== undefined && b[k] !== null));
+            return [...keys].every(k => same(a[k], b[k]));
+        }
+        return near(a, b);
+    };
+    let bad = 0, count = 0;
+    for (const file of readdirSync(OUT).filter(f => f.endsWith('.json') && !f.startsWith('house') && f !== 'index.json')) {
+        const room = JSON.parse(readFileSync(resolve(OUT, file), 'utf-8'));
+        const { w, data } = recorder({ id: room.id, name: room.name });
+        globalThis.__room = { hazard: hazard => data.hazards.push(hazard) };
+        const result = mod.json(w, room);
+        data.spawn = v3(result.spawn);
+        count++;
+        // (Stairs are built from their blocks: the stairs list itself is notes. A mover's speed is sampled: near enough.)
+        const problems = [];
+        for (const key of ['route', 'toys', 'blocks', 'hidden', 'floors', 'props', 'decor', 'gems', 'coins', 'clusters', 'signs', 'visuals', 'hazards', 'spawn', 'length', 'exitX']) {
+            const a = key === 'route' ? room.route.map(({ z, ...r }) => r) : room[key];
+            if (!same(a ?? [], data[key] ?? [])) problems.push(key);
+        }
+        if (room.movers.length !== data.movers.length || room.movers.some((m, i) => m.axis !== data.movers[i].axis
+            || Math.abs(m.amount - data.movers[i].amount) > 0.05 || Math.abs(m.y - data.movers[i].y) > 0.05)) problems.push('movers');
+        if (problems.length) { bad++; console.log(`${room.id}: differs in ${problems.join(', ')}`); }
+    }
+    await import('node:fs').then(fs => fs.rmSync(temp, { force: true }));
+    console.log(`Checked ${count} rooms: ${bad ? `${bad} differ` : 'every one builds as its file says'}.`);
+    process.exit(bad ? 1 : 0);
+}
+
 mkdirSync(OUT, { recursive: true });
 const written = [];
 // (A room saved from the editor (`edited: true`) is kept: --force rebakes it from code anyway (--force all, or --force <id>).)
@@ -214,6 +252,8 @@ for (const room of ROOMS) {
     const { w, data } = recorder(room);
     globalThis.__room = { hazard: hazard => data.hazards.push(hazard) };
     const result = mod[room.id](w);
+    // (The way in's height: House's tuned value (the landing before meets it), not always the first top.)
+    data.start = room.start;
     data.spawn = v3(result.spawn);
     data.heading = r2(result.heading);
     if (write(room.id, data)) written.push(`${room.id} (${data.route.length} on the way, ${data.toys.length} off it, ${data.hazards.length} hazards)`);

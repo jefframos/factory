@@ -11,8 +11,9 @@ import * as THREE from 'three';
 import { loader } from '../../character/packs/runtime';
 import { COLORS, CEILING, CEILING_HEIGHT, HALF, TOYS, WALL, frameAfter, wingRect, type Exit, type Frame, type WingKit, type WingResult } from './Wing';
 import { SAFE_LENGTH, type SafeRoomDef } from './wings/SafeRoomDef';
-import { SKY_FLOOR } from './wings/SkyHub';
-import { CHUNKS } from './chunks';
+import { KEYS } from './LavaConfig';
+import { roomExit, roomHeights, roomModels, type RoomData } from './wings/RoomJson';
+import housePlan from '../rooms/house.json';
 
 const urls = import.meta.glob<string>('../assets/models/house/*.glb', { query: '?url', import: 'default' });
 const cache = new Map<string, Promise<THREE.Object3D>>();
@@ -48,8 +49,6 @@ export interface WingDef {
 
 /** Where each run's way out is across its end wall (x, the doorway's middle; DOOR wide): where its last top is. */
 export const EXITS = { living: 3.65, kitchen: 4.75, bedroom: 5.5, playroom: 3.8, attic: 5.5, tower: -1.2 };
-const LIVING_EXIT = EXITS.living, KITCHEN_EXIT = EXITS.kitchen, BEDROOM_EXIT = EXITS.bedroom, PLAYROOM_EXIT = EXITS.playroom,
-    ATTIC_EXIT = EXITS.attic, TOWER_EXIT = EXITS.tower;
 
 /** How far each safe room after a generated run climbs. */
 const CHUNK_RISE = 2;
@@ -61,59 +60,56 @@ function safe(y: number, def: SafeRoomDef): WingDef {
         load: async () => { const room = await import('./wings/SafeRoom'); return { build: kit => room.build(kit, def) }; } };
 }
 
-/**
- * The rooms in order. Each run ends opposite where it starts (out through its end wall, `exit: { end: x }`); the way only
- * turns in a safe room (an L). Heights: each room's floor (`y`) is set so its way in meets the room before's way out:
- * a safe room's floor is the run before's last top, its stairs climb, and the next run's floor is the landing less the
- * height that run starts at (living 0.5, kitchen 1, bedroom 3, playroom 4.8, attic 0.5, tower 4.4).
- */
-export const WINGS: readonly WingDef[] = [
-    { name: 'LIVING ROOM', length: 26, y: 0, exit: { end: LIVING_EXIT }, load: () => import('./wings/Living'),
-        models: ['couch', 'table_low', 'armchair', 'cabinet_medium', 'cabinet_medium_decorated', 'table_small', 'lamp_standing',
-            'pictureframe_large_A', 'cactus_medium_A'] },
-    safe(0, { entryX: LIVING_EXIT, floor: 1, rise: 2, turn: 'right' }),
-    { name: 'KITCHEN', length: 26, y: 2, exit: { end: KITCHEN_EXIT }, load: () => import('./wings/Kitchen'),
-        models: ['kitchencounter_straight_A', 'kitchencounter_sink', 'stove_multi_countertop', 'pan_A', 'fridge_A', 'lamp_standing',
-            'pictureframe_large_A'] },
-    safe(2, { entryX: KITCHEN_EXIT, floor: 3, rise: 2, turn: 'right' }),
-    { name: 'BEDROOM', length: 42.3, y: 4, exit: { end: BEDROOM_EXIT }, load: () => import('./wings/Bedroom'),
-        models: ['bed_double_A', 'bed_single_A', 'cabinet_small', 'desk', 'crate', 'lamp_standing', 'book_set', 'arrow_A',
-            'pictureframe_large_A'] },
-    safe(4, { entryX: BEDROOM_EXIT, floor: 4.8, rise: 2, turn: 'right' }),
-    { name: 'PLAYROOM', length: 36, y: 6, exit: { end: PLAYROOM_EXIT }, load: () => import('./wings/Playroom'),
-        models: ['lamp_standing', 'pictureframe_large_A'] },
-    // (Up the big stairs, and round to the left: upstairs.)
-    safe(6, { entryX: PLAYROOM_EXIT, floor: 5.5, rise: 3, turn: 'left' }),
-    { name: 'ATTIC', length: 30, y: 14, exit: { end: ATTIC_EXIT }, load: () => import('./wings/Attic'),
-        models: ['crate', 'lamp_standing', 'pictureframe_large_A'] },
-    safe(14, { entryX: ATTIC_EXIT, floor: 4.4, rise: 2, turn: 'right' }),
-    { name: 'TOWER', length: 34, y: 16, exit: { end: TOWER_EXIT }, load: () => import('./wings/Tower'),
-        models: ['arrow_A', 'crate', 'lamp_standing', 'pictureframe_large_A'] },
-    // (Straight on out of the tower's end, level with its summit: the second hub, a save point, the gold trophy. On out
-    // of its left wall: the generated runs.)
-    { name: 'SKY HUB', length: 20, y: 16, exit: 'left', safe: true, load: () => import('./wings/SkyHub'),
-        models: ['rug_rectangle_A', 'armchair', 'table_low', 'lamp_standing', 'cactus_medium_A', 'pictureframe_large_A'] },
-    ...chunkRooms(16 + SKY_FLOOR),
-];
+/** The house plan (the room editor's: games/lava/rooms/house.json) and every room's data (its layout files). */
+interface HousePlan { rooms: { n: number; layout: string; turn?: 'right' | 'left' | 'straight'; rise?: number; teleporter?: boolean; summit?: boolean }[] }
+const LAYOUTS = import.meta.glob<RoomData>(['../rooms/*.json', '!../rooms/house*.json', '!../rooms/index.json'], { eager: true, import: 'default' });
+const layout = (id: string): RoomData => {
+    const room = LAYOUTS[`../rooms/${id}.json`];
+    if (!room) throw new Error(`Lava house: room layout missing: ${id}`);
+    return room;
+};
+/** The plan's rooms, in order. */
+export const PLAN_ROOMS = (housePlan as HousePlan).rooms;
 
 /**
- * The generated runs (game/chunks.ts, tools/gen-chunks.mjs), easy to hard, each into a safe room (stairs CHUNK_RISE up)
- * turning right, left, right... (a zigzag out away from the house: never back over it); the last safe room the end.
- * `from`: the sky hub's floor (world).
+ * The rooms in order: each of the plan's rooms (built from its layout, RoomJson.ts), then its corridor (a safe room: the
+ * turn and the stairs up the plan gives); after the last (the summit, out through the tower's end), the sky hub. Heights:
+ * each room's floor (`y`) is set so its way in (its `start`) meets the landing before; a corridor's floor is the room
+ * before's last top, its stairs climb `rise`. The editor's map places them the same way (web/public/editor.js placeHouse).
  */
-function chunkRooms(from: number): WingDef[] {
-    const rooms: WingDef[] = [];
-    let landing = from;
-    CHUNKS.forEach((chunk, i) => {
-        const y = landing - chunk.start;
-        rooms.push({ name: chunk.name, length: chunk.length, y, exit: { end: chunk.exitX }, models: ['lamp_standing', 'pictureframe_large_A'],
-            load: async () => { const room = await import('./wings/Chunk'); return { build: kit => room.build(kit, chunk) }; } });
-        const turn = i === CHUNKS.length - 1 ? 'none' : i % 2 === 0 ? 'right' : 'left';
-        rooms.push(safe(y, { entryX: chunk.exitX, floor: chunk.end, rise: CHUNK_RISE, turn }));
-        landing = y + chunk.end + CHUNK_RISE;
+export const WINGS: readonly WingDef[] = houseWings();
+
+function houseWings(): WingDef[] {
+    const wings: WingDef[] = [];
+    let landing = 0;
+    PLAN_ROOMS.forEach((plan, i) => {
+        const room = layout(plan.layout);
+        const { start, end } = roomHeights(room);
+        const y = i === 0 ? 0 : landing - start;
+        const exit = roomExit(room) ?? { end: 0 };
+        wings.push({ name: room.name, length: room.length, y, exit, models: roomModels(room),
+            load: async () => { const builder = await import('./wings/RoomJson'); return { build: kit => builder.build(kit, room) }; } });
+        if (i === PLAN_ROOMS.length - 1) return;
+        const rise = plan.rise ?? CHUNK_RISE;
+        wings.push(safe(y, { entryX: typeof exit === 'object' ? exit.end : 0, floor: end, rise, turn: plan.turn ?? 'right' }));
+        landing = y + end + rise;
     });
-    return rooms;
+    // (Straight on out of the summit's end, level with its top: the second hub, a save point, the gold trophy.)
+    const summit = wings.at(-1)!, summitRoom = layout(PLAN_ROOMS.at(-1)!.layout);
+    const summitExit = typeof summit.exit === 'object' ? summit.exit.end : 0;
+    wings.push({ name: 'SKY HUB', length: 20, y: summit.y, exit: { end: 0 }, safe: true,
+        load: async () => { const hub = await import('./wings/SkyHub'); return { build: kit => hub.build(kit, roomHeights(summitRoom).end, summitExit) }; },
+        models: ['rug_rectangle_A', 'armchair', 'table_low', 'lamp_standing', 'cactus_medium_A', 'pictureframe_large_A'] });
+    return wings;
 }
+
+/** The corridors (safe rooms) a hub portal goes to: the ones after the plan's teleporter rooms (every fifth), in order.
+ * Wing indices (room n is wing 2(n - 1), its corridor the next). */
+export const TELEPORTER_WINGS: readonly number[] = PLAN_ROOMS.flatMap((plan, i) => plan.teleporter && i < PLAN_ROOMS.length - 1 ? [i * 2 + 1] : []);
+
+/** The rooms with a key to find the first time (its spot: the room's last gem): those with a detour to it, and the
+ * hand-made ones' (KEYS.rooms). Room numbers. */
+export const KEY_ROOMS: readonly number[] = PLAN_ROOMS.filter(plan => !!layout(plan.layout).detour || KEYS.rooms.includes(plan.n)).map(plan => plan.n);
 
 /** Each wing's place: the first runs on from the hallway (+Z), each next one on from the one before by its exit. */
 export const FRAMES: readonly Frame[] = WINGS.reduce<Frame[]>((frames, _wing, i) => {

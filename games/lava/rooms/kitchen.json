@@ -267,5 +267,6 @@
       ]
     }
   ],
-  "exit": "end"
+  "exit": "end",
+  "start": 1
 }

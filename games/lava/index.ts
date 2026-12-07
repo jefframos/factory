@@ -18,7 +18,7 @@ import { createCustomizationDemo } from '../character/game/CustomizationDemo';
 import { loadControlsAtlas, loadEconomyAtlas, loadUiAtlas } from '../character/customization/assets';
 import { WardrobeParts } from '../character/customization/parts';
 import { LavaTransition } from './game/LavaTransition';
-import { FRAMES, ROOM_COUNT, ROOM_NUMBER, SUMMIT_TROPHY, TROPHY_NUMBER } from './game/House';
+import { FRAMES, KEY_ROOMS, ROOM_COUNT, ROOM_NUMBER, SUMMIT_TROPHY, TROPHY_NUMBER } from './game/House';
 import { HubShop, type DrawIcon, type StandPrompt } from './game/HubShop';
 import { RoomSigns } from './game/RoomSigns';
 import { PORTAL_WINGS, Portals, type PortalPrompt } from './game/Portals';
@@ -603,7 +603,7 @@ async function start(): Promise<() => void> {
         // (A key to find in some runs, the first time: its receipt, so it's only ever found once.)
         keyIn: index => {
             const receipt = `key-room-${ROOM_NUMBER[index]}`;
-            return KEYS.rooms.includes(ROOM_NUMBER[index]) && !economy.hasEntitlement(`grant:${receipt}`) ? receipt : undefined;
+            return KEY_ROOMS.includes(ROOM_NUMBER[index]) && !economy.hasEntitlement(`grant:${receipt}`) ? receipt : undefined;
         },
         key: (receipt) => {
             LavaAnalytics.key(receipt);

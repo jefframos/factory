@@ -997,6 +997,8 @@ function wireFields() {
 // 5th; the summit. Rooms whose footprints cross (at heights that meet) are flagged: the game loads a few at a time, but
 // none may overlap, whatever the turns.
 const SAFE_LENGTH = HALF * 2, RISE = 2, EMPTY_LENGTH = 30;
+/** The game's hub (House.ts HUB_AREAS: [minX, maxX, minZ, maxZ], its floor's top) and the sky hub's length (after the last room). */
+const HUB_AREAS = [[-56, 30, -15.85, 0], [-56, -20, -46, -15.85], [10, 30, 0, 24]], HUB_TOP = 0.5, SKY_HUB_LENGTH = 20;
 const CHART = { h: 190, pad: 34 };
 const mapGroup = new THREE.Group();
 scene.add(mapGroup);
@@ -1045,7 +1047,8 @@ function placeHouse() {
         const data = roomData(r.layout);
         const length = data?.length ?? EMPTY_LENGTH;
         const steps = data ? routeSteps(data) : [];
-        const start = steps[0]?.reach.high ?? 0.5, end = steps.at(-1)?.reach.high ?? 0.5;
+        // (As the game's House.ts: the way in at the room's `start` (the hand-made rooms' tuned heights), else its first top.)
+        const start = data?.start ?? steps[0]?.reach.high ?? 0.5, end = steps.at(-1)?.reach.high ?? 0.5;
         const high = steps.length ? Math.max(...steps.map(s => s.reach.high)) : 0.5;
         const y = i === 0 ? 0 : landing - start;
         const exit = data?.exit === 'right' || data?.exit === 'left' ? data.exit : 'end';
@@ -1061,11 +1064,14 @@ function placeHouse() {
         landing = y + end + rise;
         placed.push(room);
     });
-    // (Overlaps: footprints crossing (by more than a touch), at heights that meet: a room's floor to its top plus 4 m.)
+    // (Overlaps: footprints crossing (by more than a touch) at any height: the game finds the room you're in by its floor
+    // plan (House.ts checks the same). Drawn over the heights both span.)
     const pieces = placed.flatMap(p => [
         { label: `room ${p.r.n}`, n: p.r.n, area: p.area, low: p.y, high: p.y + p.high + 4, order: p.r.n * 2 },
         ...(p.safe ? [{ label: `safe room after ${p.r.n}`, n: p.r.n, area: p.safe.area, low: p.y, high: p.safe.landing + 4, order: p.r.n * 2 + 1 }] : []),
     ]);
+    // (The hub, all the way up: the game finds rooms by their floor plan, so nothing may sit over it at any height.)
+    HUB_AREAS.forEach(([minX, maxX, minZ, maxZ], i) => pieces.push({ label: 'the start hub', n: 0, area: { minX, maxX, minZ, maxZ }, low: -1000, high: 1000, order: -10 - i * 2 }));
     const overlaps = [];
     const SHRINK = 0.1;
     for (let i = 0; i < pieces.length; i++) {
@@ -1074,8 +1080,8 @@ function placeHouse() {
             if (Math.abs(a.order - b.order) === 1) continue;
             const minX = Math.max(a.area.minX, b.area.minX) + SHRINK, maxX = Math.min(a.area.maxX, b.area.maxX) - SHRINK;
             const minZ = Math.max(a.area.minZ, b.area.minZ) + SHRINK, maxZ = Math.min(a.area.maxZ, b.area.maxZ) - SHRINK;
-            const low = Math.max(a.low, b.low), high = Math.min(a.high, b.high);
-            if (minX < maxX && minZ < maxZ && low < high) overlaps.push({ a, b, box: { minX, maxX, minZ, maxZ, low, high } });
+            const low = Math.max(Math.min(a.low, b.low), -2), high = Math.min(Math.max(a.high, b.high), 200);
+            if (minX < maxX && minZ < maxZ) overlaps.push({ a, b, box: { minX, maxX, minZ, maxZ, low, high } });
         }
     }
     return { placed, overlaps };
@@ -1168,6 +1174,21 @@ function drawMap(refocus = false) {
                 label('TELEPORTER', [tx, s.landing + 5, tz], { size: 0.9, layer: mapGroup, color: '#c9a8ff' });
             }
         }
+    }
+    // (Where the game starts: the hub (House.ts HUB_AREAS, its floor at HUB_TOP), the way into room 1 off its front;
+    // and after the last room, straight on out of its end, the sky hub (the gold trophy).)
+    for (const [minX, maxX, minZ, maxZ] of HUB_AREAS) {
+        const hub = mapBox(minX, maxX, minZ, maxZ, 0, HUB_TOP, '#6b4a33', { opacity: 0.75, edges: true });
+        hub.userData.hub = true;
+    }
+    label('START HUB', [0, HUB_TOP + 3, -8], { size: 1.6, layer: mapGroup, color: '#ffe9a8' });
+    const summit = placed.at(-1);
+    if (summit) {
+        const skyFrame = frameAfter(summit.frame, summit.length, summit.data?.exit === 'right' || summit.data?.exit === 'left' ? summit.data.exit : 'end');
+        const sky = footprint(skyFrame, SKY_HUB_LENGTH);
+        mapBox(sky.minX, sky.maxX, sky.minZ, sky.maxZ, summit.y, summit.y + summit.end, '#c9a640', { opacity: 0.6, edges: true });
+        const [sx, sz] = toWorld(skyFrame, 0, SKY_HUB_LENGTH / 2);
+        label('SKY HUB', [sx, summit.y + summit.end + 3, sz], { size: 1.4, layer: mapGroup, color: '#ffe14d' });
     }
     // (The way: each room's way in to its way out, through its safe room to the next.)
     const way = [];
