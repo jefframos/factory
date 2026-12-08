@@ -28,18 +28,22 @@ const SIDE_WEIGHT = 0.25;
 /** points -> 0..10: 10 * (1 - e^(-points / soft)). */
 const SOFT = 14;
 
-export const HOUSE_CURVE = { rooms: 50, every: 5, from: 1.5, to: 8.2, wave: [-1.1, -0.5, 0.1, 0.7, 1.2] };
+export const HOUSE_CURVE = { rooms: 70, every: 5, from: 1.5, to: 8.2, wave: [-1.1, -0.5, 0.1, 0.7, 1.2], easy: { rooms: 10, from: 0.8, to: 2.4 } };
 
 /**
- * The curve the house aims at, room `n` (1 to 50): up overall, and in each stretch between teleporters (5 rooms) a ramp
+ * The curve the house aims at, room `n` (1 to `rooms`): the first `easy.rooms` gentle (from `easy.from` to `easy.to`, a
+ * small wave: a new player's warm-up), then up overall, and in each stretch between teleporters (5 rooms) a ramp
  * to a peak just before the teleporter, then eased back down at the next stretch's start (a breather), never back to
  * where the last one started. The last room (the tower's top) the hardest.
  */
 export function targetScore(n, curve = HOUSE_CURVE) {
     if (n >= curve.rooms) return Math.min(10, curve.to + curve.wave.at(-1) + 0.6);
-    const t = (n - 1) / (curve.rooms - 1);
     const wave = curve.wave[(n - 1) % curve.every];
-    return Math.max(0.5, Math.min(10, curve.from + (curve.to - curve.from) * t + wave));
+    const easy = curve.easy;
+    if (easy && n <= easy.rooms) return Math.max(0.5, easy.from + (easy.to - easy.from) * (n - 1) / Math.max(1, easy.rooms - 1) + wave * 0.3);
+    const first = easy ? easy.rooms + 1 : 1, from = easy ? easy.to : curve.from;
+    const t = (n - first) / Math.max(1, curve.rooms - first);
+    return Math.max(0.5, Math.min(10, from + (curve.to - from) * t + wave));
 }
 
 /** A collider record's box (frame), by its list. */

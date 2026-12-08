@@ -1,0 +1,378 @@
+{
+  "version": 1,
+  "id": "attic-4",
+  "name": "ATTIC IV",
+  "source": "feature",
+  "length": 30,
+  "exitX": 5.5,
+  "spawn": [
+    -3.65,
+    0.5,
+    1.2
+  ],
+  "heading": 0,
+  "route": [
+    {
+      "kind": "path",
+      "top": 0.5,
+      "colliders": [
+        {
+          "list": "floors",
+          "index": 0
+        }
+      ]
+    },
+    {
+      "kind": "hop",
+      "x": 0.4,
+      "z": 4.2,
+      "w": 2.4,
+      "d": 2.2,
+      "top": 1.2,
+      "color": "#3a86ff"
+    },
+    {
+      "kind": "hop",
+      "x": 2.8,
+      "z": 7.2,
+      "w": 2.2,
+      "d": 2.2,
+      "top": 1.9,
+      "color": "#ffc93c"
+    },
+    {
+      "kind": "hop",
+      "x": 4.8,
+      "z": 10.6,
+      "w": 2,
+      "d": 2,
+      "top": 2.6,
+      "color": "#ff5fa2"
+    },
+    {
+      "kind": "hop",
+      "x": 4.4,
+      "z": 14,
+      "w": 2.2,
+      "d": 2.2,
+      "top": 3.2,
+      "color": "#2ec27e"
+    },
+    {
+      "kind": "hop",
+      "x": 2,
+      "z": 17.2,
+      "w": 2.4,
+      "d": 2.2,
+      "top": 3.8,
+      "color": "#1fc8d6"
+    },
+    {
+      "kind": "hop",
+      "x": 4.6,
+      "z": 21,
+      "w": 2.2,
+      "d": 2.2,
+      "top": 4.4,
+      "color": "#8f5bff"
+    },
+    {
+      "kind": "hop",
+      "x": 6.4,
+      "z": 25.8,
+      "w": 2.8,
+      "d": 4.4,
+      "top": 4.4,
+      "color": "#ffc93c"
+    },
+    {
+      "kind": "hop",
+      "x": 5.6,
+      "z": 29,
+      "w": 3.2,
+      "d": 2,
+      "top": 4.4,
+      "color": "#3a86ff"
+    }
+  ],
+  "toys": [
+    {
+      "x": -3,
+      "z": 3.6,
+      "w": 2.2,
+      "d": 2.2,
+      "top": 1,
+      "color": "#2ec27e",
+      "base": 0
+    },
+    {
+      "x": -5.4,
+      "z": 6.4,
+      "w": 2,
+      "d": 2,
+      "top": 1.8,
+      "color": "#ff5fa2",
+      "base": 0
+    },
+    {
+      "x": -5.6,
+      "z": 9.8,
+      "w": 2,
+      "d": 2,
+      "top": 2.6,
+      "color": "#3a86ff",
+      "base": 0
+    },
+    {
+      "x": -4.4,
+      "z": 13.2,
+      "w": 2.2,
+      "d": 2.2,
+      "top": 3.2,
+      "color": "#ffc93c",
+      "base": 0
+    },
+    {
+      "x": -1.6,
+      "z": 16.4,
+      "w": 2,
+      "d": 2,
+      "top": 3.6,
+      "color": "#8f5bff",
+      "base": 0
+    }
+  ],
+  "blocks": [],
+  "hidden": [],
+  "floors": [
+    {
+      "x": -2.225,
+      "w": 6.45,
+      "d": 2.4,
+      "top": 0.5,
+      "entryX": -3.65,
+      "color": null
+    }
+  ],
+  "stairs": [],
+  "props": [],
+  "decor": [
+    {
+      "name": "crate",
+      "x": 7,
+      "y": 0,
+      "z": 4,
+      "turns": 0,
+      "solid": true
+    },
+    {
+      "name": "crate",
+      "x": 7,
+      "y": 0.8,
+      "z": 4,
+      "turns": 0,
+      "solid": true
+    },
+    {
+      "name": "crate",
+      "x": 7,
+      "y": 1.6,
+      "z": 4,
+      "turns": 0,
+      "solid": true
+    },
+    {
+      "name": "crate",
+      "x": 7.1,
+      "y": 0,
+      "z": 15.6,
+      "turns": 0,
+      "solid": true
+    },
+    {
+      "name": "crate",
+      "x": 7.1,
+      "y": 0.8,
+      "z": 15.6,
+      "turns": 0,
+      "solid": true
+    },
+    {
+      "name": "crate",
+      "x": -7,
+      "y": 0,
+      "z": 21,
+      "turns": 0,
+      "solid": true
+    },
+    {
+      "name": "crate",
+      "x": -7,
+      "y": 0.8,
+      "z": 21,
+      "turns": 0,
+      "solid": true
+    },
+    {
+      "name": "crate",
+      "x": -7,
+      "y": 1.6,
+      "z": 21,
+      "turns": 0,
+      "solid": true
+    },
+    {
+      "name": "crate",
+      "x": -7,
+      "y": 2.4,
+      "z": 21,
+      "turns": 0,
+      "solid": true
+    },
+    {
+      "name": "crate",
+      "x": -7.1,
+      "y": 0,
+      "z": 26.4,
+      "turns": 0,
+      "solid": true
+    },
+    {
+      "name": "crate",
+      "x": -7.1,
+      "y": 0.8,
+      "z": 26.4,
+      "turns": 0,
+      "solid": true
+    },
+    {
+      "name": "lamp_standing",
+      "x": -6.8,
+      "y": 0,
+      "z": 2,
+      "turns": 0,
+      "solid": true
+    },
+    {
+      "name": "pictureframe_large_A",
+      "x": -7.8,
+      "y": 4,
+      "z": 12,
+      "turns": 1,
+      "solid": false
+    },
+    {
+      "name": "pictureframe_large_A",
+      "x": 0,
+      "y": 5,
+      "z": 29.95,
+      "turns": 2,
+      "solid": false
+    }
+  ],
+  "movers": [],
+  "gems": [
+    [
+      -5.6,
+      4.6,
+      9.8
+    ]
+  ],
+  "coins": [],
+  "clusters": [],
+  "signs": [],
+  "visuals": [],
+  "hazards": [
+    {
+      "kind": "stompers",
+      "defs": [
+        {
+          "x": 4.4,
+          "z": 14,
+          "width": 2.2,
+          "depth": 2.2,
+          "top": 3.2,
+          "back": [
+            4.8,
+            2.6,
+            10.6
+          ]
+        },
+        {
+          "x": 6.4,
+          "z": 25.8,
+          "width": 2.6,
+          "depth": 2.6,
+          "top": 4.4,
+          "phase": 0.45,
+          "back": [
+            4.6,
+            4.4,
+            21
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "arrows",
+      "defs": [
+        {
+          "at": [
+            -7.8,
+            3,
+            7.2
+          ],
+          "direction": "x",
+          "range": 15.7,
+          "period": 4.25,
+          "offset": 1.85,
+          "back": [
+            0.4,
+            1.2,
+            4.2
+          ]
+        },
+        {
+          "at": [
+            -7.8,
+            4.9,
+            17.2
+          ],
+          "direction": "x",
+          "range": 15.7,
+          "period": 4.11,
+          "offset": 1.86,
+          "back": [
+            4.4,
+            3.2,
+            14
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "axes",
+      "defs": [
+        {
+          "x": 4.6,
+          "z": 21,
+          "top": 4.4,
+          "axis": "x",
+          "phase": 0.5,
+          "back": [
+            2,
+            3.8,
+            17.2
+          ]
+        }
+      ]
+    }
+  ],
+  "exit": "end",
+  "start": 0.5,
+  "filled": true,
+  "variant": [
+    "fierce 3"
+  ],
+  "from": "attic"
+}

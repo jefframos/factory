@@ -48,7 +48,9 @@ export class IconButton extends PIXI.Container {
 }
 
 export interface MapSpot {
-    at: THREE.Vector3;
+    at?: THREE.Vector3;
+    /** Goes there itself (builds what it needs first); else `teleport(at)`. */
+    go?: () => void;
     label: string;
     /** Editor layout score: below 3.5 easy, below 6.5 medium, otherwise hard. Omitted for safe hubs. */
     difficulty?: number;
@@ -128,7 +130,8 @@ export class MapViewer extends PIXI.Container {
             const color = spot.difficulty === undefined ? 'Blue' : spot.difficulty < 3.5 ? 'Green'
                 : spot.difficulty < 6.5 ? 'Yellow' : 'Red';
             const button = new MapButton(this.parts, spot.label, color, cellWidth - 12, () => {
-                this.teleport?.(spot.at);
+                if (spot.go) spot.go();
+                else if (spot.at) this.teleport?.(spot.at);
                 this.hide();
             });
             button.position.set((index % columns - (columns - 1) / 2) * cellWidth,

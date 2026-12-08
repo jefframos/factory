@@ -1,0 +1,163 @@
+{
+  "version": 1,
+  "id": "gen-10",
+  "name": "RUN 9",
+  "source": "generated",
+  "filled": true,
+  "difficulty": 0.25,
+  "detour": null,
+  "length": 29.44,
+  "exit": "end",
+  "exitX": -1.94,
+  "spawn": [
+    -3.65,
+    1,
+    1.8
+  ],
+  "heading": 0,
+  "route": [
+    {
+      "kind": "hop",
+      "x": -3.65,
+      "z": 1.8,
+      "w": 3.6,
+      "d": 3.2,
+      "top": 1,
+      "color": "#3a86ff"
+    },
+    {
+      "kind": "hop",
+      "x": -3.67,
+      "z": 5.79,
+      "w": 2.64,
+      "d": 2.57,
+      "top": 1.68,
+      "color": "#ffc93c"
+    },
+    {
+      "kind": "hop",
+      "x": -4.15,
+      "z": 9.26,
+      "w": 2.38,
+      "d": 2.52,
+      "top": 1.94,
+      "color": "#ff5fa2"
+    },
+    {
+      "kind": "hop",
+      "x": -3.43,
+      "z": 12.66,
+      "w": 2.38,
+      "d": 2.19,
+      "top": 1.77,
+      "color": "#2ec27e"
+    },
+    {
+      "kind": "hop",
+      "x": -5.49,
+      "z": 16.08,
+      "w": 2.56,
+      "d": 2.49,
+      "top": 2.34,
+      "color": "#1fc8d6"
+    },
+    {
+      "kind": "hop",
+      "x": -3.34,
+      "z": 19.89,
+      "w": 2.83,
+      "d": 2.91,
+      "top": 3,
+      "color": "#8f5bff"
+    },
+    {
+      "kind": "mover",
+      "index": 0
+    },
+    {
+      "kind": "hop",
+      "x": -1.94,
+      "z": 27.51,
+      "w": 3.2,
+      "d": 3.86,
+      "top": 2.81,
+      "color": "#1fc8d6"
+    }
+  ],
+  "toys": [
+    {
+      "x": -0.24,
+      "z": 12.66,
+      "w": 1.8,
+      "d": 1.8,
+      "top": 2.37,
+      "color": "#8f5bff",
+      "base": 0
+    },
+    {
+      "x": -2.21,
+      "z": 16.08,
+      "w": 1.8,
+      "d": 1.8,
+      "top": 2.94,
+      "color": "#8f5bff",
+      "base": 0
+    }
+  ],
+  "blocks": [],
+  "hidden": [],
+  "floors": [],
+  "stairs": [],
+  "props": [],
+  "decor": [
+    {
+      "name": "lamp_standing",
+      "x": 6.8,
+      "y": 0,
+      "z": 2,
+      "turns": 0,
+      "solid": true
+    },
+    {
+      "name": "pictureframe_large_A",
+      "x": -7.8,
+      "y": 3,
+      "z": 14.72,
+      "turns": 1,
+      "solid": false
+    }
+  ],
+  "movers": [
+    {
+      "x": -1.94,
+      "y": 2.41,
+      "z": 23.64,
+      "w": 2.38,
+      "h": 0.8,
+      "d": 2.27,
+      "axis": "x",
+      "amount": 1.05,
+      "speed": 0.72,
+      "model": null,
+      "turns": 0,
+      "color": "#1fc8d6"
+    }
+  ],
+  "gems": [
+    [
+      -0.24,
+      3.47,
+      12.66
+    ],
+    [
+      -2.21,
+      4.04,
+      16.08
+    ]
+  ],
+  "coins": [],
+  "clusters": [],
+  "signs": [],
+  "visuals": [],
+  "hazards": []
+}

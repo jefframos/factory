@@ -5,7 +5,6 @@
   "source": "feature",
   "length": 42.3,
   "exitX": 5.5,
-  "start": 3,
   "spawn": [
     -3.65,
     0.5,
@@ -278,6 +277,24 @@
       "top": 4.8,
       "color": "#ffc93c",
       "base": 0
+    },
+    {
+      "x": 0.1,
+      "z": 28.7,
+      "w": 2.8,
+      "d": 2.8,
+      "top": 4.8,
+      "color": "#ff5fa2",
+      "base": 0
+    },
+    {
+      "x": 0.1,
+      "z": 31.5,
+      "w": 1.8,
+      "d": 1.8,
+      "top": 7.25,
+      "color": "#8f5bff",
+      "base": 0
     }
   ],
   "blocks": [
@@ -472,6 +489,11 @@
       -0.4,
       6.6,
       15.2
+    ],
+    [
+      0.1,
+      8.35,
+      31.5
     ]
   ],
   "coins": [],
@@ -538,35 +560,18 @@
             4.8,
             38.099999999999994
           ]
-        },
-        {
-          "at": [
-            -7.8,
-            5.9,
-            31.9
-          ],
-          "direction": "x",
-          "range": 15.7,
-          "period": 4.45,
-          "offset": 1.52,
-          "back": [
-            -3.6,
-            4.8,
-            28.7
-          ]
         }
       ]
     },
     {
-      "kind": "stompers",
+      "kind": "axes",
       "defs": [
         {
           "x": -3.6,
           "z": 8,
-          "width": 1.5,
-          "depth": 2.2,
           "top": 1,
-          "phase": 0.25,
+          "axis": "x",
+          "phase": 0.91,
           "back": [
             -2.8,
             1,
@@ -576,23 +581,65 @@
         {
           "x": -3.6,
           "z": 25.5,
-          "width": 2.2,
-          "depth": 2.2,
           "top": 4.8,
-          "phase": 0.85,
+          "axis": "x",
+          "phase": 0.32,
           "back": [
             -2.6,
             4.8,
             22.6
           ]
+        },
+        {
+          "x": -3.6,
+          "z": 38.1,
+          "top": 4.8,
+          "axis": "x",
+          "phase": 0.2,
+          "back": [
+            -3.6,
+            4.8,
+            35.1
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "stompers",
+      "defs": [
+        {
+          "x": -3.6,
+          "z": 31.9,
+          "width": 2.2,
+          "depth": 2.2,
+          "top": 4.8,
+          "phase": 0.68,
+          "back": [
+            -3.6,
+            4.8,
+            28.7
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "trampolines",
+      "defs": [
+        {
+          "x": 0.1,
+          "z": 28.7,
+          "top": 4.8,
+          "side": true
         }
       ]
     }
   ],
   "exit": "end",
+  "start": 3,
   "filled": true,
   "variant": [
-    "fierce 3"
+    "fierce 4",
+    "detour"
   ],
   "from": "bedroom"
 }

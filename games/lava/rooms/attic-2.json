@@ -5,7 +5,6 @@
   "source": "feature",
   "length": 30,
   "exitX": 5.5,
-  "start": 0.5,
   "spawn": [
     -3.65,
     0.5,
@@ -139,6 +138,24 @@
       "w": 2,
       "d": 2,
       "top": 3.6,
+      "color": "#8f5bff",
+      "base": 0
+    },
+    {
+      "x": 0.9,
+      "z": 21,
+      "w": 2.8,
+      "d": 2.8,
+      "top": 4.4,
+      "color": "#ff5fa2",
+      "base": 0
+    },
+    {
+      "x": 0.9,
+      "z": 23.8,
+      "w": 1.8,
+      "d": 1.8,
+      "top": 6.85,
       "color": "#8f5bff",
       "base": 0
     }
@@ -277,6 +294,11 @@
       -5.6,
       4.6,
       9.8
+    ],
+    [
+      0.9,
+      7.95,
+      23.8
     ]
   ],
   "coins": [],
@@ -298,48 +320,27 @@
             2.6,
             10.6
           ]
-        },
-        {
-          "x": 6.4,
-          "z": 25.8,
-          "width": 2.6,
-          "depth": 2.6,
-          "top": 4.4,
-          "phase": 0.45,
-          "back": [
-            4.6,
-            4.4,
-            21
-          ]
         }
       ]
     },
     {
-      "kind": "arrows",
+      "kind": "trampolines",
       "defs": [
         {
-          "at": [
-            -7.8,
-            4.9,
-            17.2
-          ],
-          "direction": "x",
-          "range": 15.7,
-          "period": 3.75,
-          "offset": 0.64,
-          "back": [
-            4.4,
-            3.2,
-            14
-          ]
+          "x": 0.9,
+          "z": 21,
+          "top": 4.4,
+          "side": true
         }
       ]
     }
   ],
   "exit": "end",
+  "start": 0.5,
   "filled": true,
   "variant": [
-    "fierce 1"
+    "calm",
+    "detour"
   ],
   "from": "attic"
 }

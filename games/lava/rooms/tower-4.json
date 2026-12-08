@@ -5,7 +5,6 @@
   "source": "feature",
   "length": 34,
   "exitX": -1.2,
-  "start": 4.4,
   "spawn": [
     -3.65,
     4,
@@ -229,21 +228,36 @@
             5.2,
             8.2
           ]
+        }
+      ]
+    },
+    {
+      "kind": "stompers",
+      "defs": [
+        {
+          "x": 2.4,
+          "z": 8.2,
+          "width": 2.2,
+          "depth": 2.2,
+          "top": 5.2,
+          "phase": 0.44,
+          "back": [
+            -0.6,
+            4.6,
+            5.2
+          ]
         },
         {
-          "at": [
-            -7.8,
-            9.5,
-            24.8
-          ],
-          "direction": "x",
-          "range": 15.7,
-          "period": 4.54,
-          "offset": 0.43,
+          "x": -1,
+          "z": 21.4,
+          "width": 2.2,
+          "depth": 2.2,
+          "top": 7.8,
+          "phase": 0.51,
           "back": [
-            -1,
-            7.8,
-            21.4
+            2,
+            7.2,
+            18.4
           ]
         }
       ]
@@ -252,42 +266,25 @@
       "kind": "axes",
       "defs": [
         {
-          "x": 2.4,
-          "z": 8.2,
-          "top": 5.2,
+          "x": -3.6,
+          "z": 24.8,
+          "top": 8.4,
           "axis": "x",
-          "phase": 0.63,
+          "phase": 0.27,
           "back": [
-            -0.6,
-            4.6,
-            5.2
-          ]
-        }
-      ]
-    },
-    {
-      "kind": "stompers",
-      "defs": [
-        {
-          "x": -1,
-          "z": 21.4,
-          "width": 2.2,
-          "depth": 2.2,
-          "top": 7.8,
-          "phase": 0.05,
-          "back": [
-            2,
-            7.2,
-            18.4
+            -1,
+            7.8,
+            21.4
           ]
         }
       ]
     }
   ],
   "exit": "end",
+  "start": 4.4,
   "filled": true,
   "variant": [
-    "fierce 3"
+    "fierce 4"
   ],
   "from": "tower"
 }

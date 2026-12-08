@@ -5,7 +5,6 @@
   "source": "feature",
   "length": 36,
   "exitX": 3.8,
-  "start": 4.8,
   "spawn": [
     -3.65,
     4.2,
@@ -697,33 +696,13 @@
         2.9,
         18.8
       ]
-    },
-    {
-      "kind": "arrows",
-      "defs": [
-        {
-          "at": [
-            -7.8,
-            3.3,
-            8.2
-          ],
-          "direction": "x",
-          "range": 15.7,
-          "period": 3.88,
-          "offset": 0.14,
-          "back": [
-            -0.6,
-            3.2,
-            5.6
-          ]
-        }
-      ]
     }
   ],
   "exit": "end",
+  "start": 4.8,
   "filled": true,
   "variant": [
-    "fierce 1"
+    "calm"
   ],
   "from": "playroom"
 }

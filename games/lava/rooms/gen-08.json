@@ -1,0 +1,181 @@
+{
+  "version": 1,
+  "id": "gen-08",
+  "name": "RUN 7",
+  "source": "generated",
+  "filled": true,
+  "difficulty": 0.2,
+  "detour": "spinner",
+  "length": 30.7,
+  "exit": "end",
+  "exitX": -2.99,
+  "spawn": [
+    -3.65,
+    1,
+    1.8
+  ],
+  "heading": 0,
+  "route": [
+    {
+      "kind": "hop",
+      "x": -3.65,
+      "z": 1.8,
+      "w": 3.6,
+      "d": 3.2,
+      "top": 1,
+      "color": "#3a86ff"
+    },
+    {
+      "kind": "hop",
+      "x": -2.61,
+      "z": 5.57,
+      "w": 2.63,
+      "d": 2.79,
+      "top": 1.5,
+      "color": "#ffc93c"
+    },
+    {
+      "kind": "hop",
+      "x": -3.8,
+      "z": 9.45,
+      "w": 2.77,
+      "d": 2.9,
+      "top": 2.04,
+      "color": "#ff5fa2"
+    },
+    {
+      "kind": "hop",
+      "x": -4.68,
+      "z": 13.19,
+      "w": 2.89,
+      "d": 3,
+      "top": 2.51,
+      "color": "#2ec27e"
+    },
+    {
+      "kind": "hop",
+      "x": -3.81,
+      "z": 16.96,
+      "w": 2.6,
+      "d": 2.7,
+      "top": 3.11,
+      "color": "#1fc8d6"
+    },
+    {
+      "kind": "hop",
+      "x": -4.12,
+      "z": 20.88,
+      "w": 2.92,
+      "d": 3.05,
+      "top": 2.96,
+      "color": "#8f5bff"
+    },
+    {
+      "kind": "hop",
+      "x": -2.99,
+      "z": 24.47,
+      "w": 2.74,
+      "d": 2.55,
+      "top": 2.91,
+      "color": "#3a86ff"
+    },
+    {
+      "kind": "hop",
+      "x": -2.99,
+      "z": 28.6,
+      "w": 3.2,
+      "d": 4.2,
+      "top": 2.91,
+      "color": "#1fc8d6"
+    }
+  ],
+  "toys": [
+    {
+      "x": 0.71,
+      "z": 5.57,
+      "w": 1.8,
+      "d": 1.8,
+      "top": 2.1,
+      "color": "#8f5bff",
+      "base": 0
+    },
+    {
+      "x": -0.41,
+      "z": 9.45,
+      "w": 1.8,
+      "d": 1.8,
+      "top": 2.64,
+      "color": "#8f5bff",
+      "base": 0
+    },
+    {
+      "x": 0.99,
+      "z": 16.96,
+      "w": 4.6,
+      "d": 4.6,
+      "top": 3.11,
+      "color": "#ffc93c",
+      "base": 0
+    }
+  ],
+  "blocks": [],
+  "hidden": [],
+  "floors": [],
+  "stairs": [],
+  "props": [],
+  "decor": [
+    {
+      "name": "lamp_standing",
+      "x": 6.8,
+      "y": 0,
+      "z": 2,
+      "turns": 0,
+      "solid": true
+    },
+    {
+      "name": "pictureframe_large_A",
+      "x": -7.8,
+      "y": 3,
+      "z": 15.35,
+      "turns": 1,
+      "solid": false
+    }
+  ],
+  "movers": [],
+  "gems": [
+    [
+      0.71,
+      3.2,
+      5.57
+    ],
+    [
+      -0.41,
+      3.74,
+      9.45
+    ],
+    [
+      0.99,
+      5.01,
+      16.96
+    ]
+  ],
+  "coins": [],
+  "clusters": [],
+  "signs": [],
+  "visuals": [],
+  "hazards": [
+    {
+      "kind": "spinners",
+      "defs": [
+        {
+          "x": 0.99,
+          "z": 16.96,
+          "top": 3.11,
+          "armLength": 2.1,
+          "speed": 1.12,
+          "side": true
+        }
+      ]
+    }
+  ]
+}

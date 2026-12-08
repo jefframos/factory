@@ -5,7 +5,6 @@
   "source": "feature",
   "length": 34,
   "exitX": -1.2,
-  "start": 4.4,
   "spawn": [
     -3.65,
     4,
@@ -233,58 +232,28 @@
       ]
     },
     {
-      "kind": "stompers",
-      "defs": [
-        {
-          "x": 2.4,
-          "z": 8.2,
-          "width": 2.2,
-          "depth": 2.2,
-          "top": 5.2,
-          "phase": 0.44,
-          "back": [
-            -0.6,
-            4.6,
-            5.2
-          ]
-        },
-        {
-          "x": -1,
-          "z": 21.4,
-          "width": 2.2,
-          "depth": 2.2,
-          "top": 7.8,
-          "phase": 0.51,
-          "back": [
-            2,
-            7.2,
-            18.4
-          ]
-        }
-      ]
-    },
-    {
       "kind": "axes",
       "defs": [
         {
-          "x": -3.6,
-          "z": 24.8,
-          "top": 8.4,
+          "x": 2,
+          "z": 18.4,
+          "top": 7.2,
           "axis": "x",
-          "phase": 0.27,
+          "phase": 0.14,
           "back": [
-            -1,
-            7.8,
-            21.4
+            4.6,
+            6.6,
+            15
           ]
         }
       ]
     }
   ],
   "exit": "end",
+  "start": 4.4,
   "filled": true,
   "variant": [
-    "fierce 4"
+    "fierce 1"
   ],
   "from": "tower"
 }

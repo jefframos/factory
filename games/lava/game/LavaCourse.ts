@@ -25,8 +25,11 @@ import { loadEconomyModel } from '../../character/economy/EconomyModels';
 import { COINS, GAMEPLAY, GEMS, KNOCK, LAVA, LAVA_FX, TROPHIES } from './LavaConfig';
 import { FRAMES, HUB_AREAS, HUB_MODELS, HUB_SPAWN, ROOMS, STAGES, SUMMIT_TROPHY, TROPHY_NUMBER, WARDROBE, WINGS, buildHub, loadModels } from './House';
 import { ENTRY_X, WingKit, centreOf, toLocal, toWorld, topOf, type Hazard, type RouteStep, type WingResult, type WingSink } from './Wing';
+import { SAFE_LENGTH } from './wings/SafeRoomDef';
 
 export interface LavaCourseHost {
+    /** Whether the locked door after room `room` (every fifth) has been opened (for good). Missing: every door open. */
+    gateOpen?(room: number): boolean;
     scene: THREE.Scene;
     physics: PhysicsWorld;
     controller: FreeController;
@@ -67,6 +70,16 @@ interface BuiltWing { result: WingResult; lava: THREE.Mesh; hazards: Hazard[]; d
 
 /** How many stages (each a run, ending in a safe room with its trophy). */
 export { STAGES };
+
+let prefetched: ReturnType<typeof fetchCourse> | undefined;
+function fetchCourse() {
+    // (The first wing's code and models too: create() builds it, and they're cached for then.)
+    void Promise.all([WINGS[0].load(), loadModels(WINGS[0].models)]).catch(() => undefined);
+    return Promise.all([loadModels(HUB_MODELS),
+        Promise.all([coinUrl, gemUrl, bronzeUrl, silverUrl, goldUrl].map(url => loader.loadAsync(url))), loadEconomyModel('key', 0.9)] as const);
+}
+/** The hub's and pickups' models and the first wing's, fetched (call as early as can be: create() waits for the same). */
+export function preloadCourse(): ReturnType<typeof fetchCourse> { return prefetched ??= fetchCourse(); }
 
 export class LavaCourse {
     public readonly view = new THREE.Group();
@@ -111,8 +124,9 @@ export class LavaCourse {
 
     /** Loads the pickups' and the hallway's models, builds the hallway and the first wing. */
     public static async create(host: LavaCourseHost): Promise<LavaCourse> {
-        const [hub, [coin, gem, bronze, silver, gold], key] = await Promise.all([loadModels(HUB_MODELS),
-            Promise.all([coinUrl, gemUrl, bronzeUrl, silverUrl, goldUrl].map(url => loader.loadAsync(url))), loadEconomyModel('key', 0.9)]);
+        const [hub, [coin, gem, bronze, silver, gold], key] = await preloadCourse();
+        // (Used: the next game (a restart) fetches its own.)
+        prefetched = undefined;
         // (Bronze first, silver on the way, gold the summit's.)
         // (By the safe rooms' order: the first bronze, the sky hub's (the summit's) and the very last gold, silver between.)
         const trophies = WINGS.map((_wing, i) => TROPHY_NUMBER[i] === 1 ? bronze.scene
@@ -262,8 +276,48 @@ export class LavaCourse {
         this.takeBuilt();
         // (The door into it, open now.)
         const previous = this.wings[index - 1];
-        if (previous?.door) { this.removeCollider(previous.door.collider); previous.door.mesh.removeFromParent(); previous.door = undefined; }
+        const gate = WINGS[index - 1]?.gate;
+        // (Unless it's a locked one (every fifth room's corridor): gold, a key over it, till it's opened.)
+        if (previous?.door && gate !== undefined && this.host.gateOpen && !this.host.gateOpen(gate)) this.lockGate(index - 1, gate, previous.door);
+        else if (previous?.door) { this.removeCollider(previous.door.collider); previous.door.mesh.removeFromParent(); previous.door = undefined; }
         this.onWing?.(index);
+    }
+
+    /** The locked doors (by the room before's number): the corridor's door, its key over it. */
+    private readonly gates = new Map<number, { wing: number; key: THREE.Object3D; at: THREE.Vector3 }>();
+
+    private lockGate(wing: number, room: number, door: { mesh: THREE.Object3D }): void {
+        const mesh = door.mesh as THREE.Mesh;
+        mesh.material = new THREE.MeshStandardMaterial({ color: '#e0a526', emissive: '#4a3000', metalness: 0.35, roughness: 0.45 });
+        const centre = new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3());
+        // (The key: in front of the door, on the corridor's side, at head height over its landing.)
+        const middle = toWorld(FRAMES[wing], 0, SAFE_LENGTH / 2);
+        const inward = new THREE.Vector2(middle.x - centre.x, middle.y - centre.z).normalize().multiplyScalar(0.7);
+        const landing = Math.max(...this.route.filter(step => step.wing === wing + 1).map(step => step.top), FRAMES[wing].y ?? 0);
+        const at = new THREE.Vector3(centre.x + inward.x, landing, centre.z + inward.y);
+        const key = this.keyModel.clone(true);
+        key.position.set(at.x, landing + 1.7, at.z);
+        key.scale.multiplyScalar(1.6);
+        this.view.add(key);
+        this.gates.set(room, { wing, key, at });
+    }
+
+    /** The locked door the player's at (within `reach` of it, about its landing's height): its room's number. */
+    public gateNear(feet: THREE.Vector3, reach = 4.5): number | undefined {
+        for (const [room, gate] of this.gates) {
+            if (Math.hypot(feet.x - gate.at.x, feet.z - gate.at.z) < reach && Math.abs(feet.y - gate.at.y) < 3) return room;
+        }
+        return undefined;
+    }
+
+    /** The locked door after room `room` opened (paid for): gone, the way on clear. */
+    public openGate(room: number): void {
+        const gate = this.gates.get(room);
+        if (!gate) return;
+        this.gates.delete(room);
+        gate.key.removeFromParent();
+        const built = this.wings[gate.wing];
+        if (built?.door) { this.removeCollider(built.door.collider); built.door.mesh.removeFromParent(); built.door = undefined; }
     }
 
     private removeCollider(collider: Collider): void {
@@ -406,6 +460,7 @@ export class LavaCourse {
     /** After the controller: the next wing, lava, hazards, coins, trophies, portal, the wardrobe's pad; the effects. */
     public update(delta: number): void {
         this.clock += delta;
+        for (const gate of this.gates.values()) gate.key.rotation.y = this.clock * 1.6;
         const controller = this.host.controller;
         const feet = controller.position;
         // (In a room: the wing after it wanted (the hallway: the first's built already).)

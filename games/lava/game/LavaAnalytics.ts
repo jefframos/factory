@@ -28,10 +28,12 @@
 //   key        room-<nn>   found     a run's key
 //
 // THE SHOP:
-//   buy-button  stand-buy | stand-ad | portal-open | key-cash | key-ad   visible   shown (each time a pad brings it up)
+//   buy-button  stand-buy | stand-ad | portal-open | key-cash | key-ad | gate-key | gate-ad
+//                                                                        visible   shown (each time a pad brings it up)
 //   buy-button  (the same)                                               interact  tapped
 //   purchase    <what>-done | <what>-poor | <what>-cancelled             reached   what came of the tap (<what>: the
-//                                                                                  item id, portal-<nn>, key)
+//                                                                                  item id, portal-<nn>, key, gate-<n>: the
+//                                                                                  locked door after room n)
 //   panel       shop | keys | wardrobe   interact   opened (once a session each)
 //   ad-offer    <placement>-<result>     reached    a rewarded offer taken (completed, cancelled, unavailable)
 //

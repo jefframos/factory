@@ -27,6 +27,9 @@ export type RoomHazard =
     | { kind: 'trampolines'; defs: TrampolineDef[] }
     | { kind: 'spinners'; defs: SpinnerDef[] };
 
+/** An open room's walls: this far over its highest top (chest high: you see out over them). */
+export const PARAPET = 1.1;
+
 export interface RoomData {
     version: number;
     id: string;
@@ -81,9 +84,11 @@ export function roomModels(room: RoomData): string[] {
     return [...names];
 }
 
-export function build(w: WingKit, room: RoomData): WingResult {
+/** `open`: out in the open (the summit: the tower's top): low walls (a parapet over its highest top), no ceiling. */
+export function build(w: WingKit, room: RoomData, { open = false } = {}): WingResult {
     const exit = roomExit(room);
-    w.walls(room.length, exit ?? false, room.name);
+    const highest = Math.max(roomHeights(room).end, ...room.route.map(entry => entry.kind === 'mover' ? 0 : entry.top));
+    w.walls(room.length, exit ?? false, room.name, open ? { open: highest + PARAPET } : {});
     // (Everything a step of the way can stand on, first: the steps find them by list and index.)
     const toys = room.toys.map(t => [w.toy(t.x, t.z, t.w, t.d, t.top, t.color, t.base ?? 0)]);
     const blocks = room.blocks.map(b => [w.block(b.x, b.z, b.w, b.d, b.h, b.color, b.base ?? 0, b.ledge ?? false)]);

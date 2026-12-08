@@ -46,6 +46,10 @@ export interface WingDef {
     exit: Exit;
     safe?: boolean;
     frame?(previous: Frame): Frame;
+    /** A corridor whose way out is a locked door (every fifth room's: a key or an ad opens it, for good): the room before's number. */
+    gate?: number;
+    /** Out in the open (the summit, the sky hub's roof): low walls, no ceiling, the sky (LAVA_FX.openSky). */
+    open?: boolean;
 }
 
 /** Where each run's way out is across its end wall (x, the doorway's middle; DOOR wide): where its last top is. */
@@ -89,17 +93,22 @@ function houseWings(): WingDef[] {
         const { start, end } = roomHeights(room);
         const y = i === 0 ? 0 : landing - start;
         const exit = roomExit(room) ?? { end: 0 };
-        wings.push({ name: room.name, length: room.length, y, exit, models: roomModels(room),
-            load: async () => { const builder = await import('./wings/RoomJson'); return { build: kit => builder.build(kit, room) }; } });
+        // (The last: the tower's top, out in the open.)
+        const open = i === PLAN_ROOMS.length - 1;
+        wings.push({ name: room.name, length: room.length, y, exit, models: roomModels(room), open,
+            load: async () => { const builder = await import('./wings/RoomJson'); return { build: kit => builder.build(kit, room, { open }) }; } });
         if (i === PLAN_ROOMS.length - 1) return;
         const rise = plan.rise ?? CHUNK_RISE;
-        wings.push(safe(y, { entryX: typeof exit === 'object' ? exit.end : 0, floor: end, rise, turn: plan.turn ?? 'right' }));
+        const corridor = safe(y, { entryX: typeof exit === 'object' ? exit.end : 0, floor: end, rise, turn: plan.turn ?? 'right' });
+        // (Every fifth room's corridor (the teleporters'): its way on locked.)
+        if (plan.teleporter) corridor.gate = plan.n;
+        wings.push(corridor);
         landing = y + end + rise;
     });
     // (Straight on out of the summit's end, level with its top: the second hub, a save point, the gold trophy.)
     const summit = wings.at(-1)!, summitRoom = layout(PLAN_ROOMS.at(-1)!.layout);
     const summitExit = typeof summit.exit === 'object' ? summit.exit.end : 0;
-    wings.push({ name: 'SKY HUB', length: 20, y: summit.y, exit: { end: 0 }, safe: true,
+    wings.push({ name: 'SKY HUB', length: 20, y: summit.y, exit: { end: 0 }, safe: true, open: true,
         load: async () => { const hub = await import('./wings/SkyHub'); return { build: kit => hub.build(kit, roomHeights(summitRoom).end, summitExit) }; },
         models: ['rug_rectangle_A', 'armchair', 'table_low', 'lamp_standing', 'cactus_medium_A', 'pictureframe_large_A'] });
     return wings;
@@ -146,8 +155,9 @@ export const HUB_AREAS: readonly THREE.Box2[] = [
 export const HUB_SPAWN = new THREE.Vector3(1.5, HUB.top, -10);
 /** The wardrobe's pad (its middle): down the shop hall (shown once the first thing's bought); its mannequin past it. */
 export const WARDROBE = { x: -38, z: -26 };
-/** The portal hall's teleporters: five down each side, facing in (`facing`: the way the ring faces, radians about y). */
-export const PORTAL_SLOTS: readonly { at: THREE.Vector3; facing: number }[] = [0, 1].flatMap(side => [3.5, 7.5, 11.5, 15.5, 19.5].map(z => ({
+/** The portal hall's teleporters: seven down each side (one for every teleporter corridor: every fifth of 70 rooms),
+ * facing in (`facing`: the way the ring faces, radians about y). */
+export const PORTAL_SLOTS: readonly { at: THREE.Vector3; facing: number }[] = [0, 1].flatMap(side => [2.5, 5.65, 8.8, 11.95, 15.1, 18.25, 21.4].map(z => ({
     at: new THREE.Vector3(side === 0 ? HUB.portalLeft + 2.2 : HUB.right - 2.2, HUB.top, z),
     facing: side === 0 ? Math.PI / 2 : -Math.PI / 2,
 })));

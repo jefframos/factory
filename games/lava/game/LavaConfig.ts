@@ -179,6 +179,8 @@ export const LAVA_FX = {
     respawnFx: true,
     /** A glove pointing at the pad's buy or ad button, till the player's tapped one BUY_FINGER.taps times (off: none). */
     buyFinger: true,
+    /** Out in the open (the tower's top, the sky hub's roof): the sky, the far view, the land below (off: indoors' haze). */
+    openSky: true,
     /** Footsteps, the jump, landings, ledge grabs (off: silent moves). */
     moveSounds: true,
     /** Into the lava: a sizzle over the burn (off: just the burn). */

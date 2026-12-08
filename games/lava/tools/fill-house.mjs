@@ -21,7 +21,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { generateRun } from './gen-chunks.mjs';
-import { features, routeSteps, scoreRoom, targetScore } from '../web/public/score.js';
+import { HOUSE_CURVE, features, routeSteps, scoreRoom, targetScore } from '../web/public/score.js';
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, arg, i, all) => {
     if (arg.startsWith('--')) pairs.push([arg.slice(2), all[i + 1]]);
@@ -29,13 +29,15 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, arg, i, all
 }, []));
 const SEED = Number(args.seed ?? 1);
 const FEATURES = Number(args.features ?? 20);
-const HOUSE_SIZE = 50, EVERY = 5;
+const HOUSE_SIZE = HOUSE_CURVE.rooms, EVERY = HOUSE_CURVE.every;
+/** The warm-up: no feature rooms in it (generated runs at the curve's easy end). */
+const WARM_UP = HOUSE_CURVE.easy?.rooms ?? 0;
 
 const ROOMS = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'rooms');
 const HALF = 7.85, WALL_CLEAR = 0.45, MAX_GAP = 2.3, JUMP_UP = 1.2;
 const TOYS = { blue: '#3a86ff', green: '#2ec27e', purple: '#8f5bff', yellow: '#ffc93c', pink: '#ff5fa2', teal: '#1fc8d6' };
 /** How many variants of each hand-made room (the bedroom most: five bedrooms). */
-const VARIANTS = { bedroom: 4, kitchen: 2, playroom: 2, attic: 2, tower: 2, living: 2 };
+const VARIANTS = { bedroom: 5, kitchen: 3, playroom: 4, attic: 3, tower: 3, living: 1 };
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI'];
 
 const read = file => JSON.parse(readFileSync(file, 'utf-8'));
@@ -231,7 +233,7 @@ function runRoom(chunk, id, name) {
 }
 const runs = [];
 let made = 0;
-for (const seed of [SEED * 11 + 1, SEED * 11 + 2, SEED * 11 + 3]) {
+for (const seed of [SEED * 11 + 1, SEED * 11 + 2, SEED * 11 + 3, SEED * 11 + 4]) {
     for (let step = 1; step <= 30; step++) {
         const chunk = generateRun(made, step * 0.05, { seed });
         runs.push({ chunk, score: scoreRoom(runRoom(chunk, 'x', 'x')).score });
@@ -246,7 +248,7 @@ for (const seed of [SEED * 11 + 1, SEED * 11 + 2, SEED * 11 + 3]) {
 
 // ---- placing ----
 const slots = Array.from({ length: HOUSE_SIZE }, (_r, i) => ({ n: i + 1, target: targetScore(i + 1) }));
-const isFeature = n => n === 1 || n === HOUSE_SIZE || (n % EVERY === 0) || (n > EVERY && n % EVERY === 3);
+const isFeature = n => n === 1 || n === HOUSE_SIZE || (n > WARM_UP && (n % EVERY === 0 || n % EVERY === 3));
 const featureSlots = slots.filter(s => isFeature(s.n));
 const placed = new Map();
 const taken = new Set();

@@ -35,7 +35,7 @@
     },
     {
       "n": 5,
-      "layout": "attic-3",
+      "layout": "gen-05",
       "turn": "right",
       "rise": 2,
       "teleporter": true,
@@ -59,7 +59,7 @@
     },
     {
       "n": 8,
-      "layout": "living-3",
+      "layout": "gen-08",
       "turn": "left",
       "rise": 2,
       "teleporter": false,
@@ -75,7 +75,7 @@
     },
     {
       "n": 10,
-      "layout": "attic",
+      "layout": "gen-10",
       "turn": "left",
       "rise": 2,
       "teleporter": true,
@@ -99,7 +99,7 @@
     },
     {
       "n": 13,
-      "layout": "bedroom-2",
+      "layout": "playroom-2",
       "turn": "right",
       "rise": 2,
       "teleporter": false,
@@ -115,7 +115,7 @@
     },
     {
       "n": 15,
-      "layout": "attic-2",
+      "layout": "bedroom-3",
       "turn": "right",
       "rise": 2,
       "teleporter": true,
@@ -155,7 +155,7 @@
     },
     {
       "n": 20,
-      "layout": "playroom-2",
+      "layout": "bedroom-2",
       "turn": "left",
       "rise": 2,
       "teleporter": true,
@@ -179,7 +179,7 @@
     },
     {
       "n": 23,
-      "layout": "bedroom-3",
+      "layout": "attic-2",
       "turn": "right",
       "rise": 2,
       "teleporter": false,
@@ -195,7 +195,7 @@
     },
     {
       "n": 25,
-      "layout": "kitchen-2",
+      "layout": "playroom",
       "turn": "right",
       "rise": 2,
       "teleporter": true,
@@ -219,7 +219,7 @@
     },
     {
       "n": 28,
-      "layout": "tower-2",
+      "layout": "attic",
       "turn": "left",
       "rise": 2,
       "teleporter": false,
@@ -235,7 +235,7 @@
     },
     {
       "n": 30,
-      "layout": "bedroom-4",
+      "layout": "tower-3",
       "turn": "left",
       "rise": 2,
       "teleporter": true,
@@ -259,7 +259,7 @@
     },
     {
       "n": 33,
-      "layout": "tower-3",
+      "layout": "attic-3",
       "turn": "right",
       "rise": 2,
       "teleporter": false,
@@ -275,7 +275,7 @@
     },
     {
       "n": 35,
-      "layout": "playroom-3",
+      "layout": "kitchen-3",
       "turn": "right",
       "rise": 2,
       "teleporter": true,
@@ -299,7 +299,7 @@
     },
     {
       "n": 38,
-      "layout": "bedroom-6",
+      "layout": "bedroom-4",
       "turn": "left",
       "rise": 2,
       "teleporter": false,
@@ -315,7 +315,7 @@
     },
     {
       "n": 40,
-      "layout": "playroom-4",
+      "layout": "playroom-3",
       "turn": "left",
       "rise": 2,
       "teleporter": true,
@@ -339,7 +339,7 @@
     },
     {
       "n": 43,
-      "layout": "kitchen-4",
+      "layout": "kitchen-2",
       "turn": "right",
       "rise": 2,
       "teleporter": false,
@@ -355,7 +355,7 @@
     },
     {
       "n": 45,
-      "layout": "bedroom-5",
+      "layout": "tower-2",
       "turn": "right",
       "rise": 2,
       "teleporter": true,
@@ -379,7 +379,7 @@
     },
     {
       "n": 48,
-      "layout": "kitchen-3",
+      "layout": "attic-4",
       "turn": "left",
       "rise": 2,
       "teleporter": false,
@@ -395,7 +395,167 @@
     },
     {
       "n": 50,
+      "layout": "bedroom-5",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": true,
+      "summit": false
+    },
+    {
+      "n": 51,
+      "layout": "gen-51",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 52,
+      "layout": "gen-52",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 53,
       "layout": "tower-4",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 54,
+      "layout": "gen-54",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 55,
+      "layout": "playroom-4",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": true,
+      "summit": false
+    },
+    {
+      "n": 56,
+      "layout": "gen-56",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 57,
+      "layout": "gen-57",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 58,
+      "layout": "bedroom-7",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 59,
+      "layout": "gen-59",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 60,
+      "layout": "playroom-5",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": true,
+      "summit": false
+    },
+    {
+      "n": 61,
+      "layout": "gen-61",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 62,
+      "layout": "gen-62",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 63,
+      "layout": "kitchen-5",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 64,
+      "layout": "gen-64",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 65,
+      "layout": "bedroom-6",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": true,
+      "summit": false
+    },
+    {
+      "n": 66,
+      "layout": "gen-66",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 67,
+      "layout": "gen-67",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 68,
+      "layout": "kitchen-4",
+      "turn": "left",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 69,
+      "layout": "gen-69",
+      "turn": "right",
+      "rise": 2,
+      "teleporter": false,
+      "summit": false
+    },
+    {
+      "n": 70,
+      "layout": "tower-5",
       "turn": "left",
       "rise": 2,
       "teleporter": false,

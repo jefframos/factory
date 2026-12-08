@@ -72,7 +72,7 @@ import handIcon from './assets/images/tutorial_hand.png?url';
 import shopIcon from './assets/images/shop.png?url';
 import { RewardChest } from 'core/ui/chest/RewardChest';
 import platformConfig from './platforms.config.json';
-import { LavaCourse } from './game/LavaCourse';
+import { LavaCourse, preloadCourse } from './game/LavaCourse';
 import { LavaProgress, PROGRESS_KEY } from './game/LavaProgress';
 import { ANALYTICS_KEY, LavaAnalytics } from './game/LavaAnalytics';
 import { ECONOMY_KEY, LAVA_ECONOMY } from './game/LavaEconomy';
@@ -106,7 +106,10 @@ function reportError(error: unknown, fatal = false): void {
 /** The loading cover (PIXI, made once the HUD's there); how far loading's got, for it. */
 let transition: LavaTransition | undefined;
 let loadShare = 0.04;
+/** When each loading step was reached (ms since the page started): ?dev logs them when the cover opens. */
+const loadMarks: [number, number][] = [];
 function loaded(share: number): void {
+    loadMarks.push([share, performance.now()]);
     loadShare = share;
     transition?.progress(share);
 }
@@ -125,14 +128,22 @@ async function start(): Promise<() => void> {
     const platform = handler.platform;
     await platform.startLoad();
     loaded(0.15);
-    await SaveStorage.load([`${NAMESPACE}.audio.music`, `${NAMESPACE}.audio.sfx`, PROGRESS_KEY, ANALYTICS_KEY]);
-    const controls = await loadControlsAtlas();
+    // (Everything later steps need that waits on nothing else: fetched now, side by side (one after another, each waited
+    // for, made the load slow). Awaited where it's used; a failure is reported there.)
+    const early = <T,>(promise: Promise<T>): Promise<T> => { promise.catch(() => undefined); return promise; };
+    const later = {
+        map: early(PIXI.Assets.load<PIXI.Texture>(mapIcon)), shop: early(PIXI.Assets.load<PIXI.Texture>(shopIcon)),
+        hand: early(PIXI.Assets.load<PIXI.Texture>(handIcon)), chest: early(RewardChest.load()), course: early(preloadCourse()),
+    };
+    const [, controls, economyIcons, keyTexture, uiAtlas] = await Promise.all([
+        SaveStorage.load([`${NAMESPACE}.audio.music`, `${NAMESPACE}.audio.sfx`, PROGRESS_KEY, ANALYTICS_KEY]),
+        loadControlsAtlas(), loadEconomyAtlas(), PIXI.Assets.load<PIXI.Texture>(keyIcon), loadUiAtlas(),
+    ]);
     // (The hub's stands: the HUD's own coin, gem and video icons, on their price tags and on the stand's button.)
     // (The keys' icon (the library's gold key) into both atlases: the wallet's and the shop's.)
-    const economyIcons = await loadEconomyAtlas();
-    controls.Economy_Key = economyIcons.Economy_Key = await PIXI.Assets.load<PIXI.Texture>(keyIcon);
+    controls.Economy_Key = economyIcons.Economy_Key = keyTexture;
     // (The wardrobe's atlas first: the only one with the grey button (a locked portal, too dear to buy).)
-    const icons = { ...await loadUiAtlas(), ...controls, ...economyIcons };
+    const icons = { ...uiAtlas, ...controls, ...economyIcons };
     const drawIcon: DrawIcon = (context, name, x, y, size) => {
         const texture = icons[name];
         const source = (texture?.baseTexture.resource as { source?: CanvasImageSource } | undefined)?.source;
@@ -176,6 +187,34 @@ async function start(): Promise<() => void> {
     sun.shadow.normalBias = 0.025;
     scene.add(sun, sun.target);
     const camera = new THREE.PerspectiveCamera(CAMERA.fov, 1, CAMERA.near, 140);
+    // (Out in the open (the tower's top, the sky hub's roof: House's `open` wings): the haze eases to a blue sky, the view
+    // reaches far, the land far below. Indoors as ever. LAVA_FX.openSky off: indoors' look everywhere.)
+    const SKY = {
+        indoor: { background: new THREE.Color('#4a2214'), fog: new THREE.Color('#7a1c0c'), near: 26, far: 70, view: 140 },
+        outdoor: { background: new THREE.Color('#8fd0ff'), fog: new THREE.Color('#cdeaff'), near: 70, far: 520, view: 700 },
+        ease: 1.5,
+    };
+    let skyShare = 0;
+    const land = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000).rotateX(-Math.PI / 2),
+        new THREE.MeshStandardMaterial({ color: '#79b85a', roughness: 1 }));
+    land.position.y = -0.6;
+    land.visible = false;
+    scene.add(land);
+    const updateSky = (delta: number) => {
+        const wing = (course?.roomAt(controller.position.x, controller.position.z) ?? 0) - 1;
+        const target = LAVA_FX.openSky && WINGS[wing]?.open ? 1 : 0;
+        if (target === skyShare) return;
+        skyShare = target > skyShare ? Math.min(1, skyShare + delta * SKY.ease) : Math.max(0, skyShare - delta * SKY.ease);
+        const { indoor, outdoor } = SKY;
+        (scene.background as THREE.Color).copy(indoor.background).lerp(outdoor.background, skyShare);
+        const fog = scene.fog as THREE.Fog;
+        fog.color.copy(indoor.fog).lerp(outdoor.fog, skyShare);
+        fog.near = THREE.MathUtils.lerp(indoor.near, outdoor.near, skyShare);
+        fog.far = THREE.MathUtils.lerp(indoor.far, outdoor.far, skyShare);
+        camera.far = THREE.MathUtils.lerp(indoor.view, outdoor.view, skyShare);
+        camera.updateProjectionMatrix();
+        land.visible = skyShare > 0;
+    };
     const physics = new PhysicsWorld();
     // (Ledges on, but only the toy blocks' (each frame: everything else's ledge flag off).)
     const controller = new FreeController({}, { ledges: true, ladders: false, roll: false });
@@ -244,6 +283,14 @@ async function start(): Promise<() => void> {
     // (Over everything till the game's drawing: the HUD would show unplaced meanwhile.)
     transition = new LavaTransition(hud.app, parts);
     transition.progress(loadShare);
+    // (The first time's boy-or-girl portraits: made now, alongside the rest of the load (shown once it's done).)
+    const bodyChoiceReady = progress.body ? undefined : early(BodyChoice.create(blockPack, () => hud.app.screen, async body => {
+        const wardrobe = wardrobePopup!.wardrobe;
+        const item = wardrobe.items.find(item => item.section === 'body' && item.look.body === body && !item.hidden);
+        if (item && !wardrobe.wearing(item)) await wardrobe.equip(item);
+        progress.chooseBody(body);
+        if (LAVA_FX.interactSounds) audio.play('pop');
+    }, reportError));
     const hudCanvas = hud.app.view as HTMLCanvasElement;
     const orbit = new OrbitControls(camera, hudCanvas);
     orbit.enabled = false;
@@ -594,6 +641,7 @@ async function start(): Promise<() => void> {
             cameraRig.update(controller.position, controller.heading, 0, physics.statics, true);
         },
         hubUnlocked: () => progress.skyHub,
+        gateOpen: room => economy.hasEntitlement(`gate:${room}`),
         hubReached: () => {
             audio.play('win');
             progress.finishRun();
@@ -710,22 +758,19 @@ async function start(): Promise<() => void> {
     mapViewer.teleport = (at) => course!.placeAt(at, controller.heading);
     const mapSpots = (): MapSpot[] => [
         { at: HUB_SPAWN, label: 'HUB' },
+        // (Level 1: its way in (built from the start); the rest: the corridor before it (goTo builds the way there).)
         ...PLAN_ROOMS.map((room, index) => ({
-            at: course!.entryOf(index * 2), label: `LEVEL ${room.n}`, difficulty: ROOM_DIFFICULTIES[index],
+            label: `LEVEL ${room.n}`, difficulty: ROOM_DIFFICULTIES[index],
+            ...(index === 0 ? { at: course!.entryOf(0) } : { go: () => { void course!.goTo(index * 2 - 1).catch(reportError); } }),
         })),
-        { at: course!.entryOf(WINGS.length - 1), label: 'SKY HUB' },
+        { label: 'SKY HUB', go: () => { void course!.goTo(WINGS.length - 1).catch(reportError); } },
     ];
-    let mapBusy = false;
     // (The map icon (merge1's), under the trophy counter.)
-    const mapButton = new IconButton(await PIXI.Assets.load<PIXI.Texture>(mapIcon), () => {
-        if (mapBusy || mapOpen) return;
-        mapBusy = true;
-        mapButton.alpha = 0.5;
-        void course!.buildAll().then(() => {
-            if (disposed) return;
-            mapOpen = true;
-            mapViewer.open(mapSpots());
-        }).catch(reportError).finally(() => { mapBusy = false; mapButton.alpha = 1; });
+    const mapButton = new IconButton(await later.map, () => {
+        // (A list of levels: nothing to build first (each teleport builds its own way).)
+        if (mapOpen) return;
+        mapOpen = true;
+        mapViewer.open(mapSpots());
     });
     // (The HUD's own extras (map, shop, chest, wardrobe) sit with the HUD, under every popup (settings, shop, wheel,
     // wardrobe, the map): just over the HUD's bars.)
@@ -734,14 +779,14 @@ async function start(): Promise<() => void> {
     extrasLayer.addChild(mapButton);
     hud.app.stage.addChild(mapViewer);
     // (The shop, under the map.)
-    const shopButton = new IconButton(await PIXI.Assets.load<PIXI.Texture>(shopIcon), () => {
+    const shopButton = new IconButton(await later.shop, () => {
         if (popupOpen() || mapOpen || paused()) return;
         cameraRig.releaseMouse();
         LavaAnalytics.panel('shop');
         void economyShop!.open().catch(reportError);
     });
     // (The timed chest (core's, as in mow and dig), under the wheel: charged, a video opens it, coins.)
-    await RewardChest.load();
+    await later.chest;
     const chestHolder = new PIXI.Container();
     let chestCoins = 0;
     const rewardChest = new RewardChest({
@@ -843,10 +888,10 @@ async function start(): Promise<() => void> {
         return portal?.kind === 'open' ? 'portal-open' : portal?.kind === 'key-cash' || portal?.kind === 'key-ad' ? portal.kind : undefined;
     };
     // (The glove: over the button's right, pointing down at it, tapping, till BUY_FINGER.taps taps on one (saved).)
-    const movementTutorial = new MovementTutorial(parts, await PIXI.Assets.load<PIXI.Texture>(handIcon), hud, controller, cameraRig, progress);
+    const movementTutorial = new MovementTutorial(parts, await later.hand, hud, controller, cameraRig, progress);
     hud.app.stage.addChild(movementTutorial.view);
     const finger = new PIXI.Container();
-    const hand = new PIXI.Sprite(await PIXI.Assets.load<PIXI.Texture>(handIcon));
+    const hand = new PIXI.Sprite(await later.hand);
     hand.anchor.set(0.18, 0.14);
     // (The glove points up-left: a quarter turn back, it points down-left at the button, the right way round.)
     hand.scale.set(0.55);
@@ -855,12 +900,42 @@ async function start(): Promise<() => void> {
     finger.eventMode = 'none';
     finger.visible = false;
     gsap.to(hand.position, { x: 12, y: -12, duration: 0.45, ease: 'sine.inOut', yoyo: true, repeat: -1 });
+    /** The locked door you're at (every fifth room's corridor; no stand or portal pad under you): its room, and whether
+     * a key opens it (else an ad). */
+    const gateHere = (): { room: number; key: boolean } | undefined => {
+        if (hubShop?.active || portals.active) return undefined;
+        const room = course?.gateNear(controller.position);
+        return room === undefined ? undefined : { room, key: economy.balance('keys') > 0 };
+    };
+    const gateButton = (gate: { key: boolean } | undefined): { color: ButtonColor; icon?: string; label: string } | undefined =>
+        !gate ? undefined : gate.key ? { color: 'Yellow', icon: 'Economy_Key', label: 'OPEN' } : { color: 'Pink', icon: 'ItemIcon_Video', label: 'FREE' };
+    /** The locked door: a key opens it, or (none) an ad; for good either way. */
+    async function useGate(gate: { room: number; key: boolean }): Promise<void> {
+        if (standBusy || paused()) return;
+        const kind = gate.key ? 'gate-key' : 'gate-ad';
+        countBuyTap();
+        LavaAnalytics.buyTapped(kind);
+        standBusy = true;
+        audio.play('click');
+        try {
+            const result = await economy.acquireEntitlement(`gate:${gate.room}`, gate.key ? { currency: 'keys', amount: 1 } : 'rewarded');
+            LavaAnalytics.purchase(`gate-${gate.room}`, result === 'granted' ? 'done' : 'cancelled');
+            if (result === 'granted') {
+                course?.openGate(gate.room);
+                audio.play('reward');
+                if (LAVA_FX.respawnFx) respawnFx.play(controller.position);
+            }
+        } catch (error) { reportError(error); }
+        finally { standBusy = false; syncModals(); }
+    }
     /** A tap on a buy or ad button: counted (the glove's taps). */
     const countBuyTap = () => { progress.tapBuy(); };
     /** The stand you're on: buy it (too dear: the shop for more), the ad for it, or wear it. Bought: the wardrobe shows. */
     async function useStand(): Promise<void> {
         const prompt = hubShop?.active;
         if (!prompt && portals.active) { await usePortal(portals.active); return; }
+        const gate = gateHere();
+        if (!prompt && gate) { await useGate(gate); return; }
         if (!prompt || standBusy || paused() || prompt.action === 'wearing') return;
         const kind = buyKind(prompt, undefined);
         if (kind) { countBuyTap(); LavaAnalytics.buyTapped(kind); }
@@ -960,6 +1035,7 @@ async function start(): Promise<() => void> {
         if (!stopped && !burning) heading = controller.sampleRenderPose(accumulator / fixedDelta, renderPosition);
         else renderPosition.copy(controller.position);
         if (!stopped) course!.update(delta);
+        updateSky(delta);
         hubShop!.beams = LAVA_FX.shopBeams;
         hubShop!.update(delta, controller.position, !stopped && !burning && !popupOpen());
         portals.update(delta, controller.position, !stopped && !burning && !popupOpen());
@@ -1065,10 +1141,11 @@ async function start(): Promise<() => void> {
             wardrobeButton.visible = onWardrobePad && !paused();
             standButton.scale.set(buttonScale);
             standButton.position.copyFrom(wardrobeButton.position);
-            const view = buttonOf(hubShop!.active, portals.active);
+            const gate = gateHere();
+            const view = buttonOf(hubShop!.active, portals.active) ?? gateButton(gate);
             standButton.visible = !!view && !paused() && !wardrobeButton.visible;
             if (view) drawStandButton(view);
-            const buying = standButton.visible ? buyKind(hubShop!.active, portals.active) : undefined;
+            const buying = standButton.visible ? buyKind(hubShop!.active, portals.active) ?? (gate ? (gate.key ? 'gate-key' : 'gate-ad') : undefined) : undefined;
             LavaAnalytics.buyButton(buying);
             finger.visible = !!buying && LAVA_FX.buyFinger && progress.buyTaps < BUY_FINGER.taps;
             finger.scale.set(buttonScale);
@@ -1091,19 +1168,20 @@ async function start(): Promise<() => void> {
         bodyChoice?.update();
         movementTutorial.update(delta, !paused() && !course?.frozen && !!progress.body && !transition);
         transition?.update();
-        if (++frames === 2) void transition?.reveal().then(() => { transition = undefined; });
+        if (++frames === 2) {
+            if (dev) {
+                const steps = [...loadMarks, [1, performance.now()] as [number, number]];
+                console.info(`[lava] load ${Math.round(steps.at(-1)![1])} ms from page start: ${steps.map(([share, at], i) =>
+                    `${Math.round(share * 100)}% at ${Math.round(at)} (+${Math.round(at - (steps[i - 1]?.[1] ?? 0))})`).join(', ')}`);
+            }
+            void transition?.reveal().then(() => { transition = undefined; });
+        }
         frame = requestAnimationFrame(tick);
     };
     // (The first time: boy or girl. Picking wears that body's free starter look (the wardrobe's body item: saved
     // with the outfit), and it's never asked again.)
-    if (!progress.body) {
-        bodyChoice = await BodyChoice.create(blockPack, () => hud.app.screen, async body => {
-            const wardrobe = wardrobePopup!.wardrobe;
-            const item = wardrobe.items.find(item => item.section === 'body' && item.look.body === body && !item.hidden);
-            if (item && !wardrobe.wearing(item)) await wardrobe.equip(item);
-            progress.chooseBody(body);
-            if (LAVA_FX.interactSounds) audio.play('pop');
-        }, reportError);
+    if (bodyChoiceReady) {
+        bodyChoice = await bodyChoiceReady;
         hud.app.stage.addChild(bodyChoice.view);
         bodyChoice.update();
         syncModals();

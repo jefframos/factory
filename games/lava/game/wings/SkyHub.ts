@@ -4,6 +4,7 @@
 
 import { type WingKit, type WingResult } from '../Wing';
 import { EXITS } from '../House';
+import { PARAPET } from './RoomJson';
 
 const LENGTH = 20;
 /** The floor's top: level with the tower's summit block. */
@@ -11,7 +12,8 @@ export const SKY_FLOOR = 8.4;
 
 export function build(w: WingKit, floor = SKY_FLOOR, entryX: number = EXITS.tower): WingResult {
     const SKY_FLOOR = floor;
-    w.walls(LENGTH, false, 'SKY HUB');
+    // (A roof in the open: a parapet round it, the sky over it.)
+    w.walls(LENGTH, false, 'SKY HUB', { open: SKY_FLOOR + PARAPET });
     // (In straight on from the tower's end wall, through its doorway.)
     w.path(w.entryFloor(0, 15.7, LENGTH, SKY_FLOOR, entryX), SKY_FLOOR);
     w.decor('rug_rectangle_A', 0, SKY_FLOOR, 9, 1, false);

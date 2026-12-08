@@ -5,7 +5,6 @@
   "source": "feature",
   "length": 26,
   "exitX": 4.75,
-  "start": 1,
   "spawn": [
     -3.65,
     0.5,
@@ -264,13 +263,19 @@
             2,
             11.75
           ]
-        },
+        }
+      ]
+    },
+    {
+      "kind": "stompers",
+      "defs": [
         {
           "x": 3.4,
           "z": 15,
+          "width": 2,
+          "depth": 2,
           "top": 2.2,
-          "axis": "x",
-          "phase": 0.2,
+          "phase": 0.99,
           "back": [
             0.4,
             2.5,
@@ -280,15 +285,18 @@
       ]
     },
     {
-      "kind": "stompers",
+      "kind": "arrows",
       "defs": [
         {
-          "x": 7,
-          "z": 21.8,
-          "width": 2,
-          "depth": 2.2,
-          "top": 3,
-          "phase": 0.48,
+          "at": [
+            -7.8,
+            4.1,
+            21.8
+          ],
+          "direction": "x",
+          "range": 15.7,
+          "period": 3.6,
+          "offset": 0.43,
           "back": [
             5.6,
             3.6,
@@ -299,9 +307,10 @@
     }
   ],
   "exit": "end",
+  "start": 1,
   "filled": true,
   "variant": [
-    "fierce 3"
+    "fierce 2"
   ],
   "from": "kitchen"
 }

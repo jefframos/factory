@@ -470,11 +470,13 @@ export class WingKit {
      * The wing's walls (a darker panel low down), end wall and ceiling; a way out in the +x wall (DOOR) when `exit`.
      * No wall at the way in (the previous wing's, or the hallway's open end) unless `entry`: a wall there with that gap
      * (along x). `hole`: a gap in the -x wall (along z). An upper floor's walls go all the way down to the ground.
+     * `open`: out in the open (the tower's top, the roof): the walls only up to that height (the frame's), no ceiling.
      */
-    public walls(length: number, exit: boolean | Exit, _name: string, options: { entry?: WallGap; hole?: WallGap } = {}): void {
+    public walls(length: number, exit: boolean | Exit, _name: string, options: { entry?: WallGap; hole?: WallGap; open?: number } = {}): void {
         const way: Exit | undefined = exit === true ? 'right' : exit === false ? undefined : exit;
         if (way) this.exit = way;
-        const top = CEILING_HEIGHT;
+        const top = options.open ?? CEILING_HEIGHT;
+        this.wallTop = top;
         const bottom = -this.base;
         // (Every wing after the living room comes in through the wall of the one before (its end or side wall, WALL
         // thick, the first WALL of this one's length): its own walls, wainscot and ceiling start past it, so no two
@@ -513,8 +515,10 @@ export class WingKit {
         wall(true, length + WALL / 2, -HALF - WALL, HALF + WALL,
             typeof way === 'object' ? { from: way.end - half, to: way.end + half, ...full } : undefined);
         if (options.entry) wall(true, -WALL / 2, -HALF - WALL, HALF + WALL, options.entry);
-        this.shell(0, (start + length + WALL) / 2, HALF * 2 + WALL * 2, length + WALL - start, 0.3, COLORS.ceiling, top).name = CEILING;
+        if (options.open === undefined) this.shell(0, (start + length + WALL) / 2, HALF * 2 + WALL * 2, length + WALL - start, 0.3, COLORS.ceiling, top).name = CEILING;
     }
+    /** How high the walls go (the frame's; an open wing's are low). */
+    private wallTop = CEILING_HEIGHT;
 
     /** A door (shut till the next wing's built): `width` across x, `depth` along z, `height` up from `base`. */
     public door(x: number, z: number, width: number, depth: number, height: number, base = 0): { mesh: THREE.Object3D; collider: Collider } {
@@ -526,8 +530,9 @@ export class WingKit {
     public exitDoor(length: number): { mesh: THREE.Object3D; collider: Collider } {
         const wide = DOOR.from - DOOR.to;
         const exit = this.exit;
-        if (exit === 'left') return this.door(-HALF - WALL / 2, (LEFT_DOOR.from + LEFT_DOOR.to) / 2, WALL * 0.8, wide, CEILING_HEIGHT);
-        if (typeof exit === 'object') return this.door(exit.end, length + WALL / 2, wide, WALL * 0.8, CEILING_HEIGHT);
-        return this.door(HALF + WALL / 2, length - (DOOR.from + DOOR.to) / 2, WALL * 0.8, wide, CEILING_HEIGHT);
+        const high = this.wallTop;
+        if (exit === 'left') return this.door(-HALF - WALL / 2, (LEFT_DOOR.from + LEFT_DOOR.to) / 2, WALL * 0.8, wide, high);
+        if (typeof exit === 'object') return this.door(exit.end, length + WALL / 2, wide, WALL * 0.8, high);
+        return this.door(HALF + WALL / 2, length - (DOOR.from + DOOR.to) / 2, WALL * 0.8, wide, high);
     }
 }
