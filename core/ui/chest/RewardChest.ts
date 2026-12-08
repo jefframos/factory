@@ -168,7 +168,8 @@ export class RewardChest extends PIXI.Container {
             return;
         }
         this.busy = true;
-        const watched = await this.options.watch();
+        // (A video that fails outright counts as not watched: the chest must stay tappable.)
+        const watched = await this.options.watch().catch((error: unknown) => { console.warn('RewardChest: video failed', error); return false; });
         if (this.destroyed) return;
         if (!watched) {
             this.busy = false;

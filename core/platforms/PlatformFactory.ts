@@ -16,6 +16,7 @@ export async function getPlatformInstance(name: string): Promise<IPlatformConnec
     if (platform === 'crazygames' || platform === 'crazygames-no-ads') return new (await import('./CrazyGamesPlatform')).default();
     if (platform === 'gamedis') return new (await import('./GameDistributionPlatform')).default();
     if (platform === 'gamepix') return new (await import('./GamePixPlatform')).default();
+    if (platform === 'playgama') return new (await import('./PlaygamaPlatform')).default();
     if (platform === 'youtube') return new (await import('./YouTubePlayablePlatform')).default();
     // The phone app (native/README.md).
     if (platform === 'android' || platform === 'ios') return new (await import('./CapacitorPlatform')).default();

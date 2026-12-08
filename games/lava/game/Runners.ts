@@ -11,7 +11,7 @@
 
 import * as THREE from 'three';
 import type { CharacterInstance, CharacterLook, CharacterPack } from '../../character/packs/types';
-import { catalogFor, defaults, type Section } from '../../character/customization/catalog';
+import { randomLook } from '../../character/customization/randomLook';
 import { LAVA_FX, RUNNERS } from './LavaConfig';
 import { centreOf, footprint, topOf, type RouteStep } from './Wing';
 
@@ -70,24 +70,8 @@ const NAMES = ['LavaLeaper', 'toastyfeet', 'Pixel_Pip', 'mira.jpg', 'kai_jumps',
     'hopscotch', 'NotOnTheFloor', 'Bubbles', 'Captain_Couch', 'Marsh', 'ninjacat', 'Lulu', 'TheRealTomas', 'speedy.g', 'Momo',
     'xX_Jumper_Xx', 'ana_b', 'Pickles', 'Rocket', 'bea', 'GrandmaGamer', 'Nugget', 'lil_ember', 'Waffles', 'ike', 'Sparrow'];
 
-/** A random look from the wardrobe's catalog: one of each part, a hat about half the time, now and then glasses or a watch. */
-export function randomLook(pack: CharacterPack): CharacterLook {
-    const look = defaults(pack);
-    const items = catalogFor(pack).filter(item => !item.id.endsWith(':none'));
-    const pick = <T>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)];
-    const wear = (section: Section) => {
-        const options = items.filter(item => item.section === section);
-        if (!options.length) return;
-        const item = pick(options);
-        Object.assign(look, item.look);
-        if (item.variations?.length) Object.assign(look, pick(item.variations).look);
-    };
-    for (const section of ['body', 'hair', 'hairColor', 'face', 'skin', 'top', 'pants', 'shoes'] as const) wear(section);
-    if (Math.random() < 0.55) wear('hats');
-    if (Math.random() < 0.3) wear('headAccessories');
-    if (Math.random() < 0.3) wear('handAccessories');
-    return look;
-}
+// (The random outfit is the character package's now; still exported here for anything that took it from lava.)
+export { randomLook };
 
 /** A piece of a runner's way: running along a top, jumping (or climbing) to the next, waiting, or sinking. */
 interface Leg { kind: 'run' | 'jump' | 'wait' | 'sink'; from: THREE.Vector3; to: THREE.Vector3; time: number; duration: number; apex: number }

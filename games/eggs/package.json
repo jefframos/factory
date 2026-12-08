@@ -1,0 +1,14 @@
+{
+  "name": "eggs",
+  "private": true,
+  "scripts": {
+    "dev": "vite --config vite.config.ts",
+    "build": "npm run typecheck && vite build --config vite.config.ts",
+    "typecheck": "tsc --project tsconfig.json --noEmit",
+    "assets": "node tools/build-assets.mjs",
+    "sim:eggrun": "esbuild tools/sim-eggrun.ts --bundle --platform=node --format=esm --log-level=warning --outfile=../../node_modules/.cache/eggs-sim-run.mjs && node ../../node_modules/.cache/eggs-sim-run.mjs",
+    "sim": "esbuild tools/sim-economy.ts --bundle --platform=node --format=esm --log-level=warning --outfile=../../node_modules/.cache/eggs-sim.mjs && node ../../node_modules/.cache/eggs-sim.mjs",
+    "test": "esbuild tests/rules.test.ts --bundle --platform=node --format=esm --log-level=warning --outfile=../../node_modules/.cache/eggs-rules.test.mjs && node --test ../../node_modules/.cache/eggs-rules.test.mjs",
+    "test:browser": "node tests/browser/egg-run.e2e.mjs"
+  }
+}

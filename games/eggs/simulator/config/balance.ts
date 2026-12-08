@@ -1,0 +1,213 @@
+// balance.ts: every tunable number of the shared simulator (all game types), in one place. Starting values come from
+// simulator-template/config/balance.json (a guess, not tested); tools/sim-economy.ts plays the first minutes against
+// them. A game type may override any of it (VariantDefinition.balance), never fork the rules.
+
+export const RARITIES = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythical'] as const;
+export type Rarity = typeof RARITIES[number];
+export const APPEARANCES = ['normal', 'golden', 'crystal', 'rainbow'] as const;
+export type Appearance = typeof APPEARANCES[number];
+export const SIZES = ['tiny', 'normal', 'giant', 'colossal'] as const;
+export type Size = typeof SIZES[number];
+
+export interface Species {
+    id: string;
+    name: string;
+    biome: string;
+    rarity: Rarity;
+    /** Coins per second when placed, before look and size. */
+    income: number;
+    /** Coins when sold, before look and size. */
+    sell: number;
+    /** Its model: one of the character package's animals (games/character/animals: ANIMAL_IDS). */
+    model: string;
+    /**
+     * Its colours: the model's palette recoloured (games/character/animals/recolor.ts: 'body', 'accent', a cell 'c,r'
+     * → '#rrggbb'). One model, several species: progression until more models come.
+     */
+    colors?: Readonly<Record<string, string>>;
+    /** A hat on its head: the character package's (packs/block/assets/hats/<hat>.glb). */
+    hat?: string;
+}
+
+export interface Biome {
+    id: string;
+    name: string;
+    /** Power needed to open it (training). */
+    power: number;
+    color: string;
+}
+
+export interface Balance {
+    startCoins: number;
+    startPower: number;
+    /** Sanctuary pens at the start, the most, and what each next pen costs. */
+    pens: { start: number; max: number; costs: number[] };
+    /** Creatures you can own in all (pens + storage). */
+    capacity: number;
+    /** Gear tiers (lure, rod, shoes...): cost of each, tier 1 free. */
+    gearCosts: number[];
+    /** Catch quality from gear: each tier past 1 adds this much boost; a perfect action adds `perfect`; capped. */
+    quality: { perTier: number; perfect: number; cap: number };
+    /** Training tiers: cost of each (tier 1 free) and power per finished rep at each. */
+    trainingCosts: number[];
+    powerPerRep: number[];
+    /** Power a catch gives on top (0 = training is the only way). */
+    powerPerCatch: number;
+    biomes: Biome[];
+    species: Species[];
+    rarityWeights: Record<Rarity, number>;
+    appearanceWeights: Record<Appearance, number>;
+    sizeWeights: Record<Size, number>;
+    appearanceIncome: Record<Appearance, number>;
+    sizeIncome: Record<Size, number>;
+    /** Away from the game: this share of the income, for at most this long. */
+    offline: { share: number; capSeconds: number };
+    /** Fixed results, outside the dice: the very first catch, and a giant on this catch number. */
+    guarantees: { first: { species: string; appearance: Appearance; size: Size }; giantOnCatch: number };
+    /** Fixed coin rewards, each paid once. */
+    milestones: Milestone[];
+    /**
+     * Pets that follow the player: how many at the start (+1 per rebirth, up to `maxSlots`), and each one's bonus to all
+     * coin income by its rarity, times its look's factor (`look`: a golden one counts more).
+     */
+    follow: { slots: number; maxSlots: number; bonus: Record<Rarity, number>; look: Record<Appearance, number> };
+    /**
+     * Rebirth: open the last biome and have `cost` coins (× `growth` for each rebirth done) to start again with coins,
+     * power, treats, training and biomes reset, animals and pens kept; each rebirth adds `income` to the coin multiplier
+     * and `power` to the power multiplier (training and catches).
+     */
+    rebirth: { cost: number; growth: number; income: number; power: number };
+    /** Playtime gifts, each session: at `at` seconds played, coins worth `income` seconds of the current income (at least `min`). */
+    gifts: { at: number; min: number; income: number }[];
+    /** The daily reward by streak day (day 1 is the second day played; past the last, the last again). */
+    daily: { min: number; income: number }[];
+}
+
+export type MilestoneRule =
+    | { kind: 'catches'; count: number }
+    | { kind: 'placed'; count: number }
+    | { kind: 'species'; count: number }
+    | { kind: 'biome'; biome: string };
+
+export interface Milestone { id: string; rule: MilestoneRule; coins: number }
+
+// Species: per biome six from library3d/files/animals/models (animal-<model>.glb: idle, walk, run, eat, dance) and a
+// legendary that reuses one of them in another colour with a crown or such. Rarer ones wear a hat (the character
+// package's hats): the same few models read as progression until more come. Income grows ~6x per biome.
+type Row = [id: string, name: string, rarity: Rarity, income: number, extra?: { model?: string; colors?: Record<string, string>; hat?: string }];
+const meadow: Row[] = [
+    ['bunny', 'Bunny', 'common', 1], ['chick', 'Chick', 'common', 1], ['cat', 'Cat', 'uncommon', 1.5],
+    ['dog', 'Dog', 'uncommon', 1.5], ['pig', 'Pig', 'rare', 2.5, { hat: 'Cowboy_Hat' }], ['cow', 'Cow', 'epic', 4, { hat: 'Mexican_Hat' }],
+    ['royal-bunny', 'Royal Bunny', 'legendary', 7, { model: 'bunny', colors: { body: '#b58cff', '7,2': '#7a55c9' }, hat: 'Crown' }],
+];
+const forest: Row[] = [
+    ['caterpillar', 'Caterpillar', 'common', 5], ['bee', 'Bee', 'common', 5], ['beaver', 'Beaver', 'uncommon', 7.5],
+    ['hog', 'Hog', 'uncommon', 7.5], ['fox', 'Fox', 'rare', 12, { hat: 'Green_Hat' }], ['deer', 'Deer', 'epic', 20, { hat: 'Viking_Hat' }],
+    ['pirate-hog', 'Pirate Hog', 'legendary', 35, { model: 'hog', colors: { body: '#6fc3ff' }, hat: 'Pirate_Hat' }],
+];
+const jungle: Row[] = [
+    ['parrot', 'Parrot', 'common', 25], ['monkey', 'Monkey', 'common', 25], ['koala', 'Koala', 'uncommon', 38],
+    ['panda', 'Panda', 'uncommon', 38], ['tiger', 'Tiger', 'rare', 60, { hat: 'Warrior_Hat' }],
+    ['giraffe', 'Giraffe', 'epic', 100, { hat: 'Jester_Hat' }],
+    ['king-panda', 'King Panda', 'legendary', 175, { model: 'panda', colors: { '3,2': '#ffa3d8' }, hat: 'Crown' }],
+];
+const species = (biome: string, list: Row[]): Species[] =>
+    list.map(([id, name, rarity, income, extra]) => ({ id, name, biome, rarity, income, sell: income * 5, model: extra?.model ?? id, colors: extra?.colors, hat: extra?.hat }));
+
+export const BALANCE: Balance = {
+    startCoins: 0,
+    startPower: 0,
+    pens: { start: 4, max: 30, costs: [150, 350, 800, 1800, 4000, 8000, 16000, 32000, 65000, 130000, 250000, 450000, 800000, 1400000, 2400000, 4000000,
+        6000000, 9000000, 13000000, 19000000, 27000000, 38000000, 52000000, 70000000, 95000000, 125000000] },
+    capacity: 60,
+    gearCosts: [0, 100, 500, 2000, 7000, 25000, 90000, 320000, 1100000, 3500000],
+    quality: { perTier: 0.08, perfect: 0.2, cap: 0.8 },
+    trainingCosts: [0, 300, 1800, 7500, 28000, 100000, 380000, 1300000],
+    powerPerRep: [1, 2, 3, 5, 8, 12, 18, 25],
+    powerPerCatch: 2,
+    biomes: [
+        { id: 'meadow', name: 'Meadow', power: 0, color: '#9fd66b' },
+        { id: 'forest', name: 'Forest', power: 100, color: '#4f8f46' },
+        { id: 'jungle', name: 'Jungle', power: 1200, color: '#2f9e7a' },
+    ],
+    species: [...species('meadow', meadow), ...species('forest', forest), ...species('jungle', jungle)],
+    rarityWeights: { common: 50, uncommon: 27, rare: 15, epic: 6, legendary: 1.8, mythical: 0.2 },
+    appearanceWeights: { normal: 85, golden: 10, crystal: 4, rainbow: 1 },
+    sizeWeights: { tiny: 15, normal: 75, giant: 9, colossal: 1 },
+    appearanceIncome: { normal: 1, golden: 2, crystal: 3, rainbow: 5 },
+    sizeIncome: { tiny: 0.75, normal: 1, giant: 2, colossal: 4 },
+    offline: { share: 0.25, capSeconds: 7200 },
+    guarantees: { first: { species: 'bunny', appearance: 'normal', size: 'normal' }, giantOnCatch: 10 },
+    milestones: [
+        { id: 'first-place', rule: { kind: 'placed', count: 1 }, coins: 30 },
+        { id: 'catches-5', rule: { kind: 'catches', count: 5 }, coins: 40 },
+        { id: 'species-3', rule: { kind: 'species', count: 3 }, coins: 60 },
+        { id: 'species-6', rule: { kind: 'species', count: 6 }, coins: 150 },
+        { id: 'forest', rule: { kind: 'biome', biome: 'forest' }, coins: 100 },
+        { id: 'species-12', rule: { kind: 'species', count: 12 }, coins: 1500 },
+        { id: 'jungle', rule: { kind: 'biome', biome: 'jungle' }, coins: 1000 },
+        { id: 'species-21', rule: { kind: 'species', count: 21 }, coins: 20000 },
+    ],
+    follow: {
+        slots: 3, maxSlots: 6,
+        bonus: { common: 0.02, uncommon: 0.03, rare: 0.05, epic: 0.08, legendary: 0.12, mythical: 0.2 },
+        look: { normal: 1, golden: 1.5, crystal: 2, rainbow: 3 },
+    },
+    rebirth: { cost: 1500000, growth: 3, income: 0.5, power: 0.25 },
+    gifts: [
+        { at: 60, min: 20, income: 5 }, { at: 180, min: 50, income: 8 }, { at: 300, min: 100, income: 15 },
+        { at: 600, min: 250, income: 20 }, { at: 900, min: 500, income: 25 }, { at: 1500, min: 1200, income: 30 },
+        { at: 2400, min: 3000, income: 40 },
+    ],
+    daily: [
+        { min: 100, income: 30 }, { min: 200, income: 40 }, { min: 350, income: 50 }, { min: 500, income: 60 },
+        { min: 800, income: 75 }, { min: 1200, income: 90 }, { min: 2500, income: 150 },
+    ],
+};
+
+/** Startup check: throws on the first broken rule, naming it. */
+export function validateBalance(b: Balance): void {
+    const fail = (why: string) => { throw new Error(`Balance: ${why}`); };
+    const positive = (n: number, what: string) => { if (!Number.isFinite(n) || n < 0) fail(`${what} must be a finite number >= 0 (${n})`); };
+    const rising = (list: number[], what: string) => {
+        list.forEach((n, i) => { positive(n, `${what}[${i}]`); if (i && n <= list[i - 1]) fail(`${what} must rise (${list.join(',')})`); });
+    };
+    rising(b.gearCosts, 'gearCosts');
+    rising(b.trainingCosts, 'trainingCosts');
+    rising(b.powerPerRep, 'powerPerRep');
+    rising(b.pens.costs, 'pens.costs');
+    if (b.trainingCosts.length !== b.powerPerRep.length) fail('trainingCosts and powerPerRep need one entry per tier');
+    if (b.pens.start + b.pens.costs.length !== b.pens.max) fail('pens.start + pens.costs must reach pens.max');
+    if (b.capacity < b.pens.max) fail('capacity must hold at least a full sanctuary');
+    rising(b.biomes.map(x => x.power), 'biome power');
+    if (b.biomes[0]?.power !== 0) fail('the first biome must be open from the start');
+    const ids = new Set<string>();
+    for (const s of b.species) {
+        if (ids.has(s.id)) fail(`duplicate species ${s.id}`);
+        ids.add(s.id);
+        if (!b.biomes.some(x => x.id === s.biome)) fail(`${s.id}: unknown biome ${s.biome}`);
+        if (!(s.income > 0)) fail(`${s.id}: income must be > 0`);
+        positive(s.sell, `${s.id}.sell`);
+    }
+    for (const biome of b.biomes) if (!b.species.some(s => s.biome === biome.id)) fail(`biome ${biome.id} has no species`);
+    if (!ids.has(b.guarantees.first.species)) fail('the first catch must be a known species');
+    for (const weights of [b.rarityWeights, b.appearanceWeights, b.sizeWeights] as Record<string, number>[]) {
+        let sum = 0;
+        for (const [k, w] of Object.entries(weights)) { positive(w, `weight ${k}`); sum += w; }
+        if (!(sum > 0)) fail('a weight table sums to zero');
+    }
+    if (b.follow.slots < 1 || b.follow.maxSlots < b.follow.slots) fail('follow slots: at least 1, maxSlots >= slots');
+    for (const r of RARITIES) positive(b.follow.bonus[r], `follow.bonus.${r}`);
+    for (const a of APPEARANCES) positive(b.follow.look[a], `follow.look.${a}`);
+    if (!(b.rebirth.cost > 0) || !(b.rebirth.growth >= 1)) fail('rebirth: cost > 0, growth >= 1');
+    positive(b.rebirth.income, 'rebirth.income');
+    positive(b.rebirth.power, 'rebirth.power');
+    rising(b.gifts.map(g => g.at), 'gift times');
+    if (!b.daily.length) fail('daily needs at least one day');
+    const milestoneIds = new Set<string>();
+    for (const m of b.milestones) {
+        if (milestoneIds.has(m.id)) fail(`duplicate milestone ${m.id}`);
+        milestoneIds.add(m.id);
+        positive(m.coins, `milestone ${m.id}`);
+    }
+}

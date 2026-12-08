@@ -46,3 +46,6 @@ recordings/
 
 # Icon masters: kept locally only.
 WIP/Game Icon Masters.psd
+
+# Eggs browser test runs (npm --prefix games/eggs run test:browser): reports + screenshots
+games/eggs/tests/output/

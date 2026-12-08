@@ -1,0 +1,271 @@
+# Egg Run evolution: progress log
+
+The as-built numbers live in [games/eggs/EGG-RUN.md](../../EGG-RUN.md); this file tracks the plan's phases: what's done, what's skipped or blocked, and the metrics each change produced. Newest entry first.
+
+## Status
+
+| Phase | State |
+|---|---|
+| 0: audit, baseline, harness | Done: unit tests, browser tests and the Egg Run sim all run. |
+| 1: first chase and pacing | Built and tested in the browser (preset `phase1`). |
+| 2A: egg labels, carry by size | Built and tested in the browser. Live as preset `phase2`, the default. |
+| 2B: layouts | First pass built: a climb tower (grab its edge, as the lava game) and two lava pools in every biome, themed. Not the plan's exact forest and jungle shapes yet. |
+| 2C: guardian abilities | Built: the deer charges, the tiger pounces (preset `phase2b`, the default). The cow kept its chase but is kept away before the first chase. |
+| Beyond the plan (owner's requests) | Super eggs, other players on egg trips, the bin, no look-alike eggs. All in `phase2b`. |
+| 3 to 5 | Not started |
+
+**How to test:**
+- `npm --prefix games/eggs test` runs the rules' unit tests (node).
+- `npm --prefix games/eggs run test:browser` plays the game in Chromium with real keys. Add `-- --headed` to watch, or `-- --only first-session` for one scenario. It writes a report and screenshots to `games/eggs/tests/output/<time>/`, which is gitignored.
+- `npm --prefix games/eggs run sim:eggrun` runs the sim.
+
+**Egg Run is the default game type** from 2026-12-08, at the owner's request (`DEFAULT_TYPE = 'eggrun'` in `simulator/variants/registry.ts`). Launch is still at `?type=launch`, with its own save and unchanged tuning.
+
+## 2026-12-08 (night): stone climbing, lava to the ends
+
+The owner played the towers. A pickup on top broke the pose. They said the towers should be stone, the obstacles were boring and some should need more jumps, some other players stood still, and a guardian got stuck on the big middle pool. Lava should go near the ends of biomes, or wait for later biomes (the `inferno` pack in library3d). From far, a player should see some height: an idea of how many eggs there are.
+
+- [x] **Fix:** no pickup while hanging or pulling up. Before, the climbing pose overrode the carrying pose. If climbing ends with an egg in hand, the arms go back round it.
+- [x] **Stone:** every block is stone with a grass top. Hay, stump and ruin are gone.
+- [x] **Jump course** in every biome: four pillars, each a jump higher, up to 3.6 to 4 m, with an egg on top. A **tower** with a hop block (jump from the block, grab, pull up), 3.4 to 3.7 m, with an egg on top. Both are seen from the hub. Nests per biome: 8 plus the super egg.
+- [x] **Lava** only near the far ends: none in the meadow, one small pool in the forest, two in the jungle. The middle pool is gone.
+- [x] **Guardians** steer round blocks and pools by the nearest corner instead of pushing against them.
+- [x] **Other players** add at most 3 corners per stop, and move in the same frame they turn: none stands still going between corners.
+- [x] Unit tests 20/20: the course is jumpable pillar to pillar, the tower is reachable from its block, lava is near the end, and every climb nest sits on a block.
+- [ ] **Inferno biome** with the `inferno` pack and lots of lava: proposed for phase 3, with the shallow-water biome.
+
+## 2026-12-08 (evening): layouts: climbing and lava
+
+The owner asked for more interesting biomes: verticality to jump to and hang from (like the lava game, but on this game's theme), lava holes using the lava game's lava, which send you back, and a shallow-water biome later. They also said the beam was too strong, the other players walked over obstacles, and some obstacles had no colliders.
+
+- [x] **A climb tower in every biome** (hay bales, a tree stump, a stone ruin; 2.5, 2.7, 2.9 m). Its edges are grabbable (the character package's `FreeController`, as the lava game uses it) and you pull up on your own. A new climb nest is on top. Hanging needs empty hands.
+- [x] **Two lava pools in every biome** (the lava game's `createLava`, with the world's bend put into its shader). Stepping in works like a catch, measured as `expedition <biome> lava`. Every pool is jumpable and has a way round on foot.
+- [x] **The guide's arrows, the other players and the guardians** go round lava, steps and towers (`game/world/Detour.ts`; guardians are pushed out).
+- [x] **No colliderless obstacles in the lane:** the rocks and big plants that stood in it now only line the sides.
+- [x] **Beam toned down:** soft gold, see-through, narrower, 16 m tall (was a 26 m white column).
+- [x] **Unit test:** no nest in or touching lava or a tower; pools jumpable with a way round; towers grabbable. 20/20 pass.
+- [ ] **The browser test's routes** walk straight down the middle and would now step in the middle pool. They need detours before the next run.
+- [ ] **The plan's own 2B shapes:** the forest's two routes with a jump-log shortcut, the jungle's bridges and raised treasure nest. These would come next.
+- [ ] **Shallow-water biome:** the owner wants one (it's fun). Proposed as the next new biome (phase 3).
+
+## 2026-12-08 (later): phase 2b: more eggs, super eggs, abilities, other players
+
+The owner played phase 2 and said the game didn't feel different yet. They asked for:
+- more eggs
+- a super special egg, bigger, different and hard to get, with a crown
+- a gentle first enemy
+- other players who fetch eggs (they were throwing treats, as in Launch), and who sometimes fail
+- no look-alike eggs side by side
+- a smaller pickup reach
+- a bin to throw an egg away, with a confirm
+- a higher SHOES sign
+- hats that sit on the animals' heads
+
+### Done (preset `phase2b`, the default; `phase2` kept as the rollback)
+- [x] **Six nests a biome** (were three), all off the lane's middle line. Pickup reach is down to 1.2 m from 1.7.
+- [x] **Super egg**, one per biome at its far end (EGG-RUN.md section 3):
+  - always one of the biome's 3 rarest species, always golden, crystal or rainbow, always colossal
+  - ×1.6 size, a crown, a beam of light, sparkles
+  - taking it enrages the guardian (0.25 s reaction, ×1.1 speed, 8 s)
+  - pays +40 power on top of the heavy egg's reward
+- [x] **Gentler first chase:** until it's done, the cow keeps to the meadow's far quarter. That chase runs at 3 m/s, reacts in 1.2 s and gives up after 7 s.
+- [x] **2C abilities:** the deer charges (arrow warning) and the tiger pounces (circle warning). Each is committed before it goes, so a sidestep beats it (`guardianAbilities` switch).
+- [x] **Other players:** they walk to a ground nest, take a real egg and carry it to the pen. About a third are caught on the way home: they vanish and come back to the hub empty-handed. They never take the super egg, the tutorial eggs, or an egg near you.
+- [x] **No look-alike eggs:**
+  - Each species now has its own accent colour on the shell, so the commons of a biome no longer all look the same.
+  - A nest rerolls, up to 12 times, rather than show an egg already showing in its biome.
+  - Side effect: slightly more uncommon eggs show. The sim doesn't model this yet.
+- [x] **Bin** past the pen's front corner, off the walk home (moved: it was in the way): two presses (THROW EGG, then SURE?), and the egg goes back to its nest.
+- [x] **Hats** (character package, shared): they sit on the head's flat top (the highest big upward face). Antlers, horns and ears are ignored, so the deer's helmet now sits between its antlers.
+- [x] **SHOES sign** raised from 3.6 m to 6.2 m.
+- [x] **More room:** biomes are 30 × 40 m (were 16 × 26). Nests, climbing and lava were re-spaced to fit, and a floor collider now covers the whole lane.
+- [x] **Ravine walls** in place of the side fences: earth terraces of uneven height in each biome's colours, grass on top, trees and bushes standing on them. The first build flickered (overlapping boxes). Fixed.
+- [x] **RUN sign** moved right above the treadmill.
+- [x] **A second longer on a new animal:** after a full hatch, the camera stays on the animal and the card stays up 1 s longer (`RUN.revealLinger`). Quick repeats are unchanged.
+- [x] **Landscape UI:** on wide screens, the top bar is ×0.68, the bottom bars ×0.72 (the shared HUD's wide layout, as in the lava game), and the game's own bottom controls ×0.78 (`WIDE` in EggsConfig). Before, a short, wide window showed the top bar at nearly full size.
+
+### Tests
+- **Unit tests:** 20/20 pass (19, plus the climbing layout test). New ones cover phase2b's settings, the super egg's contents and power, and the nest layout (off the middle line, clear of the steps, apart from each other, the super egg off the way through).
+- **Browser run** (`tests/output/2026-12-08T19-23-54/`): 70/75, before the reach and layout fixes. What failed, and what was done:
+  - The bot picked up the new middle nest on its way to other nests (2 scenarios). Fixed: reach 1.2, new nests moved to x 5.5.
+  - The look-alike check counted the super egg. Fixed: super eggs are left out (they're unmistakable).
+  - The deer's charge was never seen: the test stood beside the deer. Fixed in the test (it starts 9 m off).
+  - The bot couldn't reach the jungle: with dodging off, the cow caught it repeatedly. Fixed in the test.
+  - Seen working in that run: super eggs in all three biomes, with crowns; the SUPER label from more than 6 m; the cow enraged on pickup; other players carrying eggs home.
+- Not run again after the fixes. The owner asked for browser runs only when they ask, or after a fundamental change.
+
+### Open
+- The browser test's routes still use the old 16 × 26 positions. They need updating before the next browser run.
+- Whether guardians should ignore players who carry no egg and are only passing through (still unanswered).
+- Jungle pacing (sim: 7:52 against a 4 to 5 min target).
+- 2B layouts for the forest and jungle.
+
+## 2026-12-08: tests, and phase 2A
+
+### Tests (the owner said to run them)
+- [x] **Unit tests:** `tests/rules.test.ts`, 15 tests, all pass. They cover U01–U04, U06–U09, U13, U14, U19 and U20, plus the prices and the treadmill rate.
+- [x] **Browser tests:** `tests/browser/egg-run.e2e.mjs`, 7 scenarios. The bot reads the game through a `?dev`-only, read-only hook and moves with W/A/S/D and Space. It steers away from a chasing guardian, as a player would.
+  - The scenarios: first session, caught and retry, heavy routes, save lifecycle, old save, Launch unchanged, touch boot.
+  - It runs headless on the GPU (D3D11), at about 150 fps. Software WebGL ran at 7 fps, too slow for the game's clock.
+  - The only fixtures arranged:
+    - the boy/girl pick, skipped
+    - an old save, for the migration test
+    - a forced egg size, for the heavy routes
+- [ ] Not covered yet:
+  - driving the touch joystick (touch is only checked for booting)
+  - the forest's and jungle's heavy routes (meadow only)
+  - pause and ad flows (U18)
+  - full collection in the browser (U06 is checked in the rules only)
+  - Book and mastery (phase 4)
+
+**Results:**
+- Unit tests: 15/15 pass.
+- Browser, last full run (`games/eggs/tests/output/2026-12-08T17-58-22/`): **72/72 checks pass** across all 7 scenarios. Two earlier full runs were 54/57 and 65/66. Their failures were bot steering (walking straight into guardians), fixed in the bot, not the game.
+- Measured in that run:
+
+| Measure | Result |
+|---|---|
+| First chase | 18.7 active s (target 30–40 s for a novice) |
+| Every egg labelled before it was in reach | at 4.9 to 5.9 m |
+| Treadmill, tier 1 | 3.00 power/s |
+| Frame time, headless desktop GPU | 6.1 ms average, 67 ms worst, over 18,550 frames |
+| Bot's tries to escape the gentle first chase (meadow middle egg) | 1, 2 and 3 in different runs |
+
+- **Heavy routes:** colossal eggs from all three meadow nests and a giant from the top all came home on foot. Jump was 0 for colossal, 0.65 for giant and full for tiny, and back to normal after delivery. The cow caught the bot once with a colossal egg from the middle nest and once from the top, before it got them home.
+- **Not changed, for your decision:**
+  - The gentle first chase sometimes catches the bot (the cow can be patrolling right beside the middle nest at pickup). Possible fixes: keep the cow at the far end of its round until the pickup, or a longer reaction for this chase.
+  - Guardians also chase and catch players with no egg who are passing through to a later biome. A run in which the bot dodged badly was caught 5 times in the meadow on its way to the forest. Should a guardian ignore players without an egg once the next biome is open?
+
+**What the tests found and fixed:**
+- **The meadow's plain egg was picked up on every trip to the forest.** Its nest sat on the lane's middle line, and pickup is automatic. The nest moved to x −3.5.
+- **Swerving past the middle nest can still pick up its egg.** This stays as a design point. The 2A labels make the egg readable from 6 m, but pickup is still automatic.
+- **No key closed a panel.** Escape now closes the open panel.
+- **The first chase showed "RUN! TO THE PEN" twice** (the banner and a toast). The toast is gone.
+- **A failed trip counts every catch**, with or without an egg. The metrics count both kinds as failures.
+- **The test server got 403s from Vite.** Its file allow list compares paths case-sensitively, so a lower-case `d:` path broke it. The runner now normalises the drive letter. The same could happen when running `npm --prefix games/eggs run dev` from a lower-case path; the root `npm run dev` is unaffected.
+
+### Phase 2A: egg choices (preset `phase2`, the default)
+- [x] An egg label shows before pickup, from 6 m away. It names that egg: rarity (colour and word), look, size, income, and for slow eggs the carry speed and jump. It reads the rolled egg; nothing is re-rolled. The `eggLabels` switch turns it off.
+- [x] Carry by size: tiny ×0.98, normal ×0.92, giant ×0.78, colossal ×0.65. Jump: giant ×0.65 (about 0.8 m, still one step at a time), colossal none. Both go back to normal on every end: delivery, catch, reload.
+- [x] Nest odds and the welcome bonus are unchanged. The mastery nest waits for phase 4.
+- [x] Walkable return routes checked in the meadow by the browser test (below).
+
+**Sim** (phase2 vs phase1, guided medians): jungle 7:52 vs 7:57, first rebirth 36:10 vs 36:59. Nearly the same, as expected: heavy eggs are about 10% of rolls, and the sim's catch odds are assumptions.
+
+## 2026-12-08: phases 0 and 1
+
+### Phase 0: audit and baseline
+- [x] Located the real files. The documented paths were right:
+  - `game/EggsConfig.ts`, `simulator/config/balance.ts`, `simulator/domain/Sanctuary.ts`, `game/EggRun.ts`, `game/world/World.ts`, `game/world/EggDesign.ts`, `simulator/variants/registry.ts`
+  - save: `simulator/application/Session.ts`, key `eggs.eggrun.v1`
+  - analytics: `measure()` in `index.ts` → `PlatformHandler.measure`
+  - warm-up: `warmUp()` and `prepare()` in `index.ts`
+- [x] Traced a pickup from start to finish:
+  - The nest shows a pre-rolled egg (`Sanctuary.previewCatch`).
+  - The pickup reserves an attempt (`beginCatch`; only one at a time, refused when the collection holds 60).
+  - Entering the pen settles exactly that egg (`settleCatch` with a preset): this is the **transaction boundary**.
+  - Then come the delivery rewards, `Launch.deliver` (presentation only) and the hatch.
+  - Caught before the pen: `cancelCatch`, and the same egg goes back to its nest.
+  - The refill (4 s) starts at delivery, not at pickup. This already matched the plan.
+- [x] Checked the numbers against the code. Discrepancies:
+  - Tier 4 at 13.3/s needs about 83 s for 1,100 power, not "2.5 min". EGG-RUN.md is now corrected.
+  - There is no separate tiny-egg carry factor: tiny eggs use the normal ×0.92.
+  - Starting coins are 0.
+  - In the baseline, the guide went to the treadmill right after the first egg.
+- [x] Presets with a dev selector: `simulator/variants/eggrunPresets.ts`, with `baseline` (the control) and `phase1`.
+  - Resolved once per session, in order: BALANCE → Egg Run overrides → preset.
+  - `eggRunBalance()` returns a copy, so Launch and the shared BALANCE are untouched.
+  - The **Egg Run preset** dev panel switches presets (`?preset=`, honoured only with `?dev`).
+- [x] Instrumented the missing events without changing mechanics: expedition start/complete/fail, chase start/escape, pickup with size, training start/end, locked gate, sanctuary full. The full list is in EGG-RUN.md section 15.
+- [x] Session funnel in active seconds (`game/RunMetrics.ts`, dev only). It is never saved or sent, and is tagged with the preset version.
+- [x] Egg Run sim scaffold: `tools/sim-eggrun.ts`, run with `npm --prefix games/eggs run sim:eggrun`.
+  - Uses the real rules and nest rolls.
+  - Runs 4 player types over the same 100 seeds for each preset.
+  - Chase and catch odds are explicit assumptions (`ASSUME`).
+- [ ] Baseline browser runs, screenshots and save fixtures. **Blocked:** the standing rule is no headless or Playwright checks unless the owner asks. Waiting for that decision. Nothing here has been played in a browser.
+- [ ] Unit tests U01–U20. The repo has no test runner for eggs. The plain node checks run so far were the sim and the typecheck.
+
+### Phase 1: first chase and pacing (preset `phase1`)
+- [x] The first meadow egg is still a guaranteed normal Bunny, with the cow asleep for that delivery.
+- [x] The guardian wakes after the first delivery (`wakeAfter` 1, was 3).
+- [x] The guide's next step is the middle meadow nest.
+  - Its egg is decided before it shows and is never heavy during the intro.
+  - The pickup wakes the cow.
+- [x] The one-time gentle chase: 3.4 m/s, 0.8 s reaction, up to 8 s, no ability.
+  - Every meadow chase uses it until the first escape.
+  - Caught: the same egg goes back to its nest, with no reward and no farming.
+  - Saved as `run.chaseIntro = 'done'` on the first escaped delivery.
+- [x] Normal chases still give up after 5.5 s.
+- [x] The power ledger replaces the flat +2 per catch. It is paid only at a committed delivery and multiplied by rebirths:
+  - +5 per normal egg, or +10 total for a heavy one
+  - +3 when the egg was chased and got home
+  - +10 for a new species
+  - +15 once, for the first escape
+- [x] Treadmill tier 1 pays 3/s: 1 then 2 power on alternating steps at 2 steps/s. Tier 2 and up are unchanged (tier 2 is 4.5/s, still better).
+- [x] Forest stays at 100. The jungle opens at 400 instead of 1,200. Already-open biomes never re-lock, and rebirth is unchanged.
+- [x] First prices:
+  - luck 100 (unchanged)
+  - treadmill 150 (was 300)
+  - pen 100 (was 150)
+  - shoes 200 (was 300)
+  - first animal milestone 50 (was 30)
+
+  All later prices are unchanged.
+- [x] Guide order: first egg → pen → middle egg / chase → pen → BUY AN UPGRADE (once, when affordable) → SPEED FOR FOREST (eggs; the treadmill only when it needs 20 s or less, with the seconds shown) → forest egg → next biome.
+- [x] Quick repeats: a known species in normal look at tiny or normal size gets a 0.35 s drop, a 0.35 s hatch and a 0.6 s card, so the camera is back after 1.3 s. New species and special eggs get the full reveal.
+- [x] No new popups during a chase. A toast reads "RUN! TO THE PEN".
+- [x] Old saves:
+  - The optional `run` field is added once.
+  - A save with 2 or more eggs is marked `chaseIntro: 'skipped'`, with no bonus.
+  - Unknown values are dropped.
+  - Coins, animals, shoes and unlocks are untouched.
+- [ ] Unit and browser tests. Blocked, as above.
+
+**Changed files:**
+- `simulator/variants/eggrunPresets.ts` (new), `game/RunMetrics.ts` (new), `tools/sim-eggrun.ts` (new)
+- `simulator/domain/Sanctuary.ts`: `run` progress, `earnPower`, the `trainRep` bonus
+- `simulator/application/Session.ts`: reading the `run` field
+- `simulator/variants/registry.ts`: Egg Run is the default
+- `game/EggRun.ts`, `game/Launch.ts` (the delivery timing), `game/ui/EggsUi.ts` (the card time)
+- `index.ts`
+- `package.json` (`sim:eggrun`)
+- `EGG-RUN.md`
+
+**Checks run:**
+- Typecheck for eggs and lava: pass.
+- Eggs production build: pass.
+- `sim:eggrun` with 100 seeds × 40 min: below.
+- Not run: browser, Playwright, screenshots or real players.
+
+**Rollback:** set `DEFAULT_RUN_PRESET = 'baseline'` in `eggrunPresets.ts`. Every phase 1 change is in the preset. To make Launch the default again, set `DEFAULT_TYPE = 'launch'`.
+
+### Metrics: Egg Run sim, baseline vs phase1 (simulated active time, assumed chase odds)
+
+Medians, with p10–p90 in brackets:
+
+| Milestone | baseline guided | phase1 guided | phase1 cautious | phase1 active | phase1 novice |
+|---|---|---|---|---|---|
+| First egg home | 0:12 | 0:12 | 0:12 | 0:10 | 0:17 |
+| First chase | 1:28 (1:28–2:13) | **0:25** | 1:42 (1:06–3:58) | 0:26 (0:26–2:32) | 0:35 |
+| First upgrade | 1:12 | 1:02 | 0:52 | 1:04 | 1:16 |
+| Forest open | 1:09 | **0:59** (0:59–1:20) | 0:49 | 1:22 | 1:12 (1:12–2:00) |
+| First forest egg | 1:44 | 1:35 | 1:19 | 2:01 | 2:24 |
+| Jungle open | 14:34 (11:57–16:57) | **7:57** (5:57–9:17) | 4:41 (3:42–5:21) | 6:44 (5:30–7:45) | 10:16 (7:56–12:18) |
+| First rebirth (reached by 40 min) | 37:50 (15/100) | 36:59 (38/100) | 38:52 (4/100) | 29:51 (99/100) | 37:09 (3/100) |
+| Treadmill, first 2 min | 41% | **14%** | 24% | 12% | 14% |
+| Per 10 min: home / caught / chases | 15.7 / 1.6 / 12.0 | 15.5 / 1.8 / 12.1 | 17.4 / 0.4 / 6.2 | 14.8 / 0.7 / 7.6 | 10.1 / 3.3 / 9.4 |
+
+Baseline for the other player types: cautious forest 2:16 and jungle 16:11; active forest 2:09, jungle 14:42 and first rebirth 33:30.
+
+**Against the phase 1 targets:**
+
+| Target | Result (sim) |
+|---|---|
+| First chase within 30–40 s | Met for guided and active players (0:25–0:35). |
+| Forest in about 1–2 min | Met (0:49–1:22). |
+| No long idle treadmill wait | Met: 41% → 14% of the first 2 minutes. |
+| Jungle in about 4–5 min | Missed by guided players (about 8 min). Met by cautious players (4:41), who train more. |
+
+**Next experiment (proposed):**
+- Let the guide send players to the treadmill when it needs 40 s or less (now 20 s), or set the jungle gate to 300.
+- Re-run the sim, then playtest with RunMetrics and replace `ASSUME` with the measured escape rate and trip times.

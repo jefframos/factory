@@ -188,5 +188,31 @@
             ],
             "description": "Miniature icon for mobile lists."
         }
+    },
+    "playgama": {
+        "square": {
+            "width": 800,
+            "height": 800,
+            "formats": [
+                "png"
+            ],
+            "description": "Square cover. Text-free, full-bleed gameplay visual."
+        },
+        "portrait": {
+            "width": 1080,
+            "height": 1920,
+            "formats": [
+                "png"
+            ],
+            "description": "9:16 portrait cover. Text-free, full-bleed gameplay visual."
+        },
+        "landscape": {
+            "width": 1920,
+            "height": 1080,
+            "formats": [
+                "png"
+            ],
+            "description": "16:9 landscape cover. Text-free, full-bleed gameplay visual."
+        }
     }
 }

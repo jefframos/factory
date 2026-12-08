@@ -942,6 +942,31 @@ Locomotion clips are split into lower/upper masks at each rig's Spine, excluding
 upper mask. Upper-body base weights complement action weights; attacks fully override the upper
 pose instead of averaging it with arm swings, without relying on mixer evaluation order.
 
+## Animals
+
+`animals/` — 24 animated low-poly animals (library3d's animal pack: bunny, cat, cow, panda, tiger...; clips idle, walk,
+run, eat, dance) for any game, in any colours, looks, hats and sizes.
+
+```ts
+import { createAnimal, ANIMAL_COLORS, updateAnimalLooks } from '../character/animals';
+const cat = await createAnimal('cat', { colors: { body: ANIMAL_COLORS.blue }, height: 0.8, hat: 'Crown', look: 'normal' });
+scene.add(cat.root);
+cat.play('walk');            // each frame: cat.mixer.update(delta); updateAnimalLooks(delta) once (rainbow)
+```
+
+- **Colours are real palette swatches, never a tint.** The models are flat-colour: every face's UVs sit in one swatch
+  of a 512 x 512 palette (32 x 128 px cells). `recolor.ts` moves faces to other swatches, painting a colour the palette
+  hasn't got into a free cell (keeping the swatch's shading). Keys: `body` (the most used swatch), `accent` (the
+  second), a cell `'c,r'`, or a colour (the nearest used swatch); values: `'#rrggbb'` or a cell. Each colouring is made
+  once per animal and cloned. `listSwatches(model)` shows a model's cells.
+- **Looks:** `golden` and `crystal` recolour body and accent and add a metal or glass finish; `rainbow` cycles colour
+  (`updateAnimalLooks`).
+- **Hats:** any of the block character's hats (`ANIMAL_HATS`), sat on the head and moving with the body.
+- **Assets:** `npm run assets:animals` (tools/build-animals.mjs) builds `animals/assets/<id>.glb` from library3d:
+  palette inside (PNG, exact swatches), meshopt geometry with float UVs (a recolour shifts them). Fetched when first
+  used; `preloadAnimal(id, hat)` fetches ahead.
+- The same recolour on disk, for any palette model: `node tools/models/recolor-palette.mjs <glb> --list | <in> <out> --map "body-cell=#hex"`.
+
 ## Packs
 
 - **Dig / Bandit style:** the copied Dig characterMedium rig, original rounded-head proportions,

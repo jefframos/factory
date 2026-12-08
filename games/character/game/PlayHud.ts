@@ -53,6 +53,8 @@ export const DEFAULT_HUD_THEME: HudTheme = {
 export interface HudButtons {
     grab: boolean;
     run: boolean;
+    /** The touch jump button (default shown): a game with its own big action button there hides it. */
+    jump?: boolean;
     /** The settings panel: everything (default), or just music and sounds (a release build's). */
     settings?: 'all' | 'sound';
 }
@@ -476,7 +478,8 @@ export class PlayHud {
         this.promptView.visible = !!prompt;
         this.statusView.visible = !!status;
         this.grab.setLabel(grabbing ? 'LET GO' : 'GRAB');
-        this.stick.visible = this.jump.visible = this.touchMode;
+        this.stick.visible = this.touchMode;
+        this.jump.visible = this.touchMode && this.shown.jump !== false;
         this.grab.visible = this.touchMode && this.shown.grab;
         this.runButton.visible = this.touchMode && this.shown.run;
         this.attack.visible = this.touchMode && !!action;

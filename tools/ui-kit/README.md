@@ -32,7 +32,7 @@ Look a sprite up with `grep Menu_BottomBtn tools/ui-kit/sprites.json`.
 | Home icon | `IconMisc/Icon_Castle` | none | Full colour |
 | Resource pill | `UI_Etc/ResourceBar_Single_Bg` + `ResourceBar_Single_Icon_Coin` | `[11,11,11,11]` | Tint dark, `0x1c1d33` |
 | Title ribbon, any width | `Label/Title_Ribbon04_Red` (540x143) | `[150,0,150,0]` | Left and right ends fixed, scale 0.6 |
-| Title ribbon, fixed | `Label/Title_Ribbon01_<Colour>` (304x143) | none | Never stretch, uniform scale only |
+| Title ribbon, short | `Label/Title_Ribbon01_<Colour>` (304x143) | `[150,0,150,0]` | Ends fixed, only the middle stretches; full height (143 x scale), never squashed; width at least 300 x scale |
 | Header bar | `Frame/PanelFrame03_Bg` (4x19) | `[0,8,0,4]` | Dark slate `0x34365a`, 94 tall at scale 1 |
 | Count on a header bar | `Frame/PanelFrame03_Oblique` (32x94) | `[30,0,0,0]` | Pale blue, dark text, right edge. See `5_Collection_List` |
 | Shop card | `Frame/CardFrame03_n_Bg` + `CardFrame03_n_InnerBg` | `[30,29,30,33]`, `[18,18,18,18]` | Outer `0x3f8cff`, inner `0x93c2ff`. See `13_Shop_1` |

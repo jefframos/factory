@@ -66,6 +66,23 @@ function keepOnlyGameAssets(gameRoot: string, outDir: string): Plugin {
     };
 }
 
+// Playgama's Bridge loads ./playgama-bridge-config.json from beside index.html, and a build without it fails their check:
+// a Playgama build copies the game's own (games/<GAME>/playgama-bridge-config.json) there, and stops if it has none.
+function playgamaBridgeConfig(gameRoot: string, platformName: string): Plugin {
+    return {
+        name: 'playgama-bridge-config',
+        apply: 'build',
+        generateBundle() {
+            if (platformName !== 'playgama') return;
+            const file = resolve(gameRoot, 'playgama-bridge-config.json');
+            if (!fs.existsSync(file)) this.error(`A Playgama build needs ${file} (see core/platforms/PlaygamaPlatform.ts)`);
+            const source = fs.readFileSync(file, 'utf-8');
+            JSON.parse(source);
+            this.emitFile({ type: 'asset', fileName: 'playgama-bridge-config.json', source });
+        },
+    };
+}
+
 function syncGameRegistry(): Plugin {
     return {
         name: 'sync-game-registry',
@@ -166,6 +183,7 @@ export default defineConfig({
     plugins: [
         injectPlatformApiScript(resolve(__dirname, `games/${GAME}`), PLATFORM),
         trimPlatformConfig(process.env.VITE_PLATFORM),
+        playgamaBridgeConfig(resolve(__dirname, `games/${GAME}`), PLATFORM),
         syncGameRegistry(),
         restartOnGameChange(),
         ensureGameProps(),

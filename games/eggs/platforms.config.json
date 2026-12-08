@@ -1,0 +1,7 @@
+{
+    "local": { "enableAds": true },
+    "poki": { "enableAds": true },
+    "crazygames": { "enableAds": true },
+    "youtube": { "enableAds": true },
+    "playgama": { "enableAds": true, "apiScript": "https://bridge.playgama.com/v2/stable/playgama-bridge.js" }
+}

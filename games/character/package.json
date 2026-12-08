@@ -19,6 +19,7 @@
     "test:challenge": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" tests/challenge.test.ts",
     "test:controller": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" tests/controller.test.ts",
     "test:economy": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" tests/economy.test.ts",
-    "test:platform": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" tests/platform.test.ts"
+    "test:platform": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" tests/platform.test.ts",
+    "assets:animals": "node tools/build-animals.mjs"
   }
 }

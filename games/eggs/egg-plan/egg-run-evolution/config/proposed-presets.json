@@ -1,0 +1,35 @@
+{
+  "status": "Design proposal; map to actual typed config after audit; never import blindly",
+  "variant": "eggrun",
+  "baselineDocument": "../baseline/EGG-RUN.md",
+  "phase1": {
+    "guardianSleepDeliveries": 1,
+    "tutorialChase": {"speedMps": 3.4, "reactionSeconds": 0.8, "maxSeconds": 8},
+    "powerRewards": {"normalDelivery": 5, "heavyDeliveryTotal": 10, "escapedChase": 3, "newSpecies": 10, "firstEscapeOnce": 15},
+    "treadmillTier1PowerPerSecond": 3,
+    "biomePower": {"meadow": 0, "forest": 100, "jungle": 400},
+    "firstAnimalCoins": 50,
+    "firstUpgradePrices": {"luck": 100, "treadmill": 150, "pen": 100, "shoes": 200},
+    "duplicateRevealSeconds": {"drop": 0.35, "hatch": 0.35, "card": 0.6},
+    "standardChaseSeconds": 5.5
+  },
+  "phase2": {
+    "carryFactor": {"tiny": 0.98, "normal": 0.92, "giant": 0.78, "colossal": 0.65},
+    "jumpHeightFactor": {"tiny": 1, "normal": 1, "giant": 0.65, "colossal": 0},
+    "chaseDurationCandidatesSeconds": [5.5, 8, 10, 12],
+    "deerCharge": {"windupSeconds": 0.7, "activeSeconds": 0.65, "recoverySeconds": 1.2, "cooldownSeconds": 5, "speedMultiplier": 1.6},
+    "tigerPounce": {"windupSeconds": 0.85, "activeSeconds": 0.45, "recoverySeconds": 1.4, "cooldownSeconds": 6}
+  },
+  "phase3": {
+    "biomePower": {"desert": 1200, "frozen": 2500},
+    "speedAnchorsPowerMps": [[0,4.5],[100,5.15],[400,5.8],[1200,6.75],[2500,7.7],[4800,9],[15000,10.5]],
+    "heavyFactorHighPowerCap": 0.88,
+    "newBiomeIncomeMultiplierCandidates": [3,5],
+    "desertSandMovementFactor": 0.8,
+    "scorpionAmbush": {"windupSeconds": 1, "activeSeconds": 0.4, "recoverySeconds": 1.2, "cooldownSeconds": 6},
+    "bearSlam": {"windupSeconds": 0.9, "recoverySeconds": 1.5, "cooldownSeconds": 6},
+    "outboundShortcutAfterDeliveries": 1
+  },
+  "phase4": {"sanctuaryVisualCapacityMilestones": [4,8,15,30], "bookMilestones": [3,5,7], "biomeIncomeBonus": 0.05, "masteryNestDeliveries": 5, "autoPlaceBestDefault": false},
+  "phase5Optional": {"biomePower": {"volcano": 4000, "prehistoric": 7500, "cosmic": 15000}}
+}

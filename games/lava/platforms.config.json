@@ -1,12 +1,24 @@
 {
-    "local": { "enableAds": true },
-    "mock": { "enableAds": true },
-    "poki": { "gameId": "", "enableAds": true },
-    "crazygames": { "gameId": "", "enableAds": true },
-    "crazygames-no-ads": { "gameId": "", "enableAds": false },
-    "gamedis": { "gameId": "", "enableAds": true },
-    "gamepix": { "gameId": "", "enableAds": true },
-    "youtube": { "gameId": "", "enableAds": true },
-    "android": { "gameId": "", "enableAds": true },
-    "ios": { "gameId": "", "enableAds": true }
+    "local": {
+        "enableAds": true
+    },
+    "mock": {
+        "enableAds": true
+    },
+    "crazygames": {
+        "gameId": "",
+        "enableAds": true
+    },
+    "crazygames-no-ads": {
+        "gameId": "",
+        "enableAds": false
+    },
+    "youtube": {
+        "gameId": "",
+        "enableAds": true
+    },
+    "playgama": {
+        "enableAds": true,
+        "apiScript": "https://bridge.playgama.com/v2/stable/playgama-bridge.js"
+    }
 }

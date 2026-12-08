@@ -2,8 +2,13 @@
     /*
      Game Icon Artboards - Photoshop ExtendScript (.jsx)
      Run via File > Scripts > Browse.
-     CREATE creates one editable PSD with nine independent artboards.
-     EXPORT creates exact-size, platform-specific PNG/JPG files from those masters.
+     Run it with the game's master PSD open:
+       - it checks the PSD against MASTERS and offers to add the artboards it's missing (e.g. PORTRAIT_9x16), empty,
+         under the others: put their artwork in, save, run it again;
+       - with nothing missing (or the add declined) it exports exact-size, platform-specific PNG/JPG files from the
+         masters into photoshops/<game>/<platform>/ next to this script (the game's name is asked, the PSD's name
+         offered); a missing master's files are skipped.
+     With no PSD open it offers to create a new one with every master artboard.
      MP4 trailer deliverables are omitted (use a video editor for footage).
     
      WARNING: Export rendering uses a flattened duplicate and crops to each source artboard.
@@ -21,6 +26,7 @@
             { id: 'SQUARE', w: 800, h: 800 },
             { id: 'PORTRAIT_MC_5x7', w: 540, h: 756 },
             { id: 'PORTRAIT_2x3', w: 800, h: 1200 },
+            { id: 'PORTRAIT_9x16', w: 1080, h: 1920 },
             { id: 'LANDSCAPE_16x9', w: 1920, h: 1080 },
             { id: 'LANDSCAPE_5x3', w: 1000, h: 600 },
             { id: 'LANDSCAPE_128x85', w: 1024, h: 680 },
@@ -50,6 +56,9 @@
             ['gamedistribution', 'large_cover', 'LANDSCAPE_16x9', 1280, 720, 'jpg'],
             ['gamepix', 'main_thumbnail', 'SQUARE', 256, 256, 'png'],
             ['gamepix', 'cover', 'COVER_8x5', 1360, 850, 'png'],
+            ['playgama', 'square', 'SQUARE', 800, 800, 'png'],
+            ['playgama', 'portrait', 'PORTRAIT_9x16', 1080, 1920, 'png'],
+            ['playgama', 'landscape', 'LANDSCAPE_16x9', 1920, 1080, 'png'],
             ['gamepix', 'small_thumbnail', 'SQUARE', 100, 100, 'png']
         ];
 
@@ -122,18 +131,39 @@
             // Keep Photoshop's initial layer: deleting the only layer can raise
             // 'The command Delete is not currently available' in some versions.
             d.activeLayer.name = 'STARTER - move artwork into artboards';
-            var x = 0, y = 0, perRow = 3;
-            for (var i = 0; i < MASTERS.length; i++) {
-                var m = MASTERS[i];
+            placeBoards(MASTERS, 0);
+            alert('Created ' + MASTERS.length + ' editable master artboards.\n\nSave as a PSD, then place artwork INSIDE each artboard group.\nRun this script again and choose Export.');
+        }
+        // Lays artboards out three to a row from `top`, each row as tall as its tallest board (so a 9:16 never overlaps the next row).
+        function placeBoards(list, top) {
+            var x = 0, y = top, rowHeight = 0, perRow = 3;
+            for (var i = 0; i < list.length; i++) {
+                var m = list[i];
                 try {
                     makeArtboard(m.id, x, y, m.w, m.h);
                 } catch (artboardError) {
                     throw new Error('Creating artboard ' + m.id + ': ' + artboardError.message);
                 }
-                if ((i + 1) % perRow === 0) { x = 0; y += 1350; }
+                rowHeight = Math.max(rowHeight, m.h);
+                if ((i + 1) % perRow === 0) { x = 0; y += rowHeight + 270; rowHeight = 0; }
                 else { x += 2100; }
             }
-            alert('Created ' + MASTERS.length + ' editable master artboards.\n\nSave as a PSD, then place artwork INSIDE each artboard group.\nRun this script again and choose Export.');
+        }
+        // ADD: the masters the active PSD hasn't got, made empty under its lowest artboard (artwork for them goes in by hand).
+        function missingMasters(doc) {
+            var missing = [];
+            for (var j = 0; j < MASTERS.length; j++) if (!findMaster(doc, MASTERS[j].id)) missing.push(MASTERS[j]);
+            return missing;
+        }
+        function addMissing(doc, missing) {
+            var bottom = 0;
+            for (var i = 0; i < doc.layerSets.length; i++) {
+                if (isArtboard(doc.layerSets[i])) bottom = Math.max(bottom, getArtboardRect(doc.layerSets[i])[3]);
+            }
+            placeBoards(missing, bottom + 300);
+            var names = [];
+            for (var k = 0; k < missing.length; k++) names.push(missing[k].id + ' (' + missing[k].w + 'x' + missing[k].h + ')');
+            alert('Added ' + missing.length + ' artboard(s) under the others:\n' + names.join('\n') + '\n\nPut their artwork inside them, save, then run the script again to export.');
         }
         function folderFor(parent, child) { var f = new Folder(parent.fsName + '/' + child); if (!f.exists) f.create(); return f; }
         function findMaster(doc, name) {
@@ -150,14 +180,18 @@
             opt.includeProfile = false;
             doc.exportDocument(dest, ExportType.SAVEFORWEB, opt);
         }
-        function exportAll() {
-            if (!app.documents.length) { alert('Open the master PSD first.'); return; }
+        // Where this script is (the exports go under it, in photoshops/<game>).
+        function scriptFolder() {
+            try { return new File($.fileName).parent; } catch (e) { return Folder.desktop; }
+        }
+        function exportAll(askAboutMissing) {
             var original = app.activeDocument;
-            var outputRoot = Folder.selectDialog('Choose the folder for exported game icons');
-            if (!outputRoot) return;
-            var gameName = prompt('Game filename prefix (leave blank for none):', '');
+            var suggested = String(original.name).replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+            var gameName = prompt('Export the icons into ' + decodeURI(scriptFolder().fsName) + '\\photoshops\\<game>\\\n\nGame folder name:', suggested);
             if (gameName === null) return;
-            gameName = String(gameName).replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
+            gameName = String(gameName).replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+            if (!gameName) { alert('Please enter a game folder name.'); return; }
+            var outputRoot = folderFor(folderFor(scriptFolder(), 'photoshops'), gameName);
             var missing = [], count = 0;
             var boardIndex = {};
             for (var i = 0; i < MASTERS.length; i++) {
@@ -165,12 +199,22 @@
                 if (!board) missing.push(id);
                 else boardIndex[id] = getArtboardRect(board);
             }
-            if (missing.length) { alert('Missing artboards:\n' + missing.join('\n') + '\n\nRun Create or restore those group names.'); return; }
+            var skipped = [];
+            if (missing.length) {
+                for (var si = 0; si < OUTPUTS.length; si++) {
+                    for (var sm = 0; sm < missing.length; sm++) {
+                        if (OUTPUTS[si][2] === missing[sm]) skipped.push(OUTPUTS[si][0] + ' ' + OUTPUTS[si][1] + ' (' + OUTPUTS[si][3] + 'x' + OUTPUTS[si][4] + ')');
+                    }
+                }
+                if (askAboutMissing && !confirm('Missing artboards:\n' + missing.join('\n') + '\n\nThese files will be skipped:\n' + skipped.join('\n') +
+                    '\n\nExport the rest?')) return;
+            }
             app.displayDialogs = DialogModes.NO;
             try {
                 // Render each master once at native size, then make resized output copies.
                 for (var mi = 0; mi < MASTERS.length; mi++) {
                     var master = MASTERS[mi], rect = boardIndex[master.id];
+                    if (!rect) continue;
                     var tmp = original.duplicate('Temporary Export - ' + master.id, false);
                     try {
                         // Hide all other masters and any global/top-level layers.
@@ -199,25 +243,34 @@
                             try {
                                 resized.resizeImage(UnitValue(out[3], 'px'), UnitValue(out[4], 'px'), null, ResampleMethod.BICUBICSHARPER);
                                 var dir = folderFor(outputRoot, out[0]);
-                                var fn = (gameName ? gameName + '_' : '') + out[1] + '.' + out[5];
+                                var fn = out[1] + '.' + out[5];
                                 saveWeb(resized, new File(dir.fsName + '/' + fn), out[5]);
                                 count++;
                             } finally { resized.close(SaveOptions.DONOTSAVECHANGES); }
                         }
                     } finally { tmp.close(SaveOptions.DONOTSAVECHANGES); }
                 }
-                alert('Exported ' + count + ' images into platform subfolders.\n\nMP4 trailers are not generated.');
+                alert('Exported ' + count + ' images into\n' + decodeURI(outputRoot.fsName) + '\n(one folder per platform).' + (skipped.length ? '\n\nSkipped (no artboard):\n' + skipped.join('\n') : '') +
+                    '\n\nMP4 trailers are not generated.');
             } catch (e) {
                 alert('Export stopped: ' + e.message + ' (line ' + e.line + ').\nThe original PSD was not modified.');
             }
         }
         try {
-            var choice = prompt('Game Icon Artboards\n\nType CREATE for a new PSD\nor EXPORT to export the active PSD:', 'CREATE');
-            if (choice === null) return;
-            choice = String(choice).toUpperCase().replace(/^\s+|\s+$/g, '');
-            if (choice === 'CREATE') create();
-            else if (choice === 'EXPORT') exportAll();
-            else alert('Please enter CREATE or EXPORT.');
+            if (!app.documents.length) {
+                if (confirm('Game Icon Artboards\n\nNo PSD is open. Create a new master PSD with every artboard?')) create();
+                return;
+            }
+            var doc = app.activeDocument, missing = missingMasters(doc);
+            if (missing.length) {
+                var list = [];
+                for (var i = 0; i < missing.length; i++) list.push(missing[i].id + ' (' + missing[i].w + 'x' + missing[i].h + ')');
+                if (confirm('Game Icon Artboards\n\n' + doc.name + ' is missing:\n' + list.join('\n') +
+                    '\n\nAdd them now? (No: export what it has, skipping their files.)')) { addMissing(doc, missing); return; }
+                exportAll(false);
+                return;
+            }
+            exportAll(true);
         } catch (e) { alert('Script error: ' + e.message + ' (line ' + e.line + ').'); }
         finally { app.displayDialogs = oldDialogs; app.preferences.rulerUnits = oldUnits; }
     })();
