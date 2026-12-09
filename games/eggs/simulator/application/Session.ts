@@ -39,6 +39,11 @@ function readSave(raw: string | null, variant: string): SaveData | undefined {
     for (const c of data.creatures) if (c.variant !== undefined && !(Number.isSafeInteger(c.variant) && c.variant >= 0)) c.variant = 0;
     // (Faster eggs and coin boost: anything but a whole number ≥ 0 is none.)
     for (const key of ['hatchTier', 'coinTier'] as const) if (data[key] !== undefined && !(Number.isSafeInteger(data[key]) && data[key]! >= 0)) data[key] = 0;
+    // (Wings: unknown ids are kept (a later build may sell them); a worn pair not owned is taken off.)
+    if (data.wings !== undefined) {
+        const owned = Array.isArray(data.wings?.owned) ? data.wings.owned.filter(id => typeof id === 'string') : [];
+        data.wings = { owned, worn: typeof data.wings?.worn === 'string' && owned.includes(data.wings.worn) ? data.wings.worn : undefined };
+    }
     return data;
 }
 

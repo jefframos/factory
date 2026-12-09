@@ -6,7 +6,7 @@
 
 export type RunMilestone =
     | 'first-delivery' | 'first-chase' | 'first-escape' | 'first-fail' | 'first-upgrade' | 'first-heavy'
-    | 'forest' | 'jungle' | 'first-forest-egg' | 'first-jungle-egg' | 'first-shoes' | 'pen-full'
+    | 'forest' | 'jungle' | 'first-forest-egg' | 'first-jungle-egg' | 'first-shoes' | 'first-wings' | 'pen-full'
     | 'first-super-pickup' | 'first-super' | 'first-hatch';
 
 export interface RunEvent { at: number; name: string; detail?: string }

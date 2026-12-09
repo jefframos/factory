@@ -9,7 +9,7 @@ import { gltfLoader } from './gltf';
 import natureUrl from '../../assets/models/nature.glb?url';
 import foodsUrl from '../../assets/models/foods.glb?url';
 import type { Biome } from '../../simulator/config/balance';
-import { GROUND, HUB, RIVALS, RUN, SHOES, TREATS, laneSpans, planFor, stepsFor } from '../EggsConfig';
+import { GROUND, HUB, RIVALS, RUN, TREATS, WINGS, laneSpans, planFor, stepsFor } from '../EggsConfig';
 import { bendSegments, bendUniforms } from './Bend';
 import { createLava } from '../../../lava/game/LavaSurface';
 import { detour, type Rect } from './Detour';
@@ -311,12 +311,12 @@ export class World {
         this.buildBounds();
         this.buildPenWalls();
         for (let i = 0; i < rivals; i++) this.buildRivalPen(i);
-        // (The shoe stands' sign, over the back row.)
-        const shoeSign = makeSign(signTexture([{ text: 'SHOES', size: 100 }], '#7c3aed', this.icon('ItemIcon_Gear_Boots')), 3.4);
-        const shoeAt = rivals ? RIVALS.shoes.sign : SHOES.sign;
-        shoeSign.position.set(shoeAt.x, shoeAt.y, shoeAt.z);
+        // (The wing stands' sign, over the back row.)
+        const wingSign = makeSign(signTexture([{ text: 'WINGS', size: 100 }], '#7c3aed', this.icon('PictoIcon_Wing')), 3.4);
+        const wingAt = rivals ? RIVALS.wings.sign : WINGS.sign;
+        wingSign.position.set(wingAt.x, wingAt.y, wingAt.z);
         if (rivals) this.buildBoard();
-        this.group.add(shoeSign);
+        this.group.add(wingSign);
         // (The guide's marker: a bobbing arrow over where to go next.)
         const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.9, 4).rotateX(Math.PI), matte('#ffd23f', { emissive: '#6b4a00' }));
         arrow.visible = false;

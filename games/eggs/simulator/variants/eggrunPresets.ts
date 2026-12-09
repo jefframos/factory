@@ -8,7 +8,7 @@ import { APPEARANCES, RARITIES, type Balance, type Size } from '../config/balanc
 import type { RunProgress, SaveData } from '../domain/Sanctuary';
 import { mix, seeded, type Resolved } from '../domain/resolve';
 
-export type RunPresetId = 'baseline' | 'phase1' | 'phase2' | 'phase2b';
+export type RunPresetId = 'baseline' | 'phase1' | 'phase2' | 'phase2b' | 'phase3';
 
 export interface RunPreset {
     id: RunPresetId;
@@ -59,7 +59,9 @@ export interface RunPreset {
      * asleep: it reacts in `rage.react` s, runs at its chase speed × `rage.speed`, for `rage.seconds` s (it still stops
      * at its biome's edge). Home, it pays `power` (on top of the heavy egg's reward).
      */
-    superEgg?: { after: number; refill: number; scale: number; power: number; rage: { react: number; speed: number; seconds: number } };
+    superEgg?: { after: number; refill: number; scale: number; power: number; rage: { react: number; speed: number; seconds: number };
+        /** Caught with it (or into lava): this much power anyway, for trying (undefined: nothing). */
+        consolation?: number };
     /** The deer's charge and the tiger's pounce (RUN.abilities; egg-plan 2C). */
     guardianAbilities?: boolean;
     /**
@@ -71,6 +73,16 @@ export interface RunPreset {
     /** Four rivals who stay, each with a pen of their own filling with big animals, ranked by speed on a scoreboard
      *  against the player, the top ones in an aura (RIVALS); instead of passers-by. */
     rivals?: boolean;
+    /** The first this-many eggs home hatch at once, whatever `incubate` says (the first animals seen straight away). */
+    instantHatch?: number;
+    /**
+     * Safe while learning (undefined: never): until `eggs` eggs are home, and (`newBiome`) in a biome till its first
+     * animal's found, a guardian that reaches the player gives up instead (resting `rest` s) and lava puts the player
+     * back on the ground beside it; the egg stays in their arms. Never with a super egg.
+     */
+    safeStart?: { eggs: number; newBiome: boolean; rest: number };
+    /** Guardians' chase speed by biome (m/s; the others RUN.chase). */
+    chaseSpeed?: Record<string, number>;
 }
 
 /** Phase 1 plus egg-plan 2A: labels on the eggs before pickup, and the carry and jump by egg size. */
@@ -105,11 +117,27 @@ const PHASE2B: RunPreset = {
     rivals: true,
 };
 
-/** How long an egg waits to hatch under `preset` (s): 0 when eggs hatch at once. `first`: the save's very first egg. */
-export function incubateSeconds(preset: RunPreset, size: 'tiny' | 'normal' | 'giant' | 'colossal', isSuper: boolean, first: boolean): number {
+/**
+ * phase2b tuned on the first playtest (2026-12-09: 589 gameplays, 4:50 average; egg-plan PROGRESS.md): a quarter of new
+ * players left between their first egg and their first animal, and a third of trips ended caught. The first three eggs
+ * hatch at once; the first eggs, and each new biome till its first animal, are safe (safeStart); meadow and forest
+ * guardians a little slower, chases shorter; the super egg's guardian less fierce, and a lost super egg pays a little.
+ */
+const PHASE3: RunPreset = {
+    ...PHASE2B,
+    id: 'phase3', version: 'eggrun-phase3-1',
+    instantHatch: 3,
+    safeStart: { eggs: 3, newBiome: true, rest: 3 },
+    chaseSpeed: { meadow: 3.4, forest: 4 },
+    chaseSeconds: 4.5,
+    superEgg: { ...PHASE2B.superEgg!, rage: { react: 0.6, speed: 1, seconds: 6 }, consolation: 15 },
+};
+
+/** How long an egg waits to hatch under `preset` (s): 0 when eggs hatch at once. `catches`: eggs home before this one. */
+export function incubateSeconds(preset: RunPreset, size: 'tiny' | 'normal' | 'giant' | 'colossal', isSuper: boolean, catches: number): number {
     const spec = preset.incubate;
-    if (!spec) return 0;
-    return first ? spec.first : isSuper ? spec.super : spec.seconds[size];
+    if (!spec || catches < (preset.instantHatch ?? 0)) return 0;
+    return catches === 0 ? spec.first : isSuper ? spec.super : spec.seconds[size];
 }
 
 export const RUN_PRESETS: Record<RunPresetId, RunPreset> = {
@@ -130,10 +158,11 @@ export const RUN_PRESETS: Record<RunPresetId, RunPreset> = {
     },
     phase2: PHASE2,
     phase2b: PHASE2B,
+    phase3: PHASE3,
 };
 
 /** What a release plays (Egg Run is the default game type: registry.ts). */
-export const DEFAULT_RUN_PRESET: RunPresetId = 'phase2b';
+export const DEFAULT_RUN_PRESET: RunPresetId = 'phase3';
 
 /**
  * What a biome's super egg holds: one of its three rarest species (odds 4 : 2 : 1, the rarest likeliest), a special look

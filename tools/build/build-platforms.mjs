@@ -5,8 +5,9 @@ import fs from 'fs';
 import { dirname, resolve } from 'path';
 import { fileURLToPath } from 'url';
 
-// .env picks the game, even over a GAME left set in the terminal (dotenv alone never overrides one).
-process.env.GAME = dotenv.config().parsed?.GAME ?? process.env.GAME;
+// .env picks the game, even over a GAME left set in the terminal (dotenv alone never overrides one). BUILD_GAME wins
+// over both: build another game without touching .env (BUILD_GAME=eggs npm run build-all).
+process.env.GAME = process.env.BUILD_GAME || (dotenv.config().parsed?.GAME ?? process.env.GAME);
 const GAME = process.env.GAME;
 
 if (!GAME) {

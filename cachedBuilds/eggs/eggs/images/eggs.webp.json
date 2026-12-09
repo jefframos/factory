@@ -120,14 +120,34 @@
         "h": 26
       }
     },
-    "PictoIcon_Refresh_1": {
+    "PictoIcon_Wing": {
       "frame": {
         "x": 403,
         "y": 2,
+        "w": 124,
+        "h": 125
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 2,
+        "y": 3,
+        "w": 124,
+        "h": 125
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      }
+    },
+    "PictoIcon_Refresh_1": {
+      "frame": {
+        "x": 403,
+        "y": 129,
         "w": 109,
         "h": 121
       },
-      "rotated": false,
+      "rotated": true,
       "trimmed": true,
       "spriteSourceSize": {
         "x": 9,
@@ -143,11 +163,11 @@
     "PictoIcon_Power_1": {
       "frame": {
         "x": 308,
-        "y": 147,
+        "y": 240,
         "w": 122,
         "h": 121
       },
-      "rotated": false,
+      "rotated": true,
       "trimmed": true,
       "spriteSourceSize": {
         "x": 3,
@@ -162,12 +182,12 @@
     },
     "PictoIcon_Paw": {
       "frame": {
-        "x": 308,
-        "y": 270,
+        "x": 2,
+        "y": 437,
         "w": 128,
         "h": 121
       },
-      "rotated": true,
+      "rotated": false,
       "trimmed": true,
       "spriteSourceSize": {
         "x": 0,
@@ -182,7 +202,7 @@
     },
     "PictoIcon_Food": {
       "frame": {
-        "x": 2,
+        "x": 132,
         "y": 437,
         "w": 128,
         "h": 108
@@ -202,12 +222,12 @@
     },
     "PictoIcon_Delete": {
       "frame": {
-        "x": 308,
-        "y": 400,
+        "x": 262,
+        "y": 437,
         "w": 122,
         "h": 121
       },
-      "rotated": true,
+      "rotated": false,
       "trimmed": true,
       "spriteSourceSize": {
         "x": 3,
@@ -222,12 +242,12 @@
     },
     "PanelFrame03_Bg": {
       "frame": {
-        "x": 403,
-        "y": 125,
+        "x": 132,
+        "y": 547,
         "w": 4,
         "h": 19
       },
-      "rotated": false,
+      "rotated": true,
       "trimmed": false,
       "spriteSourceSize": {
         "x": 0,
@@ -242,12 +262,12 @@
     },
     "ItemIcon_Video": {
       "frame": {
-        "x": 132,
-        "y": 437,
+        "x": 386,
+        "y": 364,
         "w": 102,
         "h": 107
       },
-      "rotated": false,
+      "rotated": true,
       "trimmed": true,
       "spriteSourceSize": {
         "x": 13,
@@ -262,7 +282,7 @@
     },
     "ItemIcon_Star_Gold": {
       "frame": {
-        "x": 514,
+        "x": 529,
         "y": 2,
         "w": 114,
         "h": 109
@@ -282,7 +302,7 @@
     },
     "ItemIcon_Shop": {
       "frame": {
-        "x": 514,
+        "x": 529,
         "y": 118,
         "w": 113,
         "h": 103
@@ -302,7 +322,7 @@
     },
     "ItemIcon_Money_Coin": {
       "frame": {
-        "x": 432,
+        "x": 526,
         "y": 233,
         "w": 98,
         "h": 104
@@ -322,7 +342,7 @@
     },
     "ItemIcon_Meat": {
       "frame": {
-        "x": 431,
+        "x": 495,
         "y": 333,
         "w": 119,
         "h": 115
@@ -342,12 +362,12 @@
     },
     "ItemIcon_Gift_Green": {
       "frame": {
-        "x": 2,
-        "y": 547,
+        "x": 495,
+        "y": 450,
         "w": 107,
         "h": 105
       },
-      "rotated": false,
+      "rotated": true,
       "trimmed": true,
       "spriteSourceSize": {
         "x": 10,
@@ -360,14 +380,34 @@
         "h": 128
       }
     },
+    "ItemIcon_Gear_Hat_Witch": {
+      "frame": {
+        "x": 2,
+        "y": 560,
+        "w": 126,
+        "h": 110
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 9,
+        "w": 126,
+        "h": 110
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      }
+    },
     "ItemIcon_Gear_Boots": {
       "frame": {
-        "x": 236,
-        "y": 524,
+        "x": 132,
+        "y": 553,
         "w": 120,
         "h": 112
       },
-      "rotated": true,
+      "rotated": false,
       "trimmed": true,
       "spriteSourceSize": {
         "x": 4,
@@ -382,12 +422,12 @@
     },
     "ItemIcon_Energy_Blue": {
       "frame": {
-        "x": 111,
-        "y": 547,
+        "x": 254,
+        "y": 560,
         "w": 84,
         "h": 110
       },
-      "rotated": true,
+      "rotated": false,
       "trimmed": true,
       "spriteSourceSize": {
         "x": 22,
@@ -402,8 +442,8 @@
     },
     "ItemIcon_Book_1_Purple": {
       "frame": {
-        "x": 350,
-        "y": 524,
+        "x": 386,
+        "y": 559,
         "w": 98,
         "h": 111
       },
@@ -422,8 +462,8 @@
     },
     "ItemFrame02_Single_Yellow": {
       "frame": {
-        "x": 236,
-        "y": 437,
+        "x": 431,
+        "y": 240,
         "w": 60,
         "h": 62
       },
@@ -442,8 +482,8 @@
     },
     "ItemFrame02_Single_Red": {
       "frame": {
-        "x": 552,
-        "y": 233,
+        "x": 431,
+        "y": 302,
         "w": 60,
         "h": 62
       },
@@ -462,12 +502,12 @@
     },
     "ItemFrame02_Single_Purple": {
       "frame": {
-        "x": 552,
-        "y": 295,
+        "x": 308,
+        "y": 364,
         "w": 60,
         "h": 62
       },
-      "rotated": true,
+      "rotated": false,
       "trimmed": false,
       "spriteSourceSize": {
         "x": 0,
@@ -482,12 +522,12 @@
     },
     "ItemFrame02_Single_Green": {
       "frame": {
-        "x": 552,
-        "y": 357,
+        "x": 386,
+        "y": 468,
         "w": 60,
         "h": 62
       },
-      "rotated": true,
+      "rotated": false,
       "trimmed": false,
       "spriteSourceSize": {
         "x": 0,
@@ -502,12 +542,12 @@
     },
     "ItemFrame02_Single_Gray": {
       "frame": {
-        "x": 552,
-        "y": 419,
+        "x": 308,
+        "y": 147,
         "w": 60,
         "h": 62
       },
-      "rotated": true,
+      "rotated": false,
       "trimmed": false,
       "spriteSourceSize": {
         "x": 0,
@@ -522,8 +562,8 @@
     },
     "ItemFrame02_Single_Blue": {
       "frame": {
-        "x": 431,
-        "y": 450,
+        "x": 486,
+        "y": 559,
         "w": 60,
         "h": 62
       },
@@ -542,8 +582,8 @@
     },
     "Icon_Timer": {
       "frame": {
-        "x": 432,
-        "y": 125,
+        "x": 548,
+        "y": 559,
         "w": 64,
         "h": 73
       },
@@ -562,7 +602,7 @@
     },
     "Icon_Star_Off": {
       "frame": {
-        "x": 625,
+        "x": 640,
         "y": 2,
         "w": 289,
         "h": 288
@@ -582,8 +622,8 @@
     },
     "Icon_Lock03": {
       "frame": {
-        "x": 450,
-        "y": 514,
+        "x": 602,
+        "y": 450,
         "w": 71,
         "h": 93
       },
@@ -602,8 +642,8 @@
     },
     "Icon_Lock01_l": {
       "frame": {
-        "x": 523,
-        "y": 481,
+        "x": 632,
+        "y": 293,
         "w": 96,
         "h": 139
       },
@@ -622,8 +662,8 @@
     },
     "Icon_Exclamation": {
       "frame": {
-        "x": 350,
-        "y": 637,
+        "x": 495,
+        "y": 240,
         "w": 15,
         "h": 29
       },
@@ -642,12 +682,12 @@
     },
     "Icon_Coin": {
       "frame": {
-        "x": 450,
-        "y": 609,
+        "x": 340,
+        "y": 560,
         "w": 38,
         "h": 42
       },
-      "rotated": false,
+      "rotated": true,
       "trimmed": false,
       "spriteSourceSize": {
         "x": 0,
@@ -662,8 +702,8 @@
     },
     "Icon_Check03_l": {
       "frame": {
-        "x": 616,
-        "y": 293,
+        "x": 623,
+        "y": 545,
         "w": 79,
         "h": 76
       },
@@ -682,8 +722,8 @@
     },
     "Icon_Castle": {
       "frame": {
-        "x": 616,
-        "y": 374,
+        "x": 675,
+        "y": 434,
         "w": 123,
         "h": 101
       },
@@ -702,12 +742,12 @@
     },
     "GradeIcon_Star_s_Yellow": {
       "frame": {
-        "x": 694,
-        "y": 293,
+        "x": 448,
+        "y": 468,
         "w": 42,
         "h": 45
       },
-      "rotated": false,
+      "rotated": true,
       "trimmed": false,
       "spriteSourceSize": {
         "x": 0,
@@ -722,8 +762,8 @@
     },
     "CardFrame03_n_InnerBg": {
       "frame": {
-        "x": 432,
-        "y": 191,
+        "x": 340,
+        "y": 600,
         "w": 40,
         "h": 40
       },
@@ -742,12 +782,12 @@
     },
     "CardFrame03_n_Bg": {
       "frame": {
-        "x": 738,
+        "x": 800,
         "y": 293,
         "w": 64,
         "h": 67
       },
-      "rotated": false,
+      "rotated": true,
       "trimmed": false,
       "spriteSourceSize": {
         "x": 0,
@@ -762,12 +802,12 @@
     },
     "Button_Round03_Dark": {
       "frame": {
-        "x": 741,
-        "y": 362,
+        "x": 701,
+        "y": 537,
         "w": 130,
         "h": 122
       },
-      "rotated": false,
+      "rotated": true,
       "trimmed": false,
       "spriteSourceSize": {
         "x": 0,
@@ -782,8 +822,8 @@
     },
     "Button01_s_Gray": {
       "frame": {
-        "x": 621,
-        "y": 477,
+        "x": 730,
+        "y": 359,
         "w": 70,
         "h": 114
       },
@@ -802,12 +842,12 @@
     },
     "Button01_l_Yellow": {
       "frame": {
-        "x": 621,
-        "y": 549,
+        "x": 846,
+        "y": 359,
         "w": 80,
         "h": 142
       },
-      "rotated": true,
+      "rotated": false,
       "trimmed": false,
       "spriteSourceSize": {
         "x": 0,
@@ -822,12 +862,12 @@
     },
     "Button01_l_Red": {
       "frame": {
-        "x": 765,
-        "y": 486,
+        "x": 825,
+        "y": 503,
         "w": 80,
         "h": 142
       },
-      "rotated": true,
+      "rotated": false,
       "trimmed": false,
       "spriteSourceSize": {
         "x": 0,
@@ -842,8 +882,8 @@
     },
     "Button01_l_Purple": {
       "frame": {
-        "x": 765,
-        "y": 568,
+        "x": 2,
+        "y": 672,
         "w": 80,
         "h": 142
       },
@@ -862,8 +902,8 @@
     },
     "Button01_l_Green": {
       "frame": {
-        "x": 2,
-        "y": 654,
+        "x": 146,
+        "y": 672,
         "w": 80,
         "h": 142
       },
@@ -882,8 +922,8 @@
     },
     "Button01_l_Gray": {
       "frame": {
-        "x": 146,
-        "y": 654,
+        "x": 290,
+        "y": 672,
         "w": 80,
         "h": 142
       },
@@ -902,8 +942,8 @@
     },
     "Button01_l_Blue": {
       "frame": {
-        "x": 290,
-        "y": 654,
+        "x": 434,
+        "y": 672,
         "w": 80,
         "h": 142
       },
@@ -927,8 +967,8 @@
     "image": "eggs.webp",
     "format": "RGBA8888",
     "size": {
-      "w": 915,
-      "h": 736
+      "w": 930,
+      "h": 754
     },
     "scale": 1,
     "related_multi_packs": []

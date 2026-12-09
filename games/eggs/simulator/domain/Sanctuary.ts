@@ -48,6 +48,8 @@ export interface SaveData {
     /** Egg Run's faster eggs and coin boost tiers (0 or absent: none bought). Back to 0 on rebirth, as luck and the treadmill. */
     hatchTier?: number;
     coinTier?: number;
+    /** Egg Run's wings (the wing stands): the ids owned and the pair worn (older saves: none). Kept through rebirth. */
+    wings?: { owned: string[]; worn?: string };
 }
 
 /**
@@ -514,8 +516,26 @@ export class Sanctuary {
         return gained;
     }
 
-    /** Coins spent outside the rules' own shop (the shoe stands): false, and nothing taken, when there aren't enough. */
+    /** Coins spent outside the rules' own shop (the shop's shoes, hats and auras): false, and nothing taken, when there aren't enough. */
     public spendCoins(coins: number): boolean { return coins >= 0 && this.spend(coins); }
+
+    /** Wings (the wing stands): owned, and the pair worn (undefined: none). */
+    public ownsWing(id: string): boolean { return !!this.state.wings?.owned.includes(id); }
+    public get wingWorn(): string | undefined { return this.state.wings?.worn; }
+    /** Buys a pair of wings for `price` coins and wears it. */
+    public buyWing(id: string, price: number): Result<string> {
+        if (this.ownsWing(id)) return no('settled');
+        if (!this.spendCoins(price)) return no('coins');
+        const wings = this.state.wings ??= { owned: [] };
+        wings.owned.push(id);
+        wings.worn = id;
+        return ok(id);
+    }
+    /** Wears an owned pair (undefined: takes them off). */
+    public wearWing(id: string | undefined): void {
+        if (id !== undefined && !this.ownsWing(id)) return;
+        if (this.state.wings) this.state.wings.worn = id;
+    }
 
     /** Dev and milestone grants: power and coins straight in. */
     public grant(coins: number, power = 0): void {

@@ -6,9 +6,9 @@
 import * as THREE from 'three';
 
 export const SKY = {
-    zenith: '#3d9df5', horizon: '#cdeaff',
+    zenith: '#1a7fff', horizon: '#9fd4ff',
     /** How much of the sky is cloud (0..1) and how soft their edges are. */
-    cover: 0.46, softness: 0.12,
+    cover: 0.4, softness: 0.12,
     /** Cloud size (bigger: smaller clouds) and drift (per second, in the layer's units). */
     scale: 1.6, wind: [0.012, 0.004] as [number, number],
     /** Towards the sun (the scene's light comes from it). */

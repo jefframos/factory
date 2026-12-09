@@ -223,8 +223,7 @@ test('U09 carry by size: phase2 per size, older presets as before (normal / heav
     assert.ok(1.22 * 0.65 > 0.75);
 });
 
-test('phase2b is the default: phase2 plus more nests, super eggs, abilities, a gentler first chase', () => {
-    assert.equal(DEFAULT_RUN_PRESET, 'phase2b');
+test('phase2b: phase2 plus more nests, super eggs, abilities, a gentler first chase', () => {
     const b = RUN_PRESETS.phase2b, a = RUN_PRESETS.phase2;
     assert.deepEqual(b.carry, a.carry);
     assert.deepEqual(b.rewards, a.rewards);
@@ -354,10 +353,10 @@ test('layouts: climbable stone, lava near the end, no nest in lava or a block', 
 
 test('eggs hatch on a timer (phase2b): counted when set down, an animal only once hatched and ready; kept in the save', () => {
     const p2b = RUN_PRESETS.phase2b;
-    assert.equal(incubateSeconds(p2b, 'normal', false, true), p2b.incubate!.first, 'the very first egg: short');
-    assert.ok(incubateSeconds(p2b, 'colossal', false, false) > incubateSeconds(p2b, 'normal', false, false), 'bigger eggs wait longer');
-    assert.equal(incubateSeconds(p2b, 'normal', true, false), p2b.incubate!.super);
-    assert.equal(incubateSeconds(RUN_PRESETS.phase2, 'normal', false, false), 0, 'older presets: at once');
+    assert.equal(incubateSeconds(p2b, 'normal', false, 0), p2b.incubate!.first, 'the very first egg: short');
+    assert.ok(incubateSeconds(p2b, 'colossal', false, 5) > incubateSeconds(p2b, 'normal', false, 5), 'bigger eggs wait longer');
+    assert.equal(incubateSeconds(p2b, 'normal', true, 5), p2b.incubate!.super);
+    assert.equal(incubateSeconds(RUN_PRESETS.phase2, 'normal', false, 5), 0, 'older presets: at once');
 
     const store = new MemoryStore();
     const session = new Session('eggrun', store, runBalance, 1000);
@@ -463,4 +462,55 @@ test('NPC ways round: touching boxes count as one (no corner inside the next); n
     assert.equal(into, undefined);
     const round = detour(new THREE.Vector3(1, 0, -5), new THREE.Vector3(1, 0, 5), merged(steps, 0.6), 0.6)!;
     assert.ok(round.x < -0.6 || round.x > 2.6, 'the corner is clear of both steps');
+});
+
+test('phase3 is the default: phase2b tuned on the first playtest (instant first hatches, safe start, gentler chases)', () => {
+    assert.equal(DEFAULT_RUN_PRESET, 'phase3');
+    const p3 = RUN_PRESETS.phase3, p2b = RUN_PRESETS.phase2b;
+    // (The first three eggs hatch at once; the fourth waits as in phase2b.)
+    for (const catches of [0, 1, 2]) assert.equal(incubateSeconds(p3, 'colossal', false, catches), 0);
+    assert.equal(incubateSeconds(p3, 'normal', false, 3), p2b.incubate!.seconds.normal);
+    assert.equal(incubateSeconds(p3, 'normal', true, 3), p2b.incubate!.super);
+    assert.ok(p3.safeStart && p3.safeStart.eggs >= 2 && p3.safeStart.newBiome);
+    // (Meadow and forest guardians slower, chases shorter; the jungle's left as it was.)
+    assert.ok(p3.chaseSpeed!.meadow < 3.8 && p3.chaseSpeed!.forest < 4.4 && p3.chaseSpeed!.jungle === undefined);
+    assert.ok(p3.chaseSeconds < p2b.chaseSeconds);
+    // (The super egg's guardian less fierce, a lost one pays a little.)
+    assert.ok(p3.superEgg!.rage.speed < p2b.superEgg!.rage.speed && p3.superEgg!.rage.react > p2b.superEgg!.rage.react);
+    assert.ok((p3.superEgg!.consolation ?? 0) > 0 && (p2b.superEgg!.consolation ?? 0) === 0);
+    // (Everything else as phase2b.)
+    assert.deepEqual(p3.rewards, p2b.rewards);
+    assert.deepEqual(p3.incubate, p2b.incubate);
+    assert.equal(p3.superEgg!.power, p2b.superEgg!.power);
+});
+
+test('wings: bought with coins and worn, kept through a reload; a bad save loses only the bad bits', () => {
+    const s = fresh();
+    s.grant(5000);
+    const before = s.coins;
+    assert.equal(s.buyWing('angel', 1000).ok, true);
+    assert.equal(s.coins, before - 1000);
+    assert.equal(s.wingWorn, 'angel');
+    assert.deepEqual(s.buyWing('angel', 1000), { ok: false, reason: 'settled' });
+    assert.deepEqual(s.buyWing('gold', 1e9), { ok: false, reason: 'coins' });
+    assert.equal(s.ownsWing('gold'), false);
+    s.wearWing('gold');
+    assert.equal(s.wingWorn, 'angel');
+    s.wearWing(undefined);
+    assert.equal(s.wingWorn, undefined);
+    s.wearWing('angel');
+
+    const store = new MemoryStore();
+    const session = new Session('eggrun', store, runBalance, 0);
+    session.sanctuary.grant(2000);
+    session.sanctuary.buyWing('leaf', 1500);
+    session.save();
+    const again = new Session('eggrun', store, runBalance, 0).sanctuary;
+    assert.equal(again.ownsWing('leaf'), true);
+    assert.equal(again.wingWorn, 'leaf');
+
+    const broken = { ...JSON.parse(store.getItem(saveKey('eggrun'))!), wings: { owned: ['leaf', 7], worn: 'gold' } };
+    store.setItem(saveKey('eggrun'), JSON.stringify(broken));
+    const fixed = new Session('eggrun', store, runBalance, 0).sanctuary;
+    assert.deepEqual(fixed.save.wings, { owned: ['leaf'], worn: undefined });
 });

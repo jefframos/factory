@@ -27,20 +27,24 @@ export interface UiHost {
     report(error: unknown): void;
     /** The wardrobe button (the character package's popup). */
     wardrobe(): void;
-    /** Egg Run: the auras the shop's Auras tab sells (the character package's); none: no tabs. */
-    auras?(): AuraCard[];
-    /** Buys (coins) and wears an aura, wears an owned one, or takes off the one worn. */
-    aura?(id: string): Promise<'done' | 'poor' | 'busy' | 'cancelled'>;
+    /** Egg Run: what the shop's Shoes, Hats and Auras tabs sell (the character package's wardrobe items); none: no tabs. */
+    cards?(tab: CardTab): ShopCard[];
+    /** Buys (coins) and wears an item, wears an owned one, or (an aura) takes off the one worn. */
+    card?(tab: CardTab, id: string): Promise<'done' | 'poor' | 'busy' | 'cancelled'>;
     /** A panel opened or closed (the game pauses input under it). */
     panelChanged(open: boolean): void;
 }
 
-/** An aura in the shop: the character package's aura, the shop's price and speed. */
-export interface AuraCard { id: string; label: string; colors: readonly string[]; price: number; speed: number; rarity: Rarity; owned: boolean; worn: boolean }
+/** The shop's tabs of wardrobe items (cards three a row). */
+export type CardTab = 'shoes' | 'hats' | 'auras';
+/** An item in the shop: its picture (an image's url, else a swatch of `colors`), the shop's price, what it gives (`perk`:
+ *  a line under its name, e.g. '+3% speed'). */
+export interface ShopCard { id: string; label: string; picture?: string; colors?: readonly string[]; price: number; perk?: string; rarity: Rarity; owned: boolean; worn: boolean }
 
 export type ActionKind = 'throw' | 'train' | 'grab' | 'jump' | 'stand' | undefined;
-/** The stand you're on: the button's icon, word and colour. */
-export interface StandLabel { icon?: string; text: string; color: 'Green' | 'Gray' | 'Purple' | 'Blue' | 'Red' }
+/** The stand you're on: the button's icon, word and colour; `detail`: a line over it (what it is, what it gives). With
+ *  `detail` the button moves to the middle of the screen's bottom, bigger, and pulses (a stand to buy from). */
+export interface StandLabel { icon?: string; text: string; color: 'Green' | 'Gray' | 'Purple' | 'Blue' | 'Red'; detail?: string }
 /** treatPortrait's tier for an egg's picture. */
 export const EGG_PICTURE = -1;
 /** treatPortrait's tier for Egg Run's treadmill. */
@@ -380,6 +384,12 @@ export class EggsUi {
     private time = 0;
     private layoutKey = '';
     private action: ActionKind;
+    /** The big button's corner, and its place on a stand to buy from (the bottom's middle). */
+    private readonly actionHome = new PIXI.Point();
+    private readonly standSpot = new PIXI.Point();
+    private standing = false;
+    private readonly standGlow = new PIXI.Graphics();
+    private readonly standDetail = new PIXI.Container();
     private actionShown?: string;
     private readonly treatTextures = new Map<number, PIXI.Texture>();
     private readonly treatLoading = new Set<number>();
@@ -443,6 +453,11 @@ export class EggsUi {
         this.actionButton.on('pointerdown', event => { event.stopPropagation(); if (this.actionButton.enabled) this.host.action(true); });
         for (const name of ['pointerup', 'pointerupoutside', 'pointercancel'] as const) this.actionButton.on(name, () => this.host.action(false));
         this.actionButton.visible = false;
+        // (On a stand to buy from: a glow behind the button and a line over it, both in the bottom's middle.)
+        this.standGlow.beginFill(0xfff27a, 0.55).drawRoundedRect(-160, -112, 320, 224, 80).endFill()
+            .beginFill(0xffffff, 0.35).drawRoundedRect(-140, -98, 280, 196, 70).endFill();
+        this.standGlow.visible = false;
+        this.standDetail.visible = false;
 
         const back = parts.frame('BasicFrame_Round12', [12, 12, 12, 12], 480, 62);
         back.tint = 0x17203a;
@@ -473,7 +488,7 @@ export class EggsUi {
         this.reveal.visible = false;
         tappable(this.reveal, () => { this.revealAge = Infinity; this.reveal.visible = false; });
 
-        this.bottom.addChild(this.meter, this.actionButton, this.reveal, this.toastView);
+        this.bottom.addChild(this.meter, this.standGlow, this.standDetail, this.actionButton, this.reveal, this.toastView);
         const close = () => this.close();
         this.shop = new Panel(parts, 'Shop', 'Yellow', 640, 700, close);
         this.animals = new Panel(parts, 'Animals', 'Sky', 660, 900, close);
@@ -519,12 +534,14 @@ export class EggsUi {
         this.action = kind;
         this.actionButton.visible = !!kind && !this.panelOpen;
         if (!kind) return;
+        this.placeAction(kind === 'stand' && !!stand?.detail);
         if (kind === 'stand' && stand) {
             this.actionButton.setColor(stand.color);
-            const shown = `stand|${stand.icon}|${stand.text}|${stand.color}`;
+            const shown = `stand|${stand.icon}|${stand.text}|${stand.color}|${stand.detail}`;
             if (this.actionShown === shown) return;
             this.actionShown = shown;
             this.actionButton.setContent(stand.icon, stand.text, 68, 38, true);
+            this.setStandDetail(stand.detail);
             return;
         }
         this.actionButton.setColor(busy ? 'Gray' : kind === 'throw' || kind === 'jump' ? 'Green' : kind === 'grab' ? 'Yellow' : 'Blue');
@@ -753,6 +770,16 @@ export class EggsUi {
 
     public update(delta: number): void {
         this.time += delta;
+        // (A stand to buy from: the button pulses and rocks, its glow breathes, the line bobs over it.)
+        if (this.standing) {
+            const beat = Math.sin(this.time * 5.5);
+            this.actionButton.scale.set(1.18 + beat * 0.07);
+            this.actionButton.rotation = Math.sin(this.time * 3) * 0.05;
+            this.standGlow.visible = this.standDetail.visible = this.actionButton.visible;
+            this.standGlow.scale.set(1.22 + beat * 0.1);
+            this.standGlow.alpha = 0.6 + beat * 0.3;
+            this.standDetail.position.set(this.standSpot.x, this.standSpot.y - 150 + Math.sin(this.time * 3) * 5);
+        }
         const s = this.sanctuary;
         // (Coins count up to the real balance.)
         const target = s.coins;
@@ -847,7 +874,9 @@ export class EggsUi {
         this.bottom.position.set(0, 0);
         const right = width / scale, bottom = (height - inset) / scale, centre = right / 2;
         const actionY = bottom - (wide ? 150 : 130);
-        this.actionButton.position.set(right - (wide ? 170 : 140), actionY);
+        this.actionHome.set(right - (wide ? 170 : 140), actionY);
+        this.standSpot.set(centre, bottom - (wide ? 150 : 190));
+        this.placeAction(this.standing);
         // (The side column (100 px buttons with their word, SIDE_STEP apart, from y 70) ends above the action button's top, with a gap.)
         const column = [this.shopButton, this.animalsButton, this.bookButton, this.wardrobeButton, this.rebirthButton].filter(b => b.visible);
         const actionTop = (actionY - 85) * scale;
@@ -902,6 +931,25 @@ export class EggsUi {
         return sprite;
     }
 
+    /** The big button in its corner, or (a stand to buy from) in the bottom's middle with its glow and line. */
+    private placeAction(standing: boolean): void {
+        this.standing = standing;
+        this.actionButton.position.copyFrom(standing ? this.standSpot : this.actionHome);
+        if (!standing) { this.actionButton.scale.set(1); this.actionButton.rotation = 0; }
+        this.standGlow.position.copyFrom(this.standSpot);
+        this.standGlow.visible = this.standDetail.visible = standing && this.actionButton.visible;
+    }
+
+    /** The line over the stand's button: a dark pill with the words. */
+    private setStandDetail(detail: string | undefined): void {
+        this.standDetail.removeChildren().forEach(child => child.destroy({ children: true }));
+        if (!detail) return;
+        const text = this.parts.text(detail, 34, 0xffffff, 560);
+        const w = text.width + 56, h = 62;
+        const pill = new PIXI.Graphics().lineStyle(5, 0xffffff, 0.9).beginFill(0x1f1a2e, 0.88).drawRoundedRect(-w / 2, -h / 2, w, h, h / 2).endFill();
+        this.standDetail.addChild(pill, text);
+    }
+
     private open(panel: Panel): void {
         if (this.panelOpen) this.close();
         panel.visible = true;
@@ -927,16 +975,16 @@ export class EggsUi {
     // ---- shop ----
 
     private shopButtons: { button: Button; cost: () => number | undefined }[] = [];
-    /** The shop's tab (Egg Run: upgrades, auras, trails; elsewhere only upgrades). */
-    private shopTab: 'upgrades' | 'auras' = 'upgrades';
+    /** The shop's tab (Egg Run: upgrades, shoes, hats, auras; elsewhere only upgrades). */
+    private shopTab: 'upgrades' | CardTab = 'upgrades';
 
     private fillShop(): void {
         this.shopButtons = [];
         let top = 0;
-        if (this.host.auras) {
+        if (this.host.cards) {
             this.fillShopTabs();
             top = 84;
-            if (this.shopTab === 'auras') { this.fillAuras(top); return; }
+            if (this.shopTab !== 'upgrades') { this.fillCards(top, this.shopTab); return; }
         }
         const s = this.sanctuary, b = s.balance;
         const w = this.shop.w - 44;
@@ -1051,14 +1099,16 @@ export class EggsUi {
         const w = this.shop.w - 44;
         const tabs = [
             { id: 'upgrades', icon: 'PictoIcon_Power_1', label: 'Upgrades' },
+            { id: 'shoes', icon: 'ItemIcon_Gear_Boots', label: 'Shoes' },
+            { id: 'hats', icon: 'ItemIcon_Gear_Hat_Witch', label: 'Hats' },
             { id: 'auras', icon: 'ItemIcon_Star_Gold', label: 'Auras' },
         ] as const;
-        const tabW = 240, gap = 12;
+        const gap = 8, tabW = Math.min(240, (w - gap * (tabs.length - 1)) / tabs.length);
         const left = (w - (tabW * tabs.length + gap * (tabs.length - 1))) / 2 + tabW / 2;
         tabs.forEach((tab, i) => {
             const on = this.shopTab === tab.id;
             const button = new Button(this.parts, tabW, 68, on ? 'Yellow' : 'Blue', true);
-            button.setContent(tab.icon, tab.label, 36, 24);
+            button.setContent(tab.icon, tab.label, 34, tabW < 190 ? 20 : 24);
             button.position.set(left + i * (tabW + gap), 40);
             if (!on) tappable(button, () => {
                 this.host.click();
@@ -1090,13 +1140,25 @@ export class EggsUi {
         return g;
     }
 
+    /** An item's picture (its thumbnail), fit inside `size` once loaded. */
+    private cardPicture(url: string, size: number): PIXI.Sprite {
+        const texture = PIXI.Texture.from(url);
+        const sprite = new PIXI.Sprite(texture);
+        sprite.anchor.set(0.5);
+        const fit = () => { if (!sprite.destroyed) sprite.scale.set(size / Math.max(1, texture.width, texture.height)); };
+        if (texture.baseTexture.valid) fit();
+        else texture.baseTexture.once('loaded', fit);
+        return sprite;
+    }
+
     /**
-     * The auras (the character package's), as the wardrobe shows them: cards three a row, framed green (worn), blue
-     * (owned) or grey (not yet, with a lock), the colour swatch, name, speed, and the price / WEAR / ON button.
+     * Wardrobe items (the character package's: shoes, hats, auras), as the wardrobe shows them: cards three a row, framed
+     * green (worn), blue (owned) or grey (not yet, with a lock), the picture or colour swatch, name, perk, and the
+     * price / WEAR / ON button.
      */
-    private fillAuras(top: number): void {
+    private fillCards(top: number, tab: CardTab): void {
         const w = this.shop.w - 44;
-        const cards = this.host.auras?.() ?? [];
+        const cards = this.host.cards?.(tab) ?? [];
         const columns = 3, gap = 10, side = 12;
         const cw = (w - side * 2 - gap * (columns - 1)) / columns, ch = 214;
         cards.forEach((aura, i) => {
@@ -1105,13 +1167,14 @@ export class EggsUi {
             card.position.set(side + cw / 2 + (i % columns) * (cw + gap), top + 8 + ch / 2 + Math.floor(i / columns) * (ch + gap));
             const face = this.parts.frame(`ItemFrame02_Single_${aura.worn ? 'Green' : aura.owned ? 'Blue' : 'Gray'}`, [25, 27, 25, 27], cw, ch);
             if (!aura.owned) face.tint = 0xaaaabb;
-            const swatch = this.auraSwatch(aura.colors, 34);
+            const swatch = aura.picture ? this.cardPicture(aura.picture, 88) : this.auraSwatch(aura.colors ?? [], 34);
             swatch.y = -48;
             swatch.alpha = aura.owned ? 1 : 0.75;
             const title = this.parts.text(aura.label, 22, 0xffffff, cw - 20);
             title.y = 6;
-            const speed = this.parts.text(`+${Math.round(aura.speed * 100)}% speed`, 20, 0x9cf08a, cw - 20);
+            const speed = this.parts.text(aura.perk ?? '', 20, 0x9cf08a, cw - 20);
             speed.y = 34;
+            speed.visible = !!aura.perk;
             const button = new Button(this.parts, cw - 20, 52, aura.worn ? 'Blue' : 'Green', true);
             button.y = ch / 2 - 36;
             if (aura.worn) button.setContent(undefined, 'ON', 0, 24);
@@ -1128,9 +1191,9 @@ export class EggsUi {
                 if (!aura.owned && !button.enabled) { this.toast('Not enough coins'); return; }
                 const at = button.toGlobal(new PIXI.Point(0, -34));
                 this.host.click();
-                void this.host.aura?.(aura.id).then(result => {
+                void this.host.card?.(tab, aura.id).then(result => {
                     if (result === 'poor') this.toast('Not enough coins');
-                    if (result === 'done' && !aura.owned) this.floatText(`+${Math.round(aura.speed * 100)}% speed!`, 0x9cf08a, at);
+                    if (result === 'done' && !aura.owned && aura.perk) this.floatText(`${aura.perk}!`, 0x9cf08a, at);
                     this.refreshOpen();
                 });
             }, new PIXI.Rectangle(-(cw - 20) / 2, -28, cw - 20, 56));

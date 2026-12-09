@@ -12,7 +12,8 @@ import {
 } from './cache-lib.mjs';
 
 // .env picks the game, even over a GAME left set in the terminal (dotenv alone never overrides one).
-process.env.GAME = dotenv.config().parsed?.GAME ?? process.env.GAME;
+// BUILD_GAME wins over both (as in vite.config.ts): BUILD_GAME=lava npm run build caches lava without touching .env.
+process.env.GAME = process.env.BUILD_GAME || (dotenv.config().parsed?.GAME ?? process.env.GAME);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);

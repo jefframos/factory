@@ -5,8 +5,9 @@ import { resolve } from 'path';
 import { defineConfig, Plugin } from 'vite';
 
 // Load .env file
-// .env picks the game, even over a GAME left set in the terminal (dotenv alone never overrides one).
-process.env.GAME = dotenv.config().parsed?.GAME ?? process.env.GAME;
+// .env picks the game, even over a GAME left set in the terminal (dotenv alone never overrides one). BUILD_GAME wins
+// over both: build another game without touching .env (BUILD_GAME=eggs npm run build-all).
+process.env.GAME = process.env.BUILD_GAME || (dotenv.config().parsed?.GAME ?? process.env.GAME);
 
 const GAME = process.env.GAME;
 // merge1 only ships on YouTube Playables, so unlike the other games it has no

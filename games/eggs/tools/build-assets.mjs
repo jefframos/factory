@@ -37,11 +37,11 @@ const UI = [
     'ItemFrame02_Single_Yellow', 'ItemFrame02_Single_Red',
     // Full-colour icons.
     'ItemIcon_Shop', 'ItemIcon_Meat', 'ItemIcon_Book_1_Purple', 'ItemIcon_Energy_Blue', 'ItemIcon_Money_Coin',
-    'ItemIcon_Gift_Green', 'ItemIcon_Star_Gold', 'ItemIcon_Gear_Boots', 'ItemIcon_Video', 'Icon_Castle', 'Icon_Coin',
+    'ItemIcon_Gift_Green', 'ItemIcon_Star_Gold', 'ItemIcon_Gear_Boots', 'ItemIcon_Gear_Hat_Witch', 'ItemIcon_Video', 'Icon_Castle', 'Icon_Coin',
     'Icon_Lock03', 'Icon_Lock01_l', 'Icon_Check03_l', 'GradeIcon_Star_s_Yellow', 'Icon_Star_Off', 'Icon_Exclamation',
     'RoleIcon_Lightning', 'Icon_Timer',
     // White pictos, on coloured buttons only.
-    'PictoIcon_Paw', 'PictoIcon_Food', 'PictoIcon_Power_1', 'PictoIcon_Refresh_1', 'PictoIcon_Delete',
+    'PictoIcon_Paw', 'PictoIcon_Food', 'PictoIcon_Power_1', 'PictoIcon_Refresh_1', 'PictoIcon_Delete', 'PictoIcon_Wing',
     // The tutorial pointer.
     'tutorial_hand_1',
 ];

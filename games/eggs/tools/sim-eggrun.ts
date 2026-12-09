@@ -3,7 +3,7 @@
 //
 // What is real: the economy (Sanctuary: rolls, income, prices, milestones, gifts, rebirth), the preset's rewards and
 // prices, the nests' places and luck, the hub's distances, the player's speed (4.5 m/s × runSpeed(power) × shoes ×
-// carry), the treadmill's rate, the hatch times. What is ASSUMED (no playtest data yet; see ASSUME): how often a trip
+// carry), the treadmill's rate, the hatch times. What is ASSUMED (calibrated on the first playtest; see ASSUME): how often a trip
 // meets a chase, how often a chase ends in a catch, and how long a player dithers. Every number printed is simulated
 // active time, never a measured retention or playtime: compare presets with it, don't quote it as a result.
 
@@ -20,8 +20,11 @@ const SEEDS = Number(process.argv[3] ?? 100);
 const ASSUME = {
     /** Chance a trip to a nest of this level meets a chase, its guardian awake. */
     chase: [0.35, 0.7, 0.5],
-    /** Chance a chase ends in a catch at this level, before speed: the top nest is safe up there, only the way down. */
-    caught: [0.12, 0.25, 0.15],
+    /** Chance a chase ends in a catch at this level, before speed: the top nest is safe up there, only the way down.
+     *  Calibrated (with `lost`) on the first playtest (2026-12-09, phase2b): about a third of trips ended caught or in lava. */
+    caught: [0.3, 0.55, 0.4],
+    /** Chance a trip ends in lava (or a fall) by biome index, whatever the guardian does (the playtest: forest lava most). */
+    lost: [0.08, 0.14, 0.14],
     /** A heavy egg: this much more. */
     heavyCaught: 0.25,
     /** Faster than the guardian: the catch chance times clamp(edge - carry/chase, min, max). */
@@ -179,10 +182,16 @@ function play(preset: RunPreset, balance: Balance, policy: Policy, seed: number)
         if (chased) {
             chases++;
             first('first-chase');
-            const chaseSpeed = intro ? preset.tutorialChase!.speed : RUN.chase[biome] ?? 4;
+            const chaseSpeed = intro ? preset.tutorialChase!.speed : preset.chaseSpeed?.[biome] ?? RUN.chase[biome] ?? 4;
             const edge = Math.min(ASSUME.edgeMax, Math.max(ASSUME.edgeMin, ASSUME.edge - carry / chaseSpeed));
-            caught = random() < Math.min(0.9, (ASSUME.caught[level] + (heavy ? ASSUME.heavyCaught : 0)) * edge * policy.clumsy);
+            // (A shorter chase: fewer catches, in proportion.)
+            const length = preset.chaseSeconds / 5.5;
+            caught = random() < Math.min(0.9, (ASSUME.caught[level] + (heavy ? ASSUME.heavyCaught : 0)) * edge * policy.clumsy * length);
         }
+        if (!caught) caught = random() < (ASSUME.lost[biomeIndex] ?? 0.14) * policy.clumsy;
+        // (Safe while learning (safeStart): the first eggs, and a new biome till its first animal: never lost.)
+        const safe = preset.safeStart && (save.catches < preset.safeStart.eggs || (preset.safeStart.newBiome && biomeIndex > 0 && fresh));
+        if (safe) caught = false;
         if (caught) {
             fails++;
             spend(back * random());
@@ -237,7 +246,7 @@ for (const preset of Object.values(RUN_PRESETS)) {
             console.log(`     ${m.padEnd(17)} ${mmss(quantile(times, 0.5)).padStart(6)} (${mmss(quantile(times, 0.1))}–${mmss(quantile(times, 0.9))})  ${times.length}/${SEEDS}`);
         }
         const avg = (f: (r: Outcome) => number) => runs.reduce((sum, r) => sum + f(r), 0) / runs.length;
-        console.log(`     training share of first 2 min ${(avg(r => r.trainingFirst2) * 100).toFixed(0)}% · per 10 min: ${(avg(r => r.deliveries) / MINUTES * 10).toFixed(1)} eggs home, ${(avg(r => r.fails) / MINUTES * 10).toFixed(1)} caught, ${(avg(r => r.chases) / MINUTES * 10).toFixed(1)} chases`);
+        console.log(`     training share of first 2 min ${(avg(r => r.trainingFirst2) * 100).toFixed(0)}% · per 10 min: ${(avg(r => r.deliveries) / MINUTES * 10).toFixed(1)} eggs home, ${(avg(r => r.fails) / MINUTES * 10).toFixed(1)} caught, ${(avg(r => r.chases) / MINUTES * 10).toFixed(1)} chases · trips failed ${(avg(r => r.fails / Math.max(1, r.fails + r.deliveries)) * 100).toFixed(0)}%`);
         console.log(`     at ${MINUTES} min: power ${avg(r => r.end.power).toFixed(0)}, income ${avg(r => r.end.income).toFixed(0)}/s, species ${avg(r => r.end.species).toFixed(1)}, rebirths ${avg(r => r.end.rebirths).toFixed(2)}`);
     }
     console.log('');

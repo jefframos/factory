@@ -48,11 +48,13 @@ import step2 from './assets/audio/step-2.ogg?url';
 import step3 from './assets/audio/step-3.ogg?url';
 import step4 from './assets/audio/step-4.ogg?url';
 import platformConfig from './platforms.config.json';
-import { ADS, ANIMALS, AURA_SHOP, BEND, CAMERA, EGGS_FX, FAKE_PLAYERS, GROUND, HUB, LAUNCH, RIVALS, RUN, SHOES, SPAWN, TRAINING, WIDE, auraSpeed, runSpeed, treatFor } from './game/EggsConfig';
+import { ADS, ANIMALS, AURA_SHOP, BEND, CAMERA, EGGS_FX, FAKE_PLAYERS, GROUND, HATS, HUB, LAUNCH, RIVALS, RUN, SHOES, SPAWN, TRAINING, WIDE, auraSpeed, runSpeed, treatFor } from './game/EggsConfig';
 import { Aura } from '../character/customization/Aura';
-import type { AuraId } from '../character/customization/catalog';
+import { cosmeticThumbnail, type AuraId, type Cosmetic } from '../character/customization/catalog';
 import { EggRun } from './game/EggRun';
-import { StandShop, type DrawIcon } from '../character/customization/StandShop';
+import type { DrawIcon } from '../character/customization/StandShop';
+import { thumbnailUrl } from '../character/customization/assets';
+import { WingShop } from './game/WingShop';
 import { randomLook } from '../character/customization/randomLook';
 import type { Collider } from '../character/game/Physics';
 import type { CharacterMetrics, HoldPose } from '../character/packs/types';
@@ -62,14 +64,14 @@ import { FakePlayers } from './game/world/FakePlayers';
 import { PlaytimeGifts } from './simulator/domain/Gifts';
 import type { Creature } from './simulator/domain/Sanctuary';
 import { seeded } from './simulator/domain/resolve';
-import type { Appearance, Size } from './simulator/config/balance';
+import type { Appearance, Rarity, Size } from './simulator/config/balance';
 import { formatBalance } from '../character/economy/WalletHud';
 import { bendScene, updateBend } from './game/world/Bend';
 import { World, foodMesh, loadFoods, loadNature, treadmillMesh } from './game/world/World';
 import { PenAnimals, Portraits, createAnimal, disposeEgg, eggMesh, preloadAnimal, updateLooks, type AnimalView } from './game/world/Animals';
 import { eggDesignFor, eggTexture } from './game/world/EggDesign';
 import { Launch } from './game/Launch';
-import { EGG_PICTURE, RARITY_COLOR, TREADMILL_PICTURE, type StandLabel, type AuraCard, EggsUi, creatureName, formatIncome, type ActionKind, type Objective } from './game/ui/EggsUi';
+import { EGG_PICTURE, RARITY_COLOR, TREADMILL_PICTURE, type StandLabel, type CardTab, type ShopCard, EggsUi, creatureName, formatIncome, type ActionKind, type Objective } from './game/ui/EggsUi';
 import { disposeLabel, worldLabel } from './game/world/WorldLabel';
 import { WalkHint } from './game/ui/WalkHint';
 import { loadEggsAtlas } from './game/ui/atlas';
@@ -226,8 +228,9 @@ async function start(): Promise<() => void> {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#8fd0ff');
-    scene.fog = new THREE.Fog('#cdeaff', 60, 190);
+    scene.background = new THREE.Color('#5cb4ff');
+    // (The sky's horizon colour (Sky.ts SKY.horizon), so the far ground melts into it.)
+    scene.fog = new THREE.Fog('#9fd4ff', 60, 190);
     scene.add(new THREE.HemisphereLight('#ffffff', '#6f9a4f', 2.4));
     const sun = new THREE.DirectionalLight('#fff4e0', 2.2);
     sun.castShadow = true;
@@ -569,6 +572,16 @@ async function start(): Promise<() => void> {
             controller.teleport(new THREE.Vector3(...SPAWN.at), SPAWN.heading);
             measure('egg', 'caught', 'fail');
         },
+        spared: (biome, by, back) => {
+            // (Safe while learning (the preset's safeStart): no catch; lava puts you back beside it. Measured, to see it used.)
+            measure('expedition', biome, by === 'lava' ? 'spared-lava' : 'spared');
+            audio.play(by === 'lava' ? 'land' : 'whoosh', 0.7);
+            ui?.toast(by === 'lava' ? 'Hot! Jump over the lava!' : 'Phew! Run home!');
+            if (back) controller.teleport(back, controller.heading);
+        },
+        consoled: power => {
+            if (power > 0) ui?.floatText(`+${power}`, 0x7fd3ff, toScreen(controller.position.clone().setY(2.6)), 'ItemIcon_Energy_Blue');
+        },
         delivered: (creature, isNew, egg, at, run) => {
             carryingHeavy = carryingSuper = false;
             // (Power: the preset's delivery rewards, or the old flat power per catch.)
@@ -613,7 +626,7 @@ async function start(): Promise<() => void> {
             if (EGGS_FX.coinPops) ui?.floatText(`+${event.coins}`, 0xffd23f, ui.coinTarget, 'Economy_Coin');
             audio.play('coin');
         } else if (event.type === 'unlocked') {
-            ui?.toast(`${event.biome.name} open!`);
+            ui?.toast(running && sanctuary.balance.biomes.indexOf(event.biome) > 0 ? `${event.biome.name} open! Follow the path!` : `${event.biome.name} open!`);
             audio.play('level');
             measure('biome', event.biome.id, 'unlock');
             if (event.biome.id === 'forest' || event.biome.id === 'jungle') metrics?.first(event.biome.id);
@@ -714,7 +727,8 @@ async function start(): Promise<() => void> {
         report: reportError,
         gear: running ? 'run' : 'treats',
         wardrobe: () => { void openWardrobe(); },
-        ...(running ? { auras: auraCards, aura: actAura } : {}),
+        cards: shopCards,
+        card: actCard,
         panelChanged: open => { gameplay?.setPopup('panel', open, false); applyModals(); if (!open) session.save(); },
     });
     hud.app.stage.addChildAt(ui.root, hud.app.stage.getChildIndex(hud.progression) + 1);
@@ -810,73 +824,99 @@ async function start(): Promise<() => void> {
         if (!await rebuild()) throw new Error('Could not apply the outfit');
         measure('wardrobe', 'outfit', 'change');
     }, () => syncModals(), reportError, { masterColor: '#3aa55d', pattern: 'stars' },
-    { stage: hud.app.stage, screen: () => hud.app.screen }, dev, platform, NAMESPACE, item => shoeShop?.priceOf(item) ?? auraPrice(item));
+    { stage: hud.app.stage, screen: () => hud.app.screen }, dev, platform, NAMESPACE, item => shopPrice(item));
     // (A saved outfit: the default character, started early, swapped for it.)
     aura.set(auraWorn = wardrobePopup.wardrobe.snapshot().aura);
     const savedLook = wardrobePopup.wardrobe.snapshot().look;
     Object.assign(look, savedLook);
     const defaultLook = Object.fromEntries(blockPack.fields.map(field => [field.id, field.default]));
     if (Object.entries(savedLook).some(([key, value]) => JSON.stringify(value) !== JSON.stringify(defaultLook[key]))) await rebuild();
-    // ---- the shoe stands at the back (the character package's StandShop; paid in the sanctuary's coins) ----
+    // ---- the wing stands at the back, where the shoe stands were (game/WingShop.ts; paid in the sanctuary's coins) ----
     const drawIcon: DrawIcon = (context, name, x, y, size) => {
         const icon = signIcon(name);
         context.drawImage(icon.image, icon.x, icon.y, icon.w, icon.h, x, y + (size - size * icon.h / icon.w) / 2, size, size * icon.h / icon.w);
     };
-    const shoeShop: StandShop = new StandShop(wardrobePopup.wardrobe, economy, drawIcon, reportError, undefined, {
-        balance: pay => pay === 'coins' ? sanctuary.coins : 0,
-        pay: async (_pay, price) => {
-            if (!sanctuary.spendCoins(price)) throw new Error('Not enough coins');
-            return () => sanctuary.grant(price);
-        },
-    });
-    {
-        const paid = shoeShop.forSale('shoeDesign', 'coins');
-        // (With rivals: down the hub's middle aisle, their pens where the stands were.)
-        const rows = rivalCount ? RIVALS.shoes : SHOES;
-        const spot = (i: number) => new THREE.Vector3(rows.x + (i % rows.perRow) * rows.gap, 0, rows.rows[Math.floor(i / rows.perRow)] ?? rows.rows[0]);
-        // (The first pair's price is the preset's.)
-        const prices = SHOES.prices.map((price, i) => i === 0 && preset ? preset.firstPrices.shoes : price);
-        prices.forEach((price, i) => {
-            const item = paid[i];
-            if (item) shoeShop.add({ at: spot(i), pay: 'coins', rarity: i >= 7 ? 'legendary' : i >= 5 ? 'epic' : i >= 2 ? 'rare' : 'common', pick: () => item, price: () => price });
-        });
-        const rest = shoeShop.forSale('shoeDesign', 'ad').filter(item => !paid.slice(0, SHOES.prices.length).includes(item));
-        if (rest.length) shoeShop.add({ at: spot(prices.length), pay: 'ad', rarity: 'ad', pick: () => rest.find(item => !wardrobePopup!.wardrobe.owns(item)), price: () => 0 });
-    }
-    shoeShop.onEnter = () => audio.play('pop');
+    const wingShop = new WingShop(sanctuary, drawIcon, reportError, !!rivalCount);
+    wingShop.onEnter = () => audio.play('pop');
+    scene.add(wingShop.view);
 
-    // ---- the shop's Auras tab: the wardrobe's own auras, paid in the sanctuary's coins (as the shoe stands) ----
-    /** The shop's price of a wardrobe aura item (undefined: not an aura the shop sells). */
-    function auraPrice(item: { aura?: AuraId }): { currency: string; amount: number } | undefined {
-        const sold = AURA_SHOP.find(a => a.id === item.aura);
-        return sold ? { currency: 'coins', amount: sold.price } : undefined;
+    // ---- the shop's Shoes, Hats and Auras tabs: the wardrobe's own items, paid in the sanctuary's coins ----
+    const packKey = (key: string) => `${blockPack.id}:${key}:`;
+    /** The designer shoes the Shoes tab sells, in the wardrobe's order (SHOES.prices long). */
+    const shoeItems = () => wardrobePopup!.wardrobe.items.filter(item => item.id.startsWith(packKey('shoeDesign')) && !item.free && !item.hidden
+        && item.price !== undefined).slice(0, SHOES.prices.length);
+    /** The hats the Hats tab sells: HATS.first, the pack's order, HATS.last at the end. */
+    const hatItems = () => {
+        const hats = wardrobePopup!.wardrobe.items.filter(item => item.id.startsWith(packKey('hat')) && !item.free && !item.hidden && item.price !== undefined);
+        const name = (item: Cosmetic) => item.id.slice(packKey('hat').length);
+        const rank = (item: Cosmetic) => HATS.first.includes(name(item)) ? HATS.first.indexOf(name(item)) - 100
+            : HATS.last.includes(name(item)) ? 100 + HATS.last.indexOf(name(item)) : 0;
+        return hats.map((item, i) => ({ item, i })).sort((a, b) => rank(a.item) - rank(b.item) || a.i - b.i).map(({ item }) => item);
+    };
+    const hatPrice = (i: number) => HATS.prices[i] ?? HATS.prices[HATS.prices.length - 1] * 2 ** (i - HATS.prices.length + 1);
+    const shoePrice = (i: number) => i === 0 && preset ? preset.firstPrices.shoes : SHOES.prices[i];
+    /** The shop's price of a wardrobe item (undefined: not one the shop sells). */
+    function shopPrice(item: Cosmetic): { currency: string; amount: number } | undefined {
+        const sold = AURA_SHOP.find(a => a.id === item.aura && item.section === 'aura');
+        if (sold) return { currency: 'coins', amount: sold.price };
+        if (!wardrobePopup) return undefined;
+        const shoe = shoeItems().indexOf(item);
+        if (shoe >= 0) return { currency: 'coins', amount: shoePrice(shoe) };
+        const hat = hatItems().indexOf(item);
+        return hat >= 0 ? { currency: 'coins', amount: hatPrice(hat) } : undefined;
     }
-    function auraCards(): AuraCard[] {
+    const RARITY_LADDER: Rarity[] = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
+    /** A card's rarity frame from its place in its list (`of` long). */
+    const rankRarity = (i: number, of: number) => RARITY_LADDER[Math.min(RARITY_LADDER.length - 1, Math.floor(i / Math.max(1, of) * RARITY_LADDER.length))];
+    function shopCards(tab: CardTab): ShopCard[] {
         const wardrobe = wardrobePopup?.wardrobe;
         if (!wardrobe) return [];
-        return AURA_SHOP.flatMap(sold => {
-            const item = wardrobe.items.find(i => i.aura === sold.id);
-            return item ? [{ ...sold, label: item.label, colors: item.colors ?? [], owned: wardrobe.owns(item), worn: auraWorn === sold.id }] : [];
+        if (tab === 'auras') {
+            return AURA_SHOP.flatMap(sold => {
+                const item = wardrobe.items.find(i => i.aura === sold.id);
+                return item ? [{ id: sold.id, label: item.label, colors: item.colors ?? [], price: sold.price, rarity: sold.rarity,
+                    perk: `+${Math.round(sold.speed * 100)}% speed`, owned: wardrobe.owns(item), worn: auraWorn === sold.id }] : [];
+            });
+        }
+        const body = wardrobe.snapshot().look.body;
+        const items = tab === 'shoes' ? shoeItems() : hatItems();
+        return items.map((item, i) => {
+            const thumb = cosmeticThumbnail(item, body);
+            return { id: item.id, label: item.label, picture: thumb ? thumbnailUrl(thumb) : undefined, colors: [item.color ?? '#ffffff'],
+                price: tab === 'shoes' ? shoePrice(i) : hatPrice(i), rarity: rankRarity(i, items.length),
+                perk: tab === 'shoes' ? `+${Math.round(SHOES.speed * 100)}% speed` : undefined,
+                owned: wardrobe.owns(item), worn: wardrobe.wearing(item) };
         });
     }
-    /** Buys (with coins), wears, or (worn) takes off an aura. */
-    async function actAura(id: string): Promise<'done' | 'poor' | 'busy' | 'cancelled'> {
+    /** Buys (with coins), wears, or (worn: an aura, a hat) takes off a shop item. */
+    async function actCard(tab: CardTab, id: string): Promise<'done' | 'poor' | 'busy' | 'cancelled'> {
         const wardrobe = wardrobePopup?.wardrobe;
-        const sold = AURA_SHOP.find(a => a.id === id);
-        const item = wardrobe?.items.find(i => i.aura === (auraWorn === id ? 'none' : id));
-        if (!wardrobe || !sold || !item) return 'cancelled';
+        if (!wardrobe) return 'cancelled';
+        let item: Cosmetic | undefined;
+        if (tab === 'auras') item = wardrobe.items.find(i => i.section === 'aura' && i.aura === (auraWorn === id ? 'none' : id));
+        else {
+            item = wardrobe.items.find(i => i.id === id);
+            // (A hat worn: off (the pack's no-hat). Shoes worn stay on.)
+            if (item && wardrobe.owns(item) && wardrobe.wearing(item)) item = tab === 'hats' ? wardrobe.items.find(i => i.id === `${packKey('hat')}none`) : undefined;
+        }
+        if (!item) return 'cancelled';
         if (wardrobe.busy) return 'busy';
+        const before = shoesOwned();
         try {
             if (wardrobe.owns(item)) { await wardrobe.equip(item); return 'done'; }
-            if (!sanctuary.spendCoins(sold.price)) return 'poor';
+            const price = shopPrice(item)?.amount;
+            if (price === undefined) return 'cancelled';
+            if (!sanctuary.spendCoins(price)) return 'poor';
             // (The coins move into the wardrobe's economy just for this purchase; back if it doesn't go through.)
             let done = false;
             try {
-                await economy.earn({ currencies: { coins: sold.price } });
+                await economy.earn({ currencies: { coins: price } });
                 done = await wardrobe.acquire(item, 'currency');
-            } finally { if (!done) sanctuary.grant(sold.price); }
+            } finally { if (!done) sanctuary.grant(price); }
             if (done) {
-                measure('aura', id, 'buy');
+                audio.play('level', 1.3);
+                measure(tab === 'auras' ? 'aura' : tab === 'shoes' ? 'shoes' : 'hat', tab === 'auras' ? id : item.id, 'buy');
+                if (tab === 'shoes' && shoesOwned() > before) metrics?.first('first-shoes');
                 metrics?.first('first-upgrade');
                 session.save();
             }
@@ -886,34 +926,30 @@ async function start(): Promise<() => void> {
             return 'cancelled';
         }
     }
-    scene.add(shoeShop.view);
     /** Designer shoes owned (each a little faster). */
-    const shoesOwned = () => wardrobePopup!.wardrobe.items.filter(item => item.id.startsWith(`${blockPack.id}:shoeDesign:`) && !item.free && wardrobePopup!.wardrobe.owns(item)).length;
-    let buying = false;
+    const shoesOwned = () => wardrobePopup!.wardrobe.items.filter(item => item.id.startsWith(packKey('shoeDesign')) && !item.free && wardrobePopup!.wardrobe.owns(item)).length;
+    /** On a wing stand: buy (and wear) or wear. */
     function buyAtStand(): void {
-        if (buying || !shoeShop.active) return;
-        const before = shoesOwned();
-        buying = true;
-        void shoeShop.act().then(result => {
-            if (result === 'poor') { ui?.toast('Not enough coins'); return; }
-            if (result !== 'done') return;
-            audio.play('level', 1.3);
-            if (shoesOwned() > before) {
-                ui?.toast(`New shoes! +${Math.round(SHOES.speed * 100)}% Speed`);
-                measure('shoes', shoeShop.active?.item.id ?? 'pair', 'buy');
-                metrics?.first('first-shoes');
-                metrics?.first('first-upgrade');
-            }
-            session.save();
-        }).catch(reportError).finally(() => { buying = false; });
+        const prompt = wingShop.active;
+        const result = wingShop.act();
+        if (result === 'poor') { ui?.toast('Not enough coins'); return; }
+        if (result === 'none' || !prompt) return;
+        audio.play('level', 1.3);
+        if (result === 'bought') {
+            ui?.toast(`${prompt.design.label}! ${prompt.design.jumps} jumps: jump again in the air`);
+            measure('wings', prompt.design.id, 'buy');
+            metrics?.first('first-wings');
+            metrics?.first('first-upgrade');
+        }
+        session.save();
     }
-    /** The button on a stand: buy (price), free for an ad, wear, or none when worn. */
+    /** The button on a wing stand: buy (price), wear, or none when worn. */
     const standLabel = (): StandLabel | undefined => {
-        const prompt = shoeShop.active;
+        const prompt = wingShop.active;
         if (!prompt || prompt.action === 'wearing') return undefined;
-        if (prompt.action === 'equip') return { text: 'WEAR', color: 'Blue' };
-        if (prompt.action === 'ad') return { icon: 'ItemIcon_Video', text: 'FREE', color: 'Purple' };
-        return { icon: 'Economy_Coin', text: formatBalance(prompt.price), color: prompt.affordable ? 'Green' : 'Gray' };
+        const detail = `${prompt.design.label}: ${prompt.design.jumps} JUMPS`;
+        if (prompt.action === 'wear') return { text: 'WEAR', color: 'Blue', detail };
+        return { icon: 'Economy_Coin', text: formatBalance(prompt.price), color: prompt.affordable ? 'Green' : 'Gray', detail };
     };
 
     // ---- the shop's vendor: someone behind the counter, the same every visit (HUB.shop.vendorSeed) ----
@@ -936,8 +972,11 @@ async function start(): Promise<() => void> {
         measure('panel', 'wardrobe', 'open');
         const wardrobe = wardrobePopup.wardrobe;
         try {
-            // (No aura tab here: auras and trails are the shop's, for coins and speed; the wardrobe's aren't drawn in Eggs.)
-            await wardrobePopup.open({ dev, visible: item => item.section !== 'aura' && (item.free || !!item.rewarded || wardrobe.owns(item)),
+            // (No auras here, and the shoes and hats the shop sells only once owned: those are the shop's, for coins.)
+            const sold = new Set([...shoeItems(), ...hatItems()]);
+            // (A build without ads (crazygames-no-ads): only the free clothes, no ad-locked ones that can't be had.)
+            const ads = PlatformHandler.ENABLE_VIDEO_ADS;
+            await wardrobePopup.open({ dev, visible: item => item.section !== 'aura' && (wardrobe.owns(item) || (!sold.has(item) && (item.free || (ads && !!item.rewarded)))),
                 methods: item => item.free ? [] : ['rewarded'] });
         } catch (error) { reportError(error); }
         finally { opening = false; syncModals(); }
@@ -1109,7 +1148,7 @@ async function start(): Promise<() => void> {
             objective = { icon: 'ItemIcon_Energy_Blue', text: treading ? 'Keep running!' : `TREADMILL: SPEED FOR ${power?.name ?? ''}`, value: power?.value, max: power?.max };
             goal = treading || atBar || busy ? undefined : world.trainingSpot;
         } else if (running && next === 'forest') {
-            objective = { icon: 'egg', text: `Grab a ${biomes[1].name} egg` };
+            objective = { icon: 'egg', text: `New! Grab a ${biomes[1].name} egg` };
             goal = busy || nearNest ? undefined : eggRun?.nestIn(biomes[1].id);
         } else if (next === 'throw') {
             const saving = sanctuary.save.catches > 0;
@@ -1145,6 +1184,8 @@ async function start(): Promise<() => void> {
     // ---- the loop (the package's fixed step) ----
     let last = performance.now();
     let accumulator = 0;
+    /** The controller's double jumps counted so far (a new one: the wings flap). */
+    let airJumpsSeen = controller.airJumps;
     const fixedDelta = 1 / 120;
     const renderPosition = new THREE.Vector3();
     const bendOrigin = new THREE.Vector3(...SPAWN.at).setY(0), bendTarget = new THREE.Vector3();
@@ -1212,8 +1253,13 @@ async function start(): Promise<() => void> {
         const atBar = world.nearTraining(controller.position);
         if (!onPad) launch.cancelAim();
         // (Egg Run: eggs are picked up by walking into them; the button only trains.)
-        // (On a shoe stand: buy, wear. Anywhere else the button jumps; not mid-hatch, not hugging a giant egg.)
-        shoeShop.update(delta, controller.position, !stopped && !launch.busy && !ui?.panelOpen);
+        // (On a wing stand: buy, wear. Anywhere else the button jumps; not mid-hatch, not hugging a giant egg.)
+        wingShop.update(delta, controller.position, !stopped && !launch.busy && !ui?.panelOpen, character);
+        // (Wings worn: the pair's jumps before landing, each in the air its height; a flap with each.)
+        const wings = wingShop.wearing;
+        controller.settings.maxJumps = wings ? wings.jumps : 1;
+        if (wings) controller.settings.airJumpScale = wings.lift;
+        if (controller.airJumps !== airJumpsSeen) { if (controller.airJumps > airJumpsSeen) wingShop.flapNow(); airJumpsSeen = controller.airJumps; }
         atBin = !!eggRun?.atBin(controller.position) && !launch.busy && !stopped;
         binArmed = atBin ? Math.max(0, binArmed - delta) : 0;
         // (Egg Run: in the pen with every spot taken, the big button sells: the Animals panel, in sell mode.)
@@ -1551,7 +1597,7 @@ async function start(): Promise<() => void> {
         orbit.dispose();
         launch.dispose();
         eggRun?.dispose();
-        shoeShop.dispose();
+        wingShop.dispose();
         vendor?.dispose();
         flash.remove();
         penAnimals.dispose();

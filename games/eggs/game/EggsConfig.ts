@@ -409,15 +409,51 @@ export interface GuardianAbility {
 export const runSpeed = (power: number) => Math.min(RUN.speed.max, 1 + RUN.speed.scale * Math.sqrt(Math.max(0, power) / RUN.speed.at));
 
 /**
- * The shoe stands at the back of the hub (the character package's StandShop, as lava's): `rows` (z) of stands `gap`
- * apart from `x`; each pair of the wardrobe's designer shoes at its price (coins, the sanctuary's), dearer down the row;
- * the last stand of the back row cycles the rest for an ad. Each pair owned: `speed` faster, for good.
+ * The shop's Shoes tab: the wardrobe's designer shoes (the character package's), in its order, each at its price (coins,
+ * the sanctuary's; the first is the preset's), dearer down the list. Each pair owned: `speed` faster, for good.
  */
 export const SHOES = {
-    rows: [-13, -17.5], x: -1, gap: 3.5, perRow: 5,
     prices: [300, 600, 1200, 2500, 5000, 10000, 20000, 40000, 80000],
     speed: 0.03,
+};
+
+/**
+ * The shop's Hats tab: the wardrobe's hats (the block pack's models), for coins, just for the look. `first`: these come
+ * first, the rest in the pack's order, `last` at the end (the crown, the dearest); `prices` in that order (past its end:
+ * the last price doubled each).
+ */
+export const HATS = {
+    first: ['Cashier_Hat', 'Green_Hat', 'Chef_Hat', 'Hard_Hat'],
+    last: ['Viking_Hat', 'Warrior_Hat', 'Crown'],
+    prices: [250, 400, 600, 900, 1300, 1800, 2500, 3500, 5000, 7000, 10000, 14000, 20000, 30000, 45000, 70000, 100000, 200000, 500000],
+};
+
+/**
+ * The wing stands at the back of the hub, where the shoe stands were (game/WingShop.ts, the look of the character
+ * package's StandShop): `rows` (z) of stands `gap` apart from `x`, `perRow` a row; the sign behind them. A pair of wings
+ * each (assets/models/wings, tools/bake-wings.mjs), for coins, dearer down the rows. Wearing a pair: `jumps` jumps in
+ * all before landing (2: a double jump; the controller's maxJumps), each in the air `lift` × a jump's (its
+ * airJumpScale). Better wings: more jumps, higher. Kept through rebirth.
+ */
+export const WINGS = {
+    rows: [-13, -17.5], x: -1, gap: 3.5, perRow: 5,
     sign: { x: 6, z: -20.5, y: 6.2 },
+    designs: [
+        { id: 'angel', label: 'Angel Wings', price: 1000, jumps: 2, lift: 0.8, rarity: 'common' },
+        { id: 'leaf', label: 'Leaf Wings', price: 3000, jumps: 2, lift: 0.9, rarity: 'common' },
+        { id: 'fairy', label: 'Fairy Wings', price: 8000, jumps: 3, lift: 0.85, rarity: 'rare' },
+        { id: 'ice', label: 'Ice Wings', price: 20000, jumps: 3, lift: 0.95, rarity: 'rare' },
+        { id: 'fire', label: 'Fire Wings', price: 50000, jumps: 4, lift: 0.9, rarity: 'epic' },
+        { id: 'bat', label: 'Bat Wings', price: 120000, jumps: 4, lift: 1, rarity: 'epic' },
+        { id: 'gold', label: 'Gold Wings', price: 300000, jumps: 5, lift: 1, rarity: 'legendary' },
+        { id: 'rainbow', label: 'Rainbow Wings', price: 800000, jumps: 5, lift: 1.1, rarity: 'legendary' },
+    ] as { id: string; label: string; price: number; jumps: number; lift: number; rarity: 'common' | 'rare' | 'epic' | 'legendary' }[],
+    /** On the back (m, × the character's height ÷ 1.8): each wing's size, its root's distance from the middle, how far
+     *  behind the body's middle and how far up from the shoulders (below: -); the tips' sweep back (rad, from flat across)
+     *  and the flap on a double jump (s; rad, the tips beat forward). */
+    size: 0.85, root: 0.08, back: 0.22, up: -0.3, spread: 0.45, flap: { seconds: 0.35, angle: 0.9 },
+    /** The idle flutter (rad, per s). */
+    flutter: { angle: 0.08, speed: 3 },
 };
 
 /**
@@ -427,16 +463,16 @@ export const SHOES = {
  * faster with it (runSpeed, as the player). The scoreboard ranks everyone by it; the top rivals wear an aura.
  */
 export const RIVALS = {
-    /** The bigger hub with the rivals: the pens down both sides, the shop, treadmill and shoes in the middle (`aisle`, x),
+    /** The bigger hub with the rivals: the pens down both sides, the shop, treadmill and wing stands in the middle (`aisle`, x),
      *  the giant scoreboard at the back. The front (the lane's fence) stays. */
     bounds: { left: -28, right: 30, back: -56, front: 11.2 },
     aisle: 1,
     /** The rivals' pens, each the size and look of the player's (HUB.pens): their middles [x, z] and the gate's side
      *  (+1: on +x, like the player's; -1: on -x), facing the aisle. Two behind the player's pen, two behind the shop. */
     pens: [[-12, -20.5, 1], [-12, -40.5, 1], [14, -20.5, -1], [14, -40.5, -1]] as [number, number, 1 | -1][],
-    /** The shoe stands: the open field beside the shop and the treadmill (screen left from the start, +x), 4 a row,
+    /** The wing stands: the open field beside the shop and the treadmill (screen left from the start, +x), 4 a row,
      *  in front of the rivals' pens on that side; their sign behind them. */
-    shoes: { rows: [-6, -1.5, 3], x: 14.5, gap: 3.5, perRow: 4, sign: { x: 19.75, z: -9, y: 6.2 } },
+    wings: { rows: [-6, -1.5, 3], x: 14.5, gap: 3.5, perRow: 4, sign: { x: 19.75, z: -9, y: 6.2 } },
     /** The giant scoreboard: its middle across (x) and back (z), size, and how high its bottom edge is (m). */
     board: { x: 1, z: -52, width: 14, height: 9, bottom: 2.5 },
     /** Each rival's skill (pens left to right): their speed starts at the player's × skill (+ `startPower`), and they earn
@@ -495,6 +531,10 @@ export const EGGS_FX = {
     rivalAuras: true,
     /** The aura (the character package's) the player wears. */
     playerAura: true,
+    /** The wings the player wears (off: not drawn; the double jump stays). */
+    playerWings: true,
+    /** The worn wings' flutter and their flap on a double jump. */
+    wingFlap: true,
     /** The rim of light round rarer animals (ANIMALS.rim). */
     rarityGlow: true,
 };

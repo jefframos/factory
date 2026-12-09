@@ -21,6 +21,104 @@ The as-built numbers live in [games/eggs/EGG-RUN.md](../../EGG-RUN.md); this fil
 
 **Egg Run is the default game type** from 2026-12-08, at the owner's request (`DEFAULT_TYPE = 'eggrun'` in `simulator/variants/registry.ts`). Launch is still at `?type=launch`, with its own save and unchanged tuning.
 
+## 2026-12-09: shop tabs for shoes and hats, wing stands with a double jump
+
+The owner asked to move the shoes into the shop, put a wings shop where the shoe stands were (wings give a double jump), and sell hats in the shop too.
+
+- [x] **Shop tabs:** Upgrades, Shoes, Hats, Auras. The three item tabs share one card grid (`EggsUi.fillCards`): picture (the wardrobe's thumbnail) or colour swatch, name, perk, price / WEAR / ON.
+- [x] **Shoes in the shop:** the same 9 pairs and prices, still +3% speed each. The shoe stands and their ad stand are gone.
+- [x] **Hats in the shop:** 18 of the block pack's hats for coins (`HATS`), cosmetic only.
+- [x] **Wardrobe:** hides the shoes and hats the shop sells until they're owned, so they can't be had for an ad there instead.
+- [x] **Wing stands** (`game/WingShop.ts`, `WINGS`): 8 pairs where the shoe stands were (the rivals' field with rivals), 1K to 800K coins. Any pair worn gives a double jump (`maxJumps` 2), and better wings jump higher the second time (`lift` 0.8 to 1.15). The pair on the back flutters and flaps on the double jump. Switches: `playerWings`, `wingFlap`.
+- [x] **Wing models:** baked from the library's wing icon by `tools/bake-wings.mjs` (8 colourways, about 90 KB each, lazy loaded).
+- [x] **Save:** `wings: { owned, worn }`, kept through rebirth; a broken entry loses only the bad parts. New metric: the `first-wings` milestone, and `wings <id> buy` / `hat <id> buy` events.
+- Tests: 29 pass (a new one for buying, wearing and reloading wings). Typecheck and build pass. Not tried in the browser yet: **check the wings' place on the back** (`WINGS.back`, `up`, `size`) and the tab labels' fit on a phone.
+- **After the owner's first look (same day):**
+  - Wings give more jumps the better they are (2, 2, 3, 3, 4, 4, 5, 5), shown on each stand's tag ("3 JUMPS") and over the button.
+  - On a stand the buy button moves from the corner to the bottom's middle, bigger, pulsing, with a glow (`StandLabel.detail`).
+  - Bluer sky: zenith #1a7fff, horizon and fog #9fd4ff, less cloud (0.4).
+- **To watch:** the double jump may make the climbs and the ravine easier; the first pair at 1K should land around the forest. Hats have no perk, so they're the first place to try ads or paid items later.
+
+## 2026-12-09: phase3, tuned on the playtest (keep new players)
+
+The owner asked for points 1 to 4 of the playtest's list below, to keep players longer (not ads yet). New preset `phase3` (version `eggrun-phase3-1`), now the default; `phase2b` is kept as the rollback.
+
+- [x] **The first three eggs hatch at once** (`instantHatch: 3`): the animal shows when the egg is home, no waiting in the pen.
+- [x] **Safe while learning** (`safeStart`):
+  - It covers the first 3 eggs, and each new biome until its first animal.
+  - A guardian that reaches you gives up and rests 3 s; you keep the egg ("Phew! Run home!").
+  - Lava puts you back on the ground beside it with the egg ("Hot! Jump over the lava!").
+  - The lava gap before a new biome counts as part of it.
+  - Never with a super egg.
+  - New analytics: `expedition <biome> spared` and `spared-lava`.
+- [x] **Gentler chases:** the meadow's guardian runs 3.4 m/s (was 3.8) and the forest's 4 m/s (was 4.4); the jungle's is unchanged. A chase gives up after 4.5 s (was 5.5).
+- [x] **Fairer super eggs:** the guardian reacts in 0.6 s (was 0.25) at its normal chase speed (was ×1.1) for 6 s (was 8). A lost super egg still pays 15 power.
+- [x] **Into the forest:** the unlock toast says "Forest open! Follow the path!". The guide's banner says "New! Grab a Forest egg". Its path leads to the easiest nest, a plain one near the way in (was the first nest in the list). Safe start covers that first forest trip.
+- [x] **Sim calibrated on the field:**
+  - `ASSUME.caught` raised to 0.3, 0.55 and 0.4 by nest level.
+  - New `ASSUME.lost` (lava and falls, by biome): 0.08, 0.14, 0.14.
+  - It now models the preset's chase speed, chase length and safe start, and prints the share of failed trips.
+  - With these, `phase2b` fails 15 to 56% of trips by player type, which brackets the field's 31%.
+- **Sim, `phase2b` → `phase3`** (simulated active time; compare, don't quote):
+
+| Player | Trips failed | First forest egg | First jungle egg |
+|---|---|---|---|
+| guided | 29% → 24% | 2:13 → 1:48 | 9:53 → 8:27 |
+| cautious | 15% → 13% | 1:28 → 1:28 | 5:45 → 5:36 |
+| active | 21% → 18% | 2:27 → 2:11 | 7:48 → 7:24 |
+| novice | 56% → 46% | 4:06 → 2:17 | 14:50 → 11:00 |
+
+- Unit tests: 28 pass (new: phase3's rules; incubation takes the eggs home so far). Typecheck passes. Not played in the browser.
+- **To check in the next playtest:**
+  - `tutorial-grab` → `catch-1` (was 74%);
+  - the share of trips failed (was 31 to 35%);
+  - super eggs home against lost (was 26%);
+  - `biome-forest-unlock` → `tutorial-forest` (was 188 → 66);
+  - average playtime (was 4:50).
+
+## 2026-12-09: first real playtest (589 gameplays, average 4:50)
+
+The first live data: `games/eggs/data/progress-events.csv` and `other-events.csv` (the portal's event export). The owner reports an **average playtime of 4:50**. Counts are gameplays that fired the event. New and returning players are mixed: tutorial and `catch-1..10` events fire only for new players.
+
+**Funnel:**
+
+| Step | Gameplays | Of loaded |
+|---|---|---|
+| Loading started | 589 | |
+| Loaded (26 left while loading) | 562 | 100% |
+| Started a trip down the lane | 480 | 85% |
+| Grabbed the first egg (`tutorial-grab`) | 344 | 61% |
+| First animal shown (`catch-1`) | 254 | 45% |
+| Third animal (`catch-3`) | 168 | 30% |
+| Playtime gift claimed | 311 | 55% |
+| Forest unlocked | 188 | 33% |
+| Went into the forest (`expedition-forest`) | 92 | 16% |
+| Fifth animal | 113 | 20% |
+| Tenth animal | 32 | 6% |
+| Jungle unlocked | 69 | 12% |
+| Rebirth | 3 | 0.5% |
+
+**Findings:**
+- **The biggest leak is the first egg:** 344 players grabbed their first egg, but only 254 (74%) ever saw an animal from it. A quarter of new players leave between the first grab and the first reveal, which should take 20 s. Causes to check:
+  - a catch or lava on the first trip;
+  - the incubation step: the egg goes into the pen and you have to come back to hatch it, so the first reveal isn't immediate.
+- **Trips fail far more than the sim assumes:** of the trips that ended, 31% ended in a catch in the meadow, 33% in the forest and 35% in the jungle. `egg-caught` fired 1,253 times across 197 gameplays, 6.4 a player who got caught. The sim's `ASSUME` gives about 4 to 17% a trip, so its pacing is too optimistic.
+- **Super eggs mostly fail:** 163 made it home and 457 were lost (26%). 107 of the 110 players who picked one up lost one.
+- **Lava in the forest:** 117 gameplays hit forest lava (19 in the jungle).
+- **The forest is unlocked but not visited:** 188 unlocked it, but only 92 went in and 66 finished its tutorial step.
+- **The first chase works:** 234 got the intro chase and 223 escaped (95%). 105 met a rage chase.
+- **The shop and training are found:** shop tutorial 136, first training 130, the treadmill's second tier 115, gear 103, pen 102.
+- **Cosmetics:** outfit changed in 199 gameplays and the wardrobe opened in 102. About 80 shoe and 40 aura purchases.
+- **Ads are barely watched:** rewarded ads ran in 9 gameplays (1.5%).
+- **Trips left halfway:** 40 gameplays quit in the middle of a meadow trip.
+
+**Next (proposed, not done):**
+1. The first egg to first animal step: no catch and no lava on the first 2 or 3 trips, and the first egg hatching as soon as it's home.
+2. Lower the catch odds in the meadow and on the forest's first trips. Then put the real odds into the sim's `ASSUME` so it matches the field.
+3. Make super eggs fairer (a grace period, or a reward even when caught).
+4. After the forest unlocks, guide the player into it.
+5. Put a rewarded offer where players already stop: the shop, a full pen, a failed super egg.
+
 ## 2026-12-09: more animals and colours, unstuck NPCs, loader, top row
 
 The owner asked for many more animals by colour and size, 8 in the first biome and 12 after (rows of four), a loading screen like the other games, NPCs that stop stuck near the start, and a better place for the coins a second.

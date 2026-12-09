@@ -2,17 +2,18 @@
 
 Egg Run is the default Eggs game type (it plays with no `?type`; Launch stays at `?type=launch`). It shares the sanctuary, economy, pets, gifts, rebirth and wardrobe with Launch and has its own save. This document describes what the game does today, with the real numbers. Where a number comes from code, the file is named so it can be changed in one place.
 
-The numbers below are the live preset, **phase2** (phase 1 plus the plan's step 2A: egg labels and carrying by egg size). Where it differs from the game before the plan (preset **baseline**), the baseline value is given in brackets. Presets are explained in section 17, and the plan's progress is tracked in [egg-plan/egg-run-evolution/PROGRESS.md](egg-plan/egg-run-evolution/PROGRESS.md).
+The live preset is **phase3** (phase 2b tuned on the first playtest: the first eggs hatch at once, safe while learning, gentler chases; section 17). The numbers below are phase 2's where phase3 doesn't change them (phase 1 plus the plan's step 2A: egg labels and carrying by egg size). Where it differs from the game before the plan (preset **baseline**), the baseline value is given in brackets. Presets are explained in section 17, and the plan's progress is tracked in [egg-plan/egg-run-evolution/PROGRESS.md](egg-plan/egg-run-evolution/PROGRESS.md).
 
-- Tunables: `game/EggsConfig.ts` (`RUN`, `HUB`, `SHOES`, `LAUNCH`, `FOLLOW`, `FAKE_PLAYERS`, `EGGS_FX`)
+- Tunables: `game/EggsConfig.ts` (`RUN`, `HUB`, `SHOES`, `HATS`, `WINGS`, `LAUNCH`, `FOLLOW`, `FAKE_PLAYERS`, `EGGS_FX`)
 - Economy: `simulator/config/balance.ts` (`BALANCE`)
 - Rules: `simulator/domain/Sanctuary.ts`
 - Egg Run itself: `game/EggRun.ts`; world: `game/world/World.ts`; egg looks: `game/world/EggDesign.ts`
+- Build (any platform, without touching `.env`): `BUILD_GAME=eggs npm run build-all` from the repo root → `dist/_builds_eggs/`
 - Presets (the tunings under test): `simulator/variants/eggrunPresets.ts`; session metrics: `game/RunMetrics.ts`; Egg Run sim: `tools/sim-eggrun.ts`
 
 ## 1. The pitch
 
-Run out of a safe hub into a lane of wild biomes, pick up an egg from a nest, and carry it back into your pen before the biome's guardian catches you. The egg hatches into an animal that earns coins forever. Coins buy luck, a faster treadmill, more pen space and shoes. Running on the treadmill makes you faster, and speed opens the next biome. Further and higher nests hold better eggs. Rebirth starts the run again with permanent multipliers.
+Run out of a safe hub into a lane of wild biomes, pick up an egg from a nest, and carry it back into your pen before the biome's guardian catches you. The egg hatches into an animal that earns coins forever. Coins buy luck, a faster treadmill, more pen space, shoes, hats, auras and wings (extra jumps in the air). Running on the treadmill makes you faster, and speed opens the next biome. Further and higher nests hold better eggs. Rebirth starts the run again with permanent multipliers.
 
 Core loop, about 10 to 30 seconds per egg:
 
@@ -28,9 +29,9 @@ Core loop, about 10 to 30 seconds per egg:
 |---|---|---|
 | Move | WASD / arrows | Joystick |
 | Camera | Mouse drag | Drag the screen |
-| Jump | Space | JUMP button (touch only) |
+| Jump | Space (again in the air with wings: 2 to 5 jumps by the pair) | JUMP button (touch only) |
 | Grab an egg | Walk into the nest (automatic) | Same |
-| Buy at a shoe stand | Space, or the stand button | Stand button |
+| Buy at a wing stand | Space, or the stand button | Stand button |
 | Treadmill | Stop on it (automatic run); move to step off | Same |
 | Shop (luck, treadmill, pen) | Stop at the SHOP counter for 0.35 s | Same |
 | Panels | Side buttons: Shop, Animals, Book, Rebirth, Wardrobe | Same |
@@ -49,7 +50,7 @@ The player always runs: there is no walk speed. Jumps are full height.
   - A sign over the gate shows the spots used, e.g. `4/30`.
 - **SHOP stand:** at (10.5, 2.5), with a vendor behind the counter who turns to face you within about 5 m. Stand in front of it to open the shop.
 - **Treadmill:** at (7.5, 8.6), with a "RUN" sign beside it.
-- **Shoe row:** at the back, two rows of 5 stands at z −13 and −17.5, starting at x −1 with 3.5 m between stands. A "SHOES" sign hangs over it.
+- **Wing row:** at the back (where the shoe stands were), two rows of 5 stand spots at z −13 and −17.5, starting at x −1 with 3.5 m between stands; 8 are used. A "WINGS" sign hangs over it.
 
 ### Lane
 - Each biome is 30 m long and 18 m wide, fenced on both sides. A wall closes the far end of the last biome.
@@ -307,7 +308,7 @@ There are 32 species: meadow 8, then 12 a biome, rows of four in the Index (a bi
 
 ### Shop (SHOP stand)
 - **Opening it:** a green circle on the floor in front of the vendor; stand in it a moment and the shop opens. The stall has a collider. The vendor's look is fixed (`HUB.shop.vendorSeed`).
-- **Tabs:** Upgrades (the rows below) and Auras (cards, three a row).
+- **Tabs:** Upgrades (the rows below), then Shoes, Hats and Auras (cards, three a row: the picture, name, what it gives, and the price / WEAR / ON button).
 - **Upgrade rows (as dig's):** picture, name, now → next, a level bar (a segment a level: green bought, yellow next, grey to come; one long bar for the pen's 26 levels) and the price. All five fit without scrolling.
 - **Pen sign and row:** animals in the pen out of its spots (2/8), not spots out of the most (was 8/30, which read as animals).
 
@@ -322,15 +323,36 @@ There are 32 species: meadow 8, then 12 a biome, rows of four in the Index (a bi
 - **Pen full:** walk into your pen with every spot taken and the big button turns red, **SELL** (a toast says "Pen full! Sell animals or buy more room" once a visit). It opens the Animals panel already in sell mode. Not while carrying an egg.
 - **Collection limit:** you can own 60 animals in all. Those that don't fit in the pen wait in storage, and the Animals panel moves them.
 
-### Shoe stands (back of the hub)
-- **Paid stands:** 9 designer pairs at 200 (baseline 300), 600, 1.2K, 2.5K, 5K, 10K, 20K, 40K and 80K coins. The pads glow by rarity: common, then rare, epic and legendary.
-- **Ad stand:** the 10th stand cycles the remaining designs, free for an ad.
-- **Buying:** stand on a pad and the button shows the price (green when you can afford it), FREE, or WEAR. You put the shoes on at once.
-- **Each pair owned: +3% run speed, permanently** (rebirths included). There are up to 13 pairs, so +39% at most.
-- **Sign:** SHOES, 6.2 m up behind the stands (was 3.6 m, hidden behind the shoe pictures).
+### Shoes (the shop's Shoes tab)
+- **9 designer pairs** (the wardrobe's) at 200 (baseline 300), 600, 1.2K, 2.5K, 5K, 10K, 20K, 40K and 80K coins, bought through the wardrobe's purchase (as the auras). You put them on at once; WEAR puts an owned pair back on.
+- **Each pair owned: +3% run speed, permanently** (rebirths included): +27% with all nine.
+- (Until 2026-12-09 they were stands at the back of the hub, with a 10th stand free for an ad. The stands are the wings' now.)
+
+### Hats (the shop's Hats tab)
+- The block pack's hats (the wardrobe's), for coins, just for the look: 18 for sale, cheapest first (Cashier, Green, Chef, Hard hat...), the Viking, Warrior and the Crown last. Prices `HATS.prices`: 250, 400, 600, 900, 1.3K, 1.8K, 2.5K, 3.5K, 5K, 7K, 10K, 14K, 20K, 30K, 45K, 70K, 100K, 200K (the Crown).
+- ON (worn): tap to take it off.
+
+### Wings (stands at the back of the hub)
+- **8 pairs** on stands where the shoe stands were (`WINGS`, `game/WingShop.ts`). Each stand's tag shows its jumps (a yellow "3 JUMPS" badge) over its price, OWNED or WEARING. Bought with coins, worn at once. Owned and worn are in the save (`wings`), kept through rebirth.
+- **On a pad:** the big button moves from its corner to the middle of the screen's bottom, bigger, pulsing and rocking, with a yellow glow behind it and a line over it ("Fairy Wings: 3 JUMPS"). It shows the price (green when you can afford it) or WEAR.
+- **Worn: more jumps before landing** (`jumps`, 2 = a double jump), each in the air the pair's `lift` × a jump. The wings flap with each.
+
+| Wings | Rarity | Price | Jumps | Air jump |
+|---|---|---|---|---|
+| Angel | common | 1K | 2 | × 0.8 |
+| Leaf | common | 3K | 2 | × 0.9 |
+| Fairy | rare | 8K | 3 | × 0.85 |
+| Ice | rare | 20K | 3 | × 0.95 |
+| Fire | epic | 50K | 4 | × 0.9 |
+| Bat | epic | 120K | 4 | × 1 |
+| Gold | legendary | 300K | 5 | × 1 |
+| Rainbow | legendary | 800K | 5 | × 1.1 |
+
+- **Models:** the library's wing icon (Layer Lab `PictoIcon_Wing`) painted in each design's colours with a dark outline, then made a thick 3D piece (`tools/models/icon-to-mesh.mjs`): `node games/eggs/tools/bake-wings.mjs` writes `assets/models/wings/<id>.glb` (about 90 KB each, loaded only when shown). One wing; the game mirrors it for the pair.
+- **On the back:** at the shoulders, behind the body (`WINGS.size`, `root`, `back`, `up`, `spread`), with a slow flutter.
 
 ### Auras (the shop's Auras tab)
-The character package's own auras (the wardrobe's aura items: its trails, sparkles, embers, confetti and glow), drawn by the package's `Aura` as in lava. The shop sells them for coins, through the wardrobe's purchase (as the shoe stands), so they're owned and worn in the wardrobe save and kept through rebirth. One worn at a time; it makes you faster: speed × (1 + its bonus). The card's frame shows the rarity; the button shows the price, WEAR (owned) or ON (worn: tap to take it off).
+The character package's own auras (the wardrobe's aura items: its trails, sparkles, embers, confetti and glow), drawn by the package's `Aura` as in lava. The shop sells them for coins, through the wardrobe's purchase (as the shoes and hats), so they're owned and worn in the wardrobe save and kept through rebirth. One worn at a time; it makes you faster: speed × (1 + its bonus). The card's frame shows the rarity; the button shows the price, WEAR (owned) or ON (worn: tap to take it off).
 
 | Aura | Rarity | Speed | Price |
 |---|---|---|---|
@@ -350,7 +372,7 @@ The character package's own auras (the wardrobe's aura items: its trails, sparkl
 - The egg goes back in its nest, as it was, and nothing is paid. Any chasing guardian gives up.
 
 ### Wardrobe
-Clothes come from the character package: the free items are free, the rest cost one rewarded ad each. Coins don't buy clothes, except the shoes on the stands. The wardrobe's Aura tab is hidden here: auras are bought and worn in the shop (the same wardrobe items).
+Clothes come from the character package: the free items are free, the rest cost one rewarded ad each. Coins don't buy clothes here. The shop sells the shoes, hats and auras: the wardrobe hides those until owned (then they're worn there too), and its Aura tab is hidden.
 
 ## 8. Pets (followers)
 
@@ -369,7 +391,7 @@ The look multiplies that bonus: golden ×1.5, crystal ×2, rainbow ×3.
 
 - **When:** available once the jungle is open, for 1.5M coins. Each rebirth after that costs 3 times more (4.5M, 13.5M, and so on).
 - **Resets:** coins, power (speed), luck tier, treadmill tier, faster eggs, coin boost and the opened biomes.
-- **Keeps:** all animals, pen spots, pets, the Book, shoes and clothes.
+- **Keeps:** all animals, pen spots, pets, the Book, shoes, hats, auras, wings and clothes.
 - **Gives:** +0.5 to the coin multiplier, +0.25 to the power multiplier, and +1 pet slot.
 - **After a rebirth:** you return to the spawn point if you were in the lane, and the guide only shows the next biome's speed.
 - **Pacing (Egg Run sim, simulated active time; see section 17):** the first rebirth comes at about 30 min for an active player who takes the top nests (99 of 100 runs reach it within 40 min). Guided and cautious players mostly haven't reached it at 40 min. The Launch sim's 22 min doesn't apply to Egg Run.
@@ -431,7 +453,7 @@ The guide resumes from the save. Each step shows a banner, and the steps that ne
   - **Pens down both sides:** every pen looks like the player's: 15 × 18 m, the same floor, fence and sign. Each sign shows the owner's name over a count: "YOU" with your spots (e.g. 3/10), or a rival's name with the animals they've hatched.
     - Your side (screen right): your pen at the front, then two rival pens behind it (middles at z −20.5 and −40.5).
     - The other side: the shop and treadmill at the front as before, then two rival pens (x 14). Their gates face the middle aisle (x 1).
-  - **Shoes:** the stands moved to the open field beside the shop and treadmill (screen left from the start): 3 rows of 4 from x 14.5, z −6 to 3, with their sign behind at z −9.
+  - **Wings:** the stands are in the open field beside the shop and treadmill (screen left from the start): 3 rows of 4 from x 14.5, z −6 to 3 (8 used), with their sign behind at z −9.
   - **The aisle:** the rivals walk to and from the lane along it.
   - **Giant scoreboard** at the back of the aisle (x 1, z −52), 14 × 9 m on two posts, facing the lane so it's seen when coming home. It shows the same TOP SPEED ranking as the HUD's board: medals for the top three, the player's row green, aura dots.
   - **Big animals:** their eggs go to their own pen, sit there 4 s shaking, then hatch into a giant or colossal animal. A better rival gets colossal ones more often, and special looks too. A pen shows its 6 biggest animals (3 on phones), and each rival starts with 1 to 4.
@@ -451,7 +473,7 @@ The guide resumes from the save. Each step shows a banner, and the steps that ne
 - **Vendor:** stands behind the SHOP counter.
 - **Ads:**
   - **Commercial breaks:** only at natural breaks, 2.5 s after the jungle (or a later biome) opens and after a rebirth. Never in the tutorial or a reveal.
-  - **Rewarded ads:** only when you choose one (wardrobe items, the ad shoe stand).
+  - **Rewarded ads:** only when you choose one (wardrobe items).
 - **Saves:** the game saves under `eggs.eggrun.v1`, separately from Launch. The wardrobe, economy and boy/girl choice are shared across the game types.
 
 ## 13. Effects switches (dev panel, `?dev`)
@@ -478,6 +500,8 @@ The guide resumes from the save. Each step shows a banner, and the steps that ne
 | `hatchTag` | The new animal's rarity, name and coins floating up after its hatch |
 | `rivalAuras` | The top three rivals' auras |
 | `playerAura` | The aura you wear (the character package's) |
+| `playerWings` | The wings you wear (off: not drawn; the extra jumps stay) |
+| `wingFlap` | The worn wings' flutter and their flap on each air jump |
 | `rarityGlow` | The rim of light round rare, epic, legendary and mythical animals |
 
 The dev panel can also add coins (+1,000 or +1M) and power (+25), open every biome, give the next gift now, reset the save, and switch the game type.
@@ -537,7 +561,7 @@ The first frame needs only the hub, the character and the meadow. Everything els
 - There are 3 biomes and 21 species. No mythical species exist yet, though the odds tables include the rarity.
 - Leaderboards, codes and events.
 - The rest of the plan (egg-plan phases 2B, 3 to 5): new forest and jungle layouts, Desert and Frozen Lands, Auto Place Best, Book rewards, mastery nests. See PROGRESS.md.
-- No real playtest data yet. Every time in section 17 is simulated.
+- Every time in section 17 is simulated. The first real playtest (2026-12-09: 589 gameplays, 4:50 average) is in egg-plan/egg-run-evolution/PROGRESS.md: trips fail 31 to 35% of the time, well over the sim's `ASSUME`.
 
 ## 17. Presets and metrics
 
@@ -545,14 +569,15 @@ The first frame needs only the hub, the character and the meadow. Everything els
 - `baseline`: the game before the plan.
 - `phase1`: the first-session changes (section 4, 6, 11).
 - `phase2`: phase 1 plus 2A (egg labels; carry and jump by size).
-- `phase2b`: phase 2 plus six nests a biome, the super eggs, the gentler first chase with the cow kept away, and the deer's charge and the tiger's pounce (2C). This is the live preset (`DEFAULT_RUN_PRESET`, version `eggrun-phase2b-1`).
+- `phase2b`: phase 2 plus six nests a biome, the super eggs, the gentler first chase with the cow kept away, and the deer's charge and the tiger's pounce (2C). Kept as the rollback.
+- `phase3`: phase 2b tuned on the first playtest. The first three eggs hatch at once. The first eggs, and each new biome until its first animal, are safe: no catch, and lava puts you back. Meadow and forest guardians are slower and chases shorter. The super egg's guardian is less fierce, and a lost super egg pays 15 power. This is the live preset (`DEFAULT_RUN_PRESET`, version `eggrun-phase3-1`).
 - With `?dev`, `?preset=<id>` or the dev panel picks another. Without `?dev` the default always plays.
 
 **Session metrics** (`game/RunMetrics.ts`, dev only): kept in memory for one page, never saved or sent.
 - Counted in active seconds only: after the first input, with no pause, hidden tab, ad or open panel.
 - Records the first time of each milestone: first delivery, chase, escape, failure, upgrade, heavy egg, shoes, a full pen, forest and jungle open, first forest and jungle egg.
 - Counts pickups, deliveries, chases, escapes, failures (including heavy-egg failures) and gate bumps, super egg pickups, deliveries and failures, and guardian abilities used, plus the treadmill's share of the first 2 minutes. Milestones also record the first super egg picked up and home.
-- Every summary carries the preset's version (`eggrun-phase2b-1`), so results from different tunings never mix.
+- Every summary carries the preset's version (now `eggrun-phase3-1`), so results from different tunings never mix.
 
 **Tests:**
 - `npm --prefix games/eggs test`: 15 rule tests (rewards, one-time flags, saves and migration, luck tables, offline income, Launch isolation, carry by size).

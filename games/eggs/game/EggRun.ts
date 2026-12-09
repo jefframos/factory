@@ -39,6 +39,11 @@ export interface EggRunHost {
     /** A guardian touched the player, or they stepped into lava: send them home (`biome`: where; `carrying`: an egg went
      *  back to its nest). */
     caught(biome: string, carrying: boolean, by: 'guardian' | 'lava'): void;
+    /** Safe while learning (the preset's safeStart): a guardian reached the player and gave up, or lava: the player's put
+     *  back at `back` (the ground beside it); the egg stays in their arms. */
+    spared(biome: string, by: 'guardian' | 'lava', back?: THREE.Vector3): void;
+    /** A super egg was lost (caught or lava): `power` paid anyway, for trying. */
+    consoled?(power: number): void;
     /** An egg came home: it leaves the player's hands at `at`; `power` was paid for it (the preset's rewards). `creature`:
      *  settled, to hatch now; undefined: set down to hatch on a timer (the preset's `incubate`; `hatch` comes later). */
     delivered(creature: Creature | undefined, isNew: boolean, egg: THREE.Group, at: THREE.Vector3, run: DeliveryInfo): void;
@@ -279,7 +284,7 @@ export class EggRun {
         if (mesh.parent !== this.group) { mesh.removeFromParent(); this.group.add(mesh); }
         mesh.position.copy(from ?? spot);
         this.group.add(nest, ring);
-        const total = Math.max(1, incubateSeconds(this.preset, egg.rolled.size, !!egg.super, false) * this.sanctuary.hatchScale, (egg.readyAt - Date.now()) / 1000);
+        const total = Math.max(1, incubateSeconds(this.preset, egg.rolled.size, !!egg.super, Infinity) * this.sanctuary.hatchScale, (egg.readyAt - Date.now()) / 1000);
         this.waiting.push({ id: egg.id, egg: mesh, slot, spot, nest, isSuper: !!egg.super, hop: from ? 0 : 1, from: (from ?? spot).clone(),
             ring, canvas, total, drawn: '', bob: Math.random() * 10 });
     }
@@ -421,7 +426,9 @@ export class EggRun {
 
     /** Where the guide sends the player for an egg: the first nest of this biome with one in it. */
     public nestIn(biome: string): THREE.Vector3 | undefined {
-        return this.nests.find(n => n.strip.biome.id === biome && n.egg)?.at;
+        // (The easiest: a plain nest (lowest level), nearest the way in; never the super egg's.)
+        return this.nests.filter(n => n.strip.biome.id === biome && n.egg && !n.isSuper)
+            .sort((a, b) => a.level - b.level || a.at.z - b.at.z)[0]?.at;
     }
 
     /** The gentle first chase is next: the meadow's guardian is awake and the player hasn't escaped it yet. */
@@ -496,9 +503,18 @@ export class EggRun {
             if (nest) this.grab(nest);
         }
         for (const guardian of this.guardians) this.updateGuardian(guardian, open.includes(guardian.strip.biome.id), player, delta);
-        // (Into a lava pool: home, as caught; the egg back in its nest.)
+        // (The last spot on the ground well clear of any lava: where lava puts a learner back.)
+        if (player.y <= 0.35 && !this.world.inLava(player, -0.9)) this.lastSafe.copy(player);
+        // (Into a lava pool: home, as caught; the egg back in its nest. Safe while learning: back on the ground beside it.)
         if (this.world.inLava(player)) {
+            // (The lava gap before a biome counts as that biome's: crossing into a new one is part of learning it.)
+            const strip = this.world.stripAt(player.z), ahead = this.world.stripAt(player.z + RUN.gap.depth + 0.5);
+            if (this.safeIn(strip) || this.safeIn(ahead)) {
+                this.host.spared(strip.biome.id, 'lava', this.lastSafe.clone());
+                return;
+            }
             const carried = this.carried;
+            this.console(carried);
             if (carried) this.returnEgg(carried);
             for (const g of this.guardians) if (g.state === 'alert' || g.state === 'chase') this.giveUp(g);
             this.host.caught(this.world.stripAt(player.z).biome.id, !!carried, 'lava');
@@ -637,7 +653,7 @@ export class EggRun {
         const firstEscape = escaped && !!this.preset.tutorialChase && !this.sanctuary.save.run?.chaseIntro;
         // (On a timer (the preset's `incubate`): set down on a free spot to hatch later; every spot taken, or no timer: now.)
         const biome = carried.nest.strip.biome.id;
-        const seconds = incubateSeconds(this.preset, carried.rolled.size, carried.isSuper, this.sanctuary.save.catches === 0) * this.sanctuary.hatchScale;
+        const seconds = incubateSeconds(this.preset, carried.rolled.size, carried.isSuper, this.sanctuary.save.catches) * this.sanctuary.hatchScale;
         const slot = seconds > 0 ? this.freeSlot() : -1;
         let creature: Creature | undefined, waiting: Incubating | undefined;
         if (slot >= 0) {
@@ -664,9 +680,41 @@ export class EggRun {
         });
     }
 
+    /** The last spot on the ground clear of lava (safe while learning: lava puts the player back here). */
+    private readonly lastSafe = new THREE.Vector3();
+
+    /**
+     * Safe while learning (the preset's safeStart): the first eggs, and a biome (not the first) till its first animal's
+     * found; never carrying a super egg.
+     */
+    private safeIn(strip: BiomeStrip): boolean {
+        const spec = this.preset.safeStart;
+        if (!spec || this.carried?.isSuper) return false;
+        const s = this.sanctuary.save;
+        if (s.catches < spec.eggs) return true;
+        return spec.newBiome && strip !== this.world.strips[0] && !s.discovered.some(id => this.sanctuary.species(id)?.biome === strip.biome.id);
+    }
+
+    /** A guardian reached the player: caught, or (safe while learning) it gives up and rests. */
+    private touched(g: Guardian): void {
+        if (!this.safeIn(g.strip)) { this.caught(g); return; }
+        this.host.chase(g.strip.biome.id, 'escape', g.intro, g.rage);
+        this.giveUp(g);
+        g.rest = this.preset.safeStart!.rest;
+        this.host.spared(g.strip.biome.id, 'guardian');
+    }
+
+    /** A super egg lost: the preset's consolation paid. */
+    private console(carried: Carried | undefined): void {
+        const power = carried?.isSuper ? this.preset.superEgg?.consolation ?? 0 : 0;
+        if (power <= 0) return;
+        this.host.consoled?.(this.sanctuary.earnPower(power));
+    }
+
     /** Caught: the egg goes back in its nest, every guardian back to its round. */
     private caught(by: Guardian): void {
         const carried = this.carried;
+        this.console(carried);
         if (carried) this.returnEgg(carried);
         for (const guardian of this.guardians) if (guardian.state === 'alert' || guardian.state === 'chase') this.giveUp(guardian);
         this.host.caught(by.strip.biome.id, !!carried, 'guardian');
@@ -749,7 +797,7 @@ export class EggRun {
         } else if (g.state === 'chase') {
             g.clock += delta;
             const intro = g.intro ? this.preset.tutorialChase : undefined;
-            const chaseSpeed = (intro?.speed ?? RUN.chase[strip.biome.id] ?? 4) * (rage?.speed ?? 1);
+            const chaseSpeed = (intro?.speed ?? this.preset.chaseSpeed?.[strip.biome.id] ?? RUN.chase[strip.biome.id] ?? 4) * (rage?.speed ?? 1);
             if (!inStrip || g.clock > (rage?.seconds ?? intro?.maxSeconds ?? this.preset.chaseSeconds)) {
                 this.host.chase(strip.biome.id, 'escape', g.intro, g.rage);
                 this.giveUp(g);
@@ -757,13 +805,13 @@ export class EggRun {
                 if (this.carried) this.carried.chased = true;
                 const hit = this.updateAbility(g, player, delta);
                 lift = hit.lift;
-                if (hit.caught) { this.caught(g); return; }
+                if (hit.caught) { this.touched(g); return; }
             } else {
                 target = player;
                 speed = chaseSpeed;
                 if (this.carried) this.carried.chased = true;
                 // (Up on the steps: out of reach.)
-                if (distance < RUN.catchDistance && player.y < RUN.reachUp) { this.caught(g); return; }
+                if (distance < RUN.catchDistance && player.y < RUN.reachUp) { this.touched(g); return; }
             }
         }
         if (target && speed > 0) {
