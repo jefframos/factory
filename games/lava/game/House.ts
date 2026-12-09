@@ -9,7 +9,7 @@
 
 import * as THREE from 'three';
 import { loader } from '../../character/packs/runtime';
-import { COLORS, CEILING, CEILING_HEIGHT, HALF, TOYS, WALL, frameAfter, wingRect, type Exit, type Frame, type WingKit, type WingResult } from './Wing';
+import { COLORS, CEILING, CEILING_HEIGHT, ENTRY_X, HALF, TOYS, WALL, WALLS_BELOW, frameAfter, wingRect, type Exit, type Frame, type WingKit, type WingResult } from './Wing';
 import { SAFE_LENGTH, type SafeRoomDef } from './wings/SafeRoomDef';
 import { KEYS } from './LavaConfig';
 import { roomExit, roomHeights, roomModels, type RoomData } from './wings/RoomJson';
@@ -58,7 +58,9 @@ export const EXITS = { living: 3.65, kitchen: 4.75, bedroom: 5.5, playroom: 3.8,
 /** How far each safe room after a generated run climbs. */
 const CHUNK_RISE = 2;
 
-const SAFE_MODELS = ['rug_rectangle_A', 'lamp_standing', 'pictureframe_large_A'];
+const SAFE_MODELS = ['rug_rectangle_A', 'lamp_standing', 'pictureframe_large_A', 'couch', 'table_low', 'armchair',
+    'cabinet_medium_decorated', 'book_set', 'kitchencounter_straight_A', 'kitchencounter_sink', 'fridge_A', 'chair_stool', 'crate', 'pot_A',
+    'cactus_medium_A', 'table_small', 'desk', 'chair_desk_A'];
 /** A safe room (SafeRoom.ts) at floor height `y`: its floor `floor` up (the room before's last top), stairs `rise` up. */
 function safe(y: number, def: SafeRoomDef): WingDef {
     return { name: 'SAFE ROOM', length: SAFE_LENGTH, models: SAFE_MODELS, y, exit: def.turn === 'none' ? 'right' : def.turn === 'straight' ? { end: 0 } : def.turn, safe: true,
@@ -95,8 +97,10 @@ function houseWings(): WingDef[] {
         const exit = roomExit(room) ?? { end: 0 };
         // (The last: the tower's top, out in the open.)
         const open = i === PLAN_ROOMS.length - 1;
+        // (Its way in: after a turn at ENTRY_X; straight on, the corridor's doorway in its end wall's middle.)
+        const entryX = i === 0 ? undefined : (PLAN_ROOMS[i - 1].turn ?? 'right') === 'straight' ? 0 : ENTRY_X;
         wings.push({ name: room.name, length: room.length, y, exit, models: roomModels(room), open,
-            load: async () => { const builder = await import('./wings/RoomJson'); return { build: kit => builder.build(kit, room, { open }) }; } });
+            load: async () => { const builder = await import('./wings/RoomJson'); return { build: kit => builder.build(kit, room, { open, entryX }) }; } });
         if (i === PLAN_ROOMS.length - 1) return;
         const rise = plan.rise ?? CHUNK_RISE;
         const corridor = safe(y, { entryX: typeof exit === 'object' ? exit.end : 0, floor: end, rise, turn: plan.turn ?? 'right' });
@@ -174,9 +178,19 @@ export const ROOMS: readonly THREE.Box2[] = [
     ...WINGS.map((wing, i) => wingRect(FRAMES[i], wing.length)),
 ];
 
-// (Rooms must never overlap (the walls reach the ground, the rooms are found by their floor plan): say so at once.)
+/** Each room's heights (as ROOMS: the hub, then each wing; world): its walls' foot (WALLS_BELOW under its floor) to its
+ * ceiling's top. Rooms may sit over others (a room is found by its floor plan and these: LavaCourse.roomAt). */
+export const ROOM_SPANS: readonly { low: number; high: number }[] = [
+    { low: -WALLS_BELOW, high: CEILING_HEIGHT + 0.3 },
+    ...WINGS.map((wing, i) => { const y = FRAMES[i].y ?? wing.y ?? 0; return { low: y - WALLS_BELOW, high: y + CEILING_HEIGHT + 0.3 }; }),
+];
+
+// (Rooms must never overlap where their heights meet: say so at once.)
 const PLAN = [...ROOMS, HUB_AREAS[1], HUB_AREAS[2]];
+const SPANS = [...ROOM_SPANS, ROOM_SPANS[0], ROOM_SPANS[0]];
 for (let i = 1; i < PLAN.length; i++) for (let j = i + 1; j < PLAN.length; j++) {
+    if (j === i + 1 && j < ROOMS.length) continue;
+    if (Math.max(SPANS[i].low, SPANS[j].low) >= Math.min(SPANS[i].high, SPANS[j].high)) continue;
     const overlap = PLAN[i].clone().intersect(PLAN[j]);
     if (!overlap.isEmpty() && overlap.getSize(new THREE.Vector2()).x > 0.05 && overlap.getSize(new THREE.Vector2()).y > 0.05) {
         console.error(`Lava house: rooms ${i} and ${j} overlap (${WINGS[j - 1]?.name ?? 'hub'}): change the turns or lengths`);

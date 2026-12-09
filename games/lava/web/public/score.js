@@ -172,3 +172,29 @@ export function features(room) {
     if (result.past > 0) kinds.push('jumps');
     return kinds;
 }
+
+/**
+ * The safe platform just inside a room's way in (the game adds it, RoomJson.ts; check-house reviews with it): where the
+ * doorway at `entryX` (across x: ENTRY_X after a turn, the middle after a straight corridor) opens onto lava, a block
+ * the doorway's width, 2.2 deep, at the way in's height (smaller, down to 2.4 by 1.2, to stay off the room's own blocks).
+ * Undefined when something already stands there (or nothing that small fits).
+ */
+export function entryLanding(room, entryX) {
+    const HALF = 7.85, WALL = 0.3, WIDE = 4.6, DEEP = 2.2;
+    entryX ??= 0;
+    const px = entryX, pz = WALL + 0.8;
+    const over = (x, z, w, d) => Math.abs(px - x) <= w / 2 && Math.abs(pz - z) <= d / 2;
+    const covered = room.route.some(s => s.kind === 'hop' && over(s.x, s.z, s.w, s.d))
+        || room.toys.some(t => over(t.x, t.z, t.w, t.d)) || room.blocks.some(b => over(b.x, b.z, b.w, b.d))
+        || room.hidden.some(b => over(b.x, b.z, b.w, b.d)) || room.floors.some(f => over(f.x, f.d / 2, f.w, f.d));
+    if (covered) return undefined;
+    const first = room.route[0];
+    const start = room.start ?? (first && first.kind !== 'mover' ? first.top : 0.5);
+    const boxes = [...room.route.filter(s => s.kind === 'hop'), ...room.toys, ...room.blocks, ...room.hidden];
+    for (const [w, d] of [[WIDE, DEEP], [WIDE, 1.6], [WIDE, 1.2], [3.4, 1.2], [2.4, 1.2]]) {
+        const edge = HALF - w / 2 - 0.05;
+        const box = { x: Math.round(Math.max(-edge, Math.min(edge, entryX)) * 100) / 100, z: WALL + d / 2, w, d, top: start };
+        if (boxes.every(b => Math.abs(b.x - box.x) >= (b.w + w) / 2 + 0.05 || Math.abs(b.z - box.z) >= (b.d + d) / 2 + 0.05)) return box;
+    }
+    return undefined;
+}

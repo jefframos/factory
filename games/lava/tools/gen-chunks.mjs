@@ -13,7 +13,9 @@
 // to the run's key (its last gem: the game puts the key there when the run has one), never needed to get through:
 //  - trampoline: a platform with a trampoline, and a ledge too high to jump to (from anywhere on the way) but a bounce's
 //    reach from the pad: the key on the ledge;
-//  - spinner: a wide platform, a spinner on it sweeping it, the key on the hub's top (jump the bars to the hub).
+//  - spinner: a wide platform, a spinner on it sweeping it, the key on the hub's top (jump the bars to the hub);
+//  - climb: two posts off to the side, each a step up, the key on the higher;
+//  - far: two small islands out towards the far wall, the key on the last.
 // Its own random numbers: the runs' ways are the same with or without it.
 //
 // A boulder ramp (`--ramps on`; tools/fill-house.mjs asks for it in some): a third of the way on, a jump onto its foot,
@@ -40,7 +42,8 @@ const TO = Number(args.to ?? 1);
 if (!(COUNT >= 1) || ![SEED, FROM, TO].every(Number.isFinite)) throw new Error('Bad arguments');
 /** `--ramps on`: every run; `--ramps 2,4`: those runs (numbers from 1). */
 const RAMPS = args.ramps === 'on' ? true : (args.ramps ?? '').split(',').filter(Boolean).map(Number);
-const DETOURS = (args.detours ?? 'trampoline,spinner').split(',').filter(kind => kind === 'trampoline' || kind === 'spinner');
+const DETOUR_KINDS = ['climb', 'trampoline', 'far', 'spinner'];
+const DETOURS = (args.detours ?? DETOUR_KINDS.join(',')).split(',').filter(kind => DETOUR_KINDS.includes(kind));
 
 /** The room (Wing.ts): half its width, the way in's middle across x. */
 const HALF = 7.85, ENTRY_X = -3.65, WALL_CLEAR = 0.45;
@@ -108,6 +111,19 @@ function detour(kind, blocks, movers, length, rand, d, ramps = []) {
                 if (jumpable) continue;
                 return { blocks: [pad, ledge], trampolines: [{ x: pad.x, z: pad.z, top: pad.top, side: true }], key: [ledge.x, round(ledge.top + 1.1), ledge.z] };
             }
+            if (kind === 'climb') {
+                const post = { x: round(start.x + side * (start.w / 2 + 1.3 + 0.7)), z: round(start.z + (rand() - 0.5)), w: 1.4, d: 1.4, top: round(start.top + 0.8), color: 'green', path: false };
+                const high = { x: round(post.x + side * (1.4 + 1.2)), z: round(post.z + (rand() < 0.5 ? -1 : 1) * 0.8), w: 1.4, d: 1.4, top: round(post.top + 0.8), color: 'purple', path: false };
+                if (![post, high].every(p => inside(p) && clear(p))) continue;
+                return { blocks: [post, high], key: [high.x, round(high.top + 1.1), high.z] };
+            }
+            if (kind === 'far') {
+                const gap = lerp(1.4, 2, d);
+                const one = { x: round(start.x + side * (start.w / 2 + gap + 0.8)), z: round(start.z + 0.6), w: 1.6, d: 1.6, top: round(start.top + 0.2), color: 'teal', path: false };
+                const two = { x: round(one.x + side * (1.6 + gap)), z: round(one.z + 0.9), w: 1.6, d: 1.6, top: round(one.top + 0.3), color: 'purple', path: false };
+                if (![one, two].every(p => inside(p) && clear(p))) continue;
+                return { blocks: [one, two], key: [two.x, round(two.top + 1.1), two.z] };
+            }
             if (kind === 'spinner') {
                 const size = 4.6;
                 const deck = { x: round(start.x + side * (start.w / 2 + 1.2 + size / 2)), z: start.z, w: size, d: size, top: start.top, color: 'yellow', path: false };
@@ -122,88 +138,226 @@ function detour(kind, blocks, movers, length, rand, d, ramps = []) {
 
 /** One run: number `index` (its name, and its random numbers with `seed`), at `difficulty` (0 easy, 1 hard; past 1 harder
  * still: every limit above holds), with a detour of `detours`' kinds (in turn by index). */
-export function generateRun(index, difficulty, { seed = SEED, detours = DETOURS, ramp = RAMPS } = {}) {
-    return chunk(index, difficulty, seed, detours, Array.isArray(ramp) ? ramp.includes(index + 1) : ramp);
+export function generateRun(index, difficulty, { seed = SEED, detours = DETOURS, ramp = RAMPS, entryX = ENTRY_X } = {}) {
+    return chunk(index, difficulty, seed, detours, Array.isArray(ramp) ? ramp.includes(index + 1) : ramp, entryX);
 }
 
 /** A boulder ramp (Boulders.ts): its width (rails outside it), the gap jumped onto its foot, the block on its top. */
 const RAMP = { width: 4.4, rails: 0.4, gap: 1.3, onto: 0.3, landing: 2.6 };
 
-function chunk(index, difficulty, seed = SEED, detours = DETOURS, withRamp = false) {
+/**
+ * The sections a run is made of (a run: 2 to 4 of them, never the same twice in a row, the harder the more and the
+ * meaner): each lays a few blocks of the way its own way.
+ *  - islands: big blocks, wide gaps, nearly level: roomy and easy, a breather;
+ *  - stones: the classic stepping stones, swinging side to side (some move, harder);
+ *  - pillars: narrow posts climbing in a rhythm (up, up, down);
+ *  - beams: long narrow planks, along then across the room, a zigzag;
+ *  - ledges: blocks hugging a side wall, climbing along it;
+ *  - bounce: a trampoline on the way, up to a block no jump reaches;
+ *  - spinner: a big deck with a spinner on it to get across;
+ *  - stomper: a wide block with a stomper over it (run under while it's up);
+ *  - axe: a long block an axe swings across;
+ *  - arrows: blocks with an arrow trap firing across the room over one.
+ * Every jump stays within MAX_GAP and MAX_RISE (the bounce's: the trampoline's reach), hazards never on the first or the
+ * last block. Off the way: a gem now and then (two at most: no clutter), the detour to the key.
+ */
+const SECTIONS = {
+    islands: { from: 0, blocks: [2, 3] },
+    stones: { from: 0, blocks: [3, 5] },
+    pillars: { from: 0.15, blocks: [3, 5] },
+    beams: { from: 0.2, blocks: [3, 4] },
+    ledges: { from: 0.25, blocks: [3, 4] },
+    bounce: { from: 0.1, blocks: [2, 2] },
+    spinner: { from: 0.35, blocks: [1, 1] },
+    stomper: { from: 0.3, blocks: [1, 1] },
+    axe: { from: 0.45, blocks: [1, 1] },
+    arrows: { from: 0.5, blocks: [2, 3] },
+};
+const HAZARD_SECTIONS = ['spinner', 'stomper', 'axe', 'arrows'];
+
+/** The sections for a run at `d`: how many and which (hazards: none easy, up to two hard), shuffled, no repeats. */
+function pickSections(d, rand) {
+    const count = d < 0.2 ? 2 : d < 0.55 ? 3 : 4;
+    const open = Object.entries(SECTIONS).filter(([, s]) => d >= s.from).map(([name]) => name);
+    const hazards = open.filter(name => HAZARD_SECTIONS.includes(name));
+    const plain = open.filter(name => !HAZARD_SECTIONS.includes(name));
+    const most = d < 0.3 ? 0 : d < 0.65 ? 1 : 2;
+    const pick = list => list.splice(Math.floor(rand() * list.length), 1)[0];
+    const chosen = [];
+    for (let i = 0; i < Math.min(most, hazards.length) && chosen.length < count - 1; i++) chosen.push(pick(hazards));
+    while (chosen.length < count && plain.length) chosen.push(pick(plain));
+    // (Easy: an island stretch first, a calm start.)
+    for (let i = chosen.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [chosen[i], chosen[j]] = [chosen[j], chosen[i]]; }
+    if (d < 0.3 && chosen.includes('islands')) chosen.sort((a, b) => (a === 'islands' ? -1 : b === 'islands' ? 1 : 0));
+    // (Never a hazard first: the run's first steps are its warm-up.)
+    for (let i = 0; i < chosen.length && HAZARD_SECTIONS.includes(chosen[0]); i++) chosen.push(chosen.shift());
+    return chosen;
+}
+
+/** `entryX`: where the way in is across x (ENTRY_X after a turn; 0 after a straight corridor): the first block's there. */
+function chunk(index, difficulty, seed = SEED, detours = DETOURS, withRamp = false, entryX = ENTRY_X) {
     const SEED = seed, DETOURS = detours;
-    // (Its own numbers: the blocks before it are the same as the run without one.)
     const rampRand = random(SEED * 1000 + index * 97 + 4241);
     const ramps = [];
     const rand = random(SEED * 1000 + index * 97 + 13);
     const d = difficulty;
-    let length = round(26 + d * 12 + rand() * 4);
-    const start = { x: ENTRY_X, z: 1.8, w: 3.6, d: 3.2, top: 1, color: 'blue' };
+    const dd = Math.min(d, 1);
+    const start = { x: entryX, z: 1.8, w: 3.6, d: 3.2, top: 1, color: 'blue' };
     const blocks = [start];
     const movers = [];
     const gems = [];
+    const hazards = { trampolines: [], spinners: [], stompers: [], axes: [], arrows: [] };
     let last = start;
     let colour = 1;
-    // (Room left for the last block, on to the end wall.)
-    while (last.z + last.d / 2 < length - 7) {
-        // (The boulder ramp, once, a third of the way on: a jump onto its foot, walk up it dodging the boulders, a block at
-        // its top. Not off a moving block (a hit puts you back on the one before).)
-        if (withRamp && !ramps.length && blocks.length > 1 && !last.axis && last.z > length * 0.25) {
-            const run = round(lerp(7, 10, Math.min(d, 1)) + rampRand() * 1.5);
+    const nextColour = () => COLORS[colour++ % COLORS.length];
+    const wallX = w => HALF - w / 2 - WALL_CLEAR;
+    /**
+     * The next block of the way: `size` (w, d), its x aim, the gap and rise aimed at; fitted inside the walls, its rise
+     * within reach (`reach`: the most it may rise), pulled in till the gap's within MAX_GAP; never over the one before.
+     */
+    const lay = ({ w, depth, x, gap, rise, reach = MAX_RISE, color = nextColour(), move = true }) => {
+        w = round(clamp(w, 0.9, 6)); depth = round(clamp(depth, 0.9, 7));
+        const top = round(clamp(last.top + clamp(rise, -0.9, reach), 0.6, 8));
+        const next = { x: round(clamp(x, -wallX(w), wallX(w))), z: 0, w, d: depth, top, color };
+        next.z = round(last.z + last.d / 2 + depth / 2 + clamp(gap, 0.4, MAX_GAP));
+        while (gapBetween(last, next) > MAX_GAP && next.z > last.z + 0.5) next.z = round(next.z - 0.2);
+        // (Still out of reach across: drawn in sideways too.)
+        while (gapBetween(last, next) > MAX_GAP) next.x = round(next.x + Math.sign(last.x - next.x) * 0.2);
+        // (Side by side after a big swing: never overlapping it.)
+        // (Nor over any block laid before (the way crosses back over the room: a gem's block, say).)
+        while ([...blocks, ...movers].some(b => crosses(area(b, 0.3), area(next)))) next.z = round(next.z + 0.2);
+        // (Some move (harder: more): up and down, or side to side; not a hazard's block nor the first.)
+        if (move && blocks.length > 1 && rand() < lerp(0, 0.3, dd)) {
+            const axis = rand() < 0.5 ? 'y' : 'x';
+            const room = HALF - next.w / 2 - WALL_CLEAR - Math.abs(next.x);
+            movers.push({ ...next, axis, amount: round(axis === 'y' ? lerp(0.4, 0.8, dd) : clamp(lerp(0.8, 1.6, dd), 0.3, Math.max(0.3, room))),
+                speed: round(lerp(0.6, 1.05, dd) * (0.85 + rand() * 0.3)) });
+        } else blocks.push(next);
+        last = next;
+        return next;
+    };
+    /** Where a hit puts you back: the block before's top. */
+    const back = b => [b.x, round(b.top), b.z];
+    /**
+     * Where the way's heading across the room: each section picks a side (the other side from where it is, now and then
+     * the middle), its blocks drifting there by up to `amount` each (a little wobble): the way crosses the whole room, back
+     * and forth, not a wiggle down one side.
+     */
+    let aim = 0;
+    const swing = amount => last.x + clamp(aim - last.x, -amount, amount) + (rand() - 0.5) * 0.8;
+    const sections = pickSections(d, rand);
+    const target = round(lerp(20, 34, dd) + rand() * 4);
+    for (const [k, name] of sections.entries()) {
+        const [lo, hi] = SECTIONS[name].blocks;
+        const count = lo + Math.floor(rand() * (hi - lo + 1));
+        aim = rand() < 0.2 ? 0 : -(Math.sign(last.x) || (rand() < 0.5 ? -1 : 1)) * (3.2 + rand() * 2.4);
+        // (The ramp, once, after the first section, when asked for.)
+        if (withRamp && !ramps.length && k === 1 && !last.axis) {
+            const run = round(lerp(7, 10, dd) + rampRand() * 1.5);
             const edge = HALF - RAMP.width / 2 - RAMP.rails - WALL_CLEAR;
             const x = round(clamp(last.x + (rampRand() * 2 - 1) * 1.2, -edge, edge));
             const fromZ = round(last.z + last.d / 2 + RAMP.gap);
             const fromTop = round(last.top + RAMP.onto);
-            const toTop = round(Math.min(9, fromTop + lerp(1.8, 2.8, Math.min(d, 1))));
-            const ramp = { x, width: RAMP.width, fromZ, toZ: round(fromZ + run), fromTop, toTop, foot: [last.x, last.top, last.z] };
-            ramps.push(ramp);
-            // (Grown longer to fit it and still leave room after.)
-            length = Math.max(length, round(ramp.toZ + RAMP.landing + 9));
-            const landing = { x, z: round(ramp.toZ + RAMP.landing / 2), w: RAMP.width, d: RAMP.landing, top: toTop, color: COLORS[colour++ % COLORS.length] };
+            const toTop = round(Math.min(8, fromTop + lerp(1.8, 2.8, dd)));
+            ramps.push({ x, width: RAMP.width, fromZ, toZ: round(fromZ + run), fromTop, toTop, foot: [last.x, last.top, last.z] });
+            const landing = { x, z: round(fromZ + run + RAMP.landing / 2), w: RAMP.width, d: RAMP.landing, top: toTop, color: nextColour() };
             blocks.push(landing);
             last = landing;
-            continue;
         }
-        const size = clamp(lerp(3, 1.5, d) + (rand() - 0.5) * 0.5, 1.3, 3.4);
-        const depth = clamp(size + (rand() - 0.5) * 0.4, 1.3, 3.4);
-        const gap = clamp(lerp(0.7, 2, d) * (0.8 + rand() * 0.4), 0.5, MAX_GAP);
-        const swing = (rand() * 2 - 1) * lerp(1.5, 4.2, d);
-        const x = clamp(last.x + swing, -HALF + size / 2 + WALL_CLEAR, HALF - size / 2 - WALL_CLEAR);
-        // (Mostly up: the house climbs; now and then a drop.)
-        const rise = clamp(lerp(-0.15, -0.35, d) + rand() * lerp(0.75, 1.35, d), -0.8, MAX_RISE);
-        const top = clamp(last.top + rise, 0.6, 7);
-        let z = last.z + last.d / 2 + depth / 2 + gap;
-        const next = { x: round(x), z: round(z), w: round(size), d: round(depth), top: round(top), color: COLORS[colour++ % COLORS.length] };
-        // (Swung far across, the gap's wider than meant: pull it in along z till it's in reach.)
-        while (gapBetween(last, next) > MAX_GAP && next.z > last.z + 0.5) next.z = round(next.z - 0.2);
-        z = next.z;
-        // (Some blocks move (harder: more): up and down, or side to side across the gap's line.)
-        if (blocks.length > 1 && rand() < lerp(0, 0.4, d)) {
-            const axis = rand() < 0.5 ? 'y' : 'x';
-            const room = HALF - next.w / 2 - WALL_CLEAR - Math.abs(next.x);
-            movers.push({ ...next, axis, amount: round(axis === 'y' ? lerp(0.4, 0.9, d) : clamp(lerp(0.8, 1.8, d), 0.3, Math.max(0.3, room))),
-                speed: round(lerp(0.6, 1.1, d) * (0.85 + rand() * 0.3)) });
-        } else blocks.push(next);
-        // (A gem now and then on a side block a jump off the way.)
-        if (rand() < lerp(0.25, 0.4, d)) {
-            const side = next.x > 0 ? -1 : 1;
-            const gx = clamp(next.x + side * (next.w / 2 + 1.1 + 0.9), -HALF + 1.4, HALF - 1.4);
-            const gem = { x: round(gx), z: round(z), w: 1.8, d: 1.8, top: round(next.top + 0.6), color: 'purple' };
-            if (Math.abs(gem.x - next.x) > (gem.w + next.w) / 2 + 0.6) {
-                blocks.push({ ...gem, path: false });
-                gems.push([gem.x, round(gem.top + 1.1), gem.z]);
+        for (let i = 0; i < count; i++) {
+            // (Long enough: the rest of a plain section's blocks left out (a bounce's pair, a hazard's block kept whole).)
+            if (i > 0 && last.z > target && !['bounce'].includes(name)) break;
+            const before = last;
+            switch (name) {
+                case 'islands': {
+                    const size = lerp(4.6, 3.4, dd) + rand() * 0.8;
+                    lay({ w: size, depth: size - 0.4 + rand() * 0.8, x: swing(lerp(3, 4.5, dd)), gap: lerp(1.4, 2.1, dd) + rand() * 0.2, rise: rand() * 0.6 - 0.1 });
+                    break;
+                }
+                case 'stones': {
+                    const size = clamp(lerp(2.8, 1.5, dd) + (rand() - 0.5) * 0.5, 1.3, 3.4);
+                    lay({ w: size, depth: size + (rand() - 0.5) * 0.4, x: swing(lerp(1.5, 4.2, dd)), gap: lerp(0.8, 2, dd) * (0.8 + rand() * 0.4),
+                        rise: lerp(-0.15, -0.35, dd) + rand() * lerp(0.75, 1.3, dd) });
+                    break;
+                }
+                case 'pillars': {
+                    const size = lerp(1.9, 1.2, dd);
+                    lay({ w: size, depth: size, x: swing(1.8), gap: lerp(0.7, 1.5, dd) + rand() * 0.3, rise: i % 3 === 2 ? -0.5 : lerp(0.6, 0.95, dd) });
+                    break;
+                }
+                case 'beams': {
+                    // (Along the room, then across it to the other side, and so on.)
+                    const across = i % 2 === 1;
+                    const thin = lerp(1.4, 1.05, dd), long = lerp(4.2, 5.5, dd);
+                    const side = last.x > 0 ? -1 : 1;
+                    lay({ w: across ? long : thin, depth: across ? thin : long, x: across ? last.x + side * (long / 2) : last.x + (rand() - 0.5),
+                        gap: lerp(0.6, 1.4, dd), rise: rand() * 0.5, move: false });
+                    break;
+                }
+                case 'ledges': {
+                    const side = i === 0 ? (last.x >= 0 ? 1 : -1) : Math.sign(last.x) || 1;
+                    const w = 1.7;
+                    lay({ w, depth: lerp(2.8, 2, dd), x: side * wallX(w), gap: lerp(0.8, 1.6, dd), rise: lerp(0.5, 0.9, dd), move: false });
+                    break;
+                }
+                case 'bounce': {
+                    if (i === 0) {
+                        const pad = lay({ w: 2.8, depth: 2.8, x: swing(2), gap: lerp(0.8, 1.4, dd), rise: rand() * 0.4, color: 'pink', move: false });
+                        hazards.trampolines.push({ x: pad.x, z: pad.z, top: pad.top });
+                    } else {
+                        // (Up off the pad: higher than any jump, in the bounce's reach.)
+                        lay({ w: 2.6, depth: 2.6, x: last.x + (rand() - 0.5) * 1.5, gap: 0.9, rise: TRAMPOLINE.height + TRAMPOLINE.reach - 0.4,
+                            reach: TRAMPOLINE.height + TRAMPOLINE.reach - 0.35, color: 'purple', move: false });
+                    }
+                    break;
+                }
+                case 'spinner': {
+                    const deck = lay({ w: 4.6, depth: 4.6, x: clamp(swing(2), -wallX(4.6), wallX(4.6)), gap: lerp(0.8, 1.3, dd), rise: rand() * 0.3, color: 'yellow', move: false });
+                    hazards.spinners.push({ x: deck.x, z: deck.z, top: deck.top, armLength: 2.1, speed: round(lerp(0.9, 1.45, dd)) });
+                    break;
+                }
+                case 'stomper': {
+                    const block = lay({ w: 2.6, depth: 3.4, x: swing(2), gap: lerp(0.8, 1.3, dd), rise: rand() * 0.4, move: false });
+                    hazards.stompers.push({ x: block.x, z: block.z, width: 2.2, depth: 2.2, top: block.top, phase: round(rand()), back: back(before) });
+                    break;
+                }
+                case 'axe': {
+                    const block = lay({ w: 2.2, depth: 4.2, x: swing(2), gap: lerp(0.8, 1.3, dd), rise: rand() * 0.3, move: false });
+                    hazards.axes.push({ x: block.x, z: block.z, top: block.top, axis: 'x', phase: round(rand()), back: back(before) });
+                    break;
+                }
+                case 'arrows': {
+                    const block = lay({ w: 2.2, depth: 2.4, x: swing(3), gap: lerp(0.9, 1.6, dd), rise: rand() * 0.5 - 0.1, move: false });
+                    if (i === 1) hazards.arrows.push({ at: [-7.8, round(block.top + 1.1), block.z], direction: 'x', range: 15.7,
+                        period: round(lerp(4, 3.2, dd) + rand() * 0.6), offset: round(rand() * 2), back: back(before) });
+                    break;
+                }
+            }
+            // (A gem now and then off the way, a jump to the side: two at most.)
+            const placed = blocks.at(-1);
+            if (placed === last && gems.length < 2 && !['beams', 'ledges', 'spinner'].includes(name) && rand() < lerp(0.15, 0.25, dd)) {
+                const side = last.x > 0 ? -1 : 1;
+                const gx = clamp(last.x + side * (last.w / 2 + 1.1 + 0.9), -HALF + 1.4, HALF - 1.4);
+                const gem = { x: round(gx), z: last.z, w: 1.8, d: 1.8, top: round(last.top + 0.6), color: 'purple', path: false };
+                if (Math.abs(gem.x - last.x) > (gem.w + last.w) / 2 + 0.6 && [...blocks, ...movers].every(b => !crosses(area(b, 0.5), area(gem)))) {
+                    blocks.push(gem);
+                    gems.push([gem.x, round(gem.top + 1.1), gem.z]);
+                }
             }
         }
-        last = next;
+        if (last.z > target && k >= 1) break;
     }
-    // (The last block: on to the end wall, the way out's doorway over its middle.)
-    const exitX = round(clamp(last.x, -HALF + 2.4, HALF - 2.4));
-    const gap = clamp(lerp(0.6, 1.4, d), 0.5, MAX_GAP);
+    // (The last block: a wide landing against the end wall, the way out's door over its middle (as the start's a wide
+    // block at the way in): the goal, seen from the start.)
+    const gap = clamp(lerp(0.6, 1.4, dd), 0.5, MAX_GAP);
     const from = last.z + last.d / 2 + gap;
-    const end = { x: exitX, z: round((from + length) / 2), w: 3.2, d: round(length - from), top: last.top, color: 'teal' };
-    if (end.d < 1.6) { end.d = 1.6; end.z = round(length - 0.8); }
+    const LANDING = { w: 5.2, d: 3.6 };
+    const length = round(Math.max(22, from + LANDING.d));
+    const end = { x: round(clamp(last.x, -wallX(LANDING.w), wallX(LANDING.w))), z: round((from + length) / 2), w: LANDING.w, d: round(length - from), top: last.top, color: 'teal' };
     blocks.push(end);
-    const run = { name: `RUN ${index + 1}`, difficulty: round(difficulty), length, start: start.top, end: end.top, exitX, blocks, movers, gems };
+    const run = { name: `RUN ${index + 1}`, entryX, difficulty: round(difficulty), length, start: start.top, end: end.top, exitX: end.x, blocks, movers, gems, sections };
     if (ramps.length) run.ramps = ramps;
+    for (const [kind, list] of Object.entries(hazards)) if (list.length) run[kind] = list;
     // (The detour: its kind in turn (the other if there's no room for it); its key the last gem.)
     if (DETOURS.length) {
         const detourRand = random(SEED * 1000 + index * 97 + 7919);
@@ -212,8 +366,8 @@ function chunk(index, difficulty, seed = SEED, detours = DETOURS, withRamp = fal
             const made = detour(kind, blocks, movers, length, detourRand, d, ramps);
             if (!made) continue;
             blocks.push(...made.blocks);
-            if (made.trampolines) run.trampolines = made.trampolines;
-            if (made.spinners) run.spinners = made.spinners;
+            if (made.trampolines) run.trampolines = [...(run.trampolines ?? []), ...made.trampolines];
+            if (made.spinners) run.spinners = [...(run.spinners ?? []), ...made.spinners];
             gems.push(made.key);
             run.detour = kind;
             break;

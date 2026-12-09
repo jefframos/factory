@@ -10,7 +10,8 @@
 // In the hub: the cosmetics in the front's left part (cheap nearest the middle, ads among them), the hats down the shop
 // hall (the real hat models, two rows, dearer and dearer: coins, then gems for the best along the back). On the course:
 // two stands on every safe room's landing (addCourseStands): one for coins, one for an ad, from the items the hub's
-// stands don't have, a different pair in each room (the ad ones turn over each day): always something to get. Prices are
+// stands don't have (the hub keeps few: the rest are found along the way), picked at random again each time you walk
+// into that room (rerollCourse): always something new to get. Prices are
 // the game's own (priceOf, given to the wardrobe): the catalog's are left alone. Owning anything shows the wardrobe (the
 // host's job).
 
@@ -48,6 +49,8 @@ export class HubShop extends StandShop {
     /** The items the course's stands take turns with (none of the hub's). */
     private readonly coursePool: Cosmetic[];
     private readonly courseWings = new Set<number>();
+    /** Each safe room's offer now (by wing): its coins item and its ad item (rerollCourse picks them again). */
+    private readonly offers = new Map<number, { coins?: Cosmetic; ad?: Cosmetic }>();
 
     public constructor(wardrobe: Wardrobe, economy: Economy, drawIcon: DrawIcon, report: (error: unknown) => void) {
         super(wardrobe, economy, drawIcon, report, HUB_SHOP);
@@ -55,30 +58,33 @@ export class HubShop extends StandShop {
         const used = new Set<Cosmetic>();
         for (const def of this.hubStands(used)) this.add(def);
         // (The course's: everything else with a picture that can be had both ways (coins or an ad).)
-        this.coursePool = wardrobe.items.filter(item => !used.has(item) && !item.free && !item.hidden && item.rewarded
-            && item.price !== undefined && item.section !== 'hats' && (!!item.thumbnail || !!item.thumbnailsByBody || !!item.aura));
+        this.coursePool = wardrobe.items.filter(item => !used.has(item) && !item.free && !item.hidden && (item.rewarded || item.price !== undefined)
+            && item.section !== 'hats' && (!!item.thumbnail || !!item.thumbnailsByBody || !!item.aura));
     }
 
     /** A safe room's stands (once): at `spots` (world: coins, then an ad), for wing `wing`, the `nth` safe room (1 on). */
     public addCourseStands(wing: number, nth: number, spots: readonly THREE.Vector3[]): void {
         if (this.courseWings.has(wing) || !this.coursePool.length) return;
         this.courseWings.add(wing);
-        const day = Math.floor(Date.now() / 86400000);
-        /** The `from`-th (round) of the pool not owned and not on another stand. */
-        const picker = (from: number, self: () => Stand | undefined) => () => {
-            const free = this.coursePool.filter(item => !this.wardrobe.owns(item) && !this.stands.some(other => other !== self() && other.item === item));
-            return free.length ? free[from % free.length] : undefined;
-        };
         const [coinsAt, adAt] = spots;
         const price = HUB_SHOP.coursePrice[0] + HUB_SHOP.coursePrice[1] * Math.min(nth, 10);
-        if (coinsAt) {
-            let stand: Stand | undefined = undefined;
-            stand = this.add({ at: coinsAt, pay: 'coins', rarity: 'rare', pick: picker(nth * 2, () => stand), price: () => price });
-        }
-        if (adAt) {
-            let stand: Stand | undefined = undefined;
-            stand = this.add({ at: adAt, pay: 'ad', rarity: 'ad', pick: picker(nth * 2 + 1 + day, () => stand), price: () => 0 });
-        }
+        this.offers.set(wing, {});
+        this.rerollCourse(wing);
+        // (What it shows: its offer; bought, it stays (wear it there) till the next visit picks again.)
+        const pick = (pay: 'coins' | 'ad') => () => this.offers.get(wing)?.[pay];
+        if (coinsAt) this.add({ at: coinsAt, pay: 'coins', rarity: 'rare', pick: pick('coins'), price: () => price });
+        if (adAt) this.add({ at: adAt, pay: 'ad', rarity: 'ad', pick: pick('ad'), price: () => 0 });
+    }
+
+    /** Into safe room `wing`: its stands pick again, at random, from what you don't have and isn't on another stand. */
+    public rerollCourse(wing: number): void {
+        const offer = this.offers.get(wing);
+        if (!offer) return;
+        const shown = new Set(this.stands.map(stand => stand.item).filter(item => item !== offer.coins && item !== offer.ad));
+        const left = this.coursePool.filter(item => !this.wardrobe.owns(item) && !shown.has(item));
+        const take = (list: Cosmetic[]) => list.length ? list[Math.floor(Math.random() * list.length)] : undefined;
+        offer.coins = take(left.filter(item => item.price !== undefined));
+        offer.ad = take(left.filter(item => item !== offer.coins && !!item.rewarded));
     }
 
     /** The hub's: the cosmetics in the front's left part, the hats down the shop hall. `used`: their items, filled in. */
@@ -89,7 +95,6 @@ export class HubShop extends StandShop {
         const sellable = (item: Cosmetic, pay: StandPay) => !item.free && !item.hidden && (pay === 'ad' ? !!item.rewarded : item.price !== undefined);
         const forSale = (key: string) => items.filter(item => item.id.startsWith(`${pack}:${key}:`));
         const even = <T>(list: T[]) => list.filter((_item, i) => i % 2 === 0);
-        const odd = <T>(list: T[]) => list.filter((_item, i) => i % 2 === 1);
         const defs: StandDef[] = [];
         const at = (x: number, z: number) => new THREE.Vector3(x, HUB.top, z);
         /** A cycling stand (price: from `base`, `step` more for each of its pool owned). */
@@ -114,10 +119,8 @@ export class HubShop extends StandShop {
         cycling(-25, -4.5, 'ad', 'ad', items.filter(item => !!item.aura));
         cycling(-31, -4.5, 'coins', 'common', even(shoes), 80, 60);
         cycling(-37, -4.5, 'coins', 'common', even(faces), 100, 60);
-        cycling(-16, -11, 'ad', 'ad', odd(tops));
-        single(-22, -11, 'coins', 'rare', `${pack}:glasses:shades`, 300);
-        single(-28, -11, 'coins', 'epic', `${pack}:watch:digital`, 500);
-        cycling(-34, -11, 'ad', 'ad', forSale('hairPreset'));
+        // (One row only: the rest (the other tops, the glasses, the watch, the hair...) are found on the way, in the safe
+        // rooms' stands.)
         // (The hats: the cheaper row nearer, the dearest along the back wall.)
         const hats = HATS.filter(([hat]) => find(`${pack}:hat:${hat}`));
         const perRow = Math.ceil(hats.length / 2);

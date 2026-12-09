@@ -13,19 +13,23 @@
 import * as THREE from 'three';
 import type { Collider } from '../../character/game/Physics';
 import type { MovingPlatform, Parkour, PropBox } from '../../character/game/Parkour';
-import { dressDoor } from './DoorLook';
+import { DOOR_HEIGHT, doorFrameMaterial, dressDoor } from './DoorLook';
+import { LAVA_FX } from './LavaConfig';
+import { themeOf, wallMaterial, type WallTheme } from './WallThemes';
 
 /**
  * How a wing's coins are laid out (WingKit.autoCoins): a grid over each top, `spacing` apart, `inset` from its edges, at
  * most `perSide` a side, none over a top bigger than `biggest` (m², floors); an arc over each jump, a coin every `arcStep`
  * of it (2 to 5), its curve `lift` over the higher end; never two closer than `near`, none within `clear` of a trophy.
  */
-export const COIN_LAYOUT = { spacing: 0.9, inset: 0.5, perSide: 2, biggest: 24, arcStep: 0.75, lift: 1, near: 0.6, clear: 1.3 };
+export const COIN_LAYOUT = { spacing: 0.9, inset: 0.5, perSide: 2, biggest: 24, arcStep: 0.75, lift: 1, near: 0.85, gemNear: 1.1, clear: 2.2 };
 
 /** Half a wing's width (inside the walls), the walls' thickness, the ceiling's height. */
 export const HALF = 7.85;
 export const WALL = 0.3;
 export const CEILING_HEIGHT = 14;
+/** How far a wing's walls reach under its floor (not to the ground: rooms may stack over others; the editor's the same). */
+export const WALLS_BELOW = 3;
 /** The ceilings' object name (the debug map view hides them). */
 export const CEILING = 'house-ceiling';
 /** The way out, back from the end wall: from `from` to `to` (metres before the end). */
@@ -89,7 +93,7 @@ export interface WingResult {
     /** A hub (safe, a save point): its teleporter's pad (world). */
     hub?: { pad: THREE.Vector3 };
     /** Its own way out, shut till the next wing's built (default: a door in the DOOR gap, for all but the last). */
-    door?: { mesh: THREE.Object3D; collider: Collider };
+    door?: Door;
 }
 
 /** A gap in a wall: `from` to `to` along it, `bottom` to `top` up (the wing's frame). */
@@ -212,6 +216,9 @@ export function hop(a: RouteStep, b: RouteStep, margin = 0.3): { from: THREE.Vec
     };
 }
 
+/** A wing's way-out door: its mesh, its collider, and (world) how far it slides to open (into the wall beside it). */
+export interface Door { mesh: THREE.Object3D; collider: Collider; slide?: THREE.Vector3 }
+
 /** Where the coins, gems and grabbable edges go as the wings are built (world). */
 export interface WingSink {
     route: RouteStep[];
@@ -233,14 +240,19 @@ export class WingKit {
     private readonly toys: Collider[] = [];
     private readonly firstStep: number;
     private readonly firstGem: number;
+    /** This wing's look (its walls' pattern and colours): WallThemes. */
+    public readonly theme: WallTheme;
     /** The way out the walls were built with (exitDoor fills it). */
     private exit: Exit = 'right';
+    /** The floor's top at the way out (frame): the door stands on it (the run's last top, the safe room's landing). */
+    public sill = 0;
 
     public constructor(public readonly kit: Parkour, public readonly frame: Frame, private readonly models: Record<string, THREE.Object3D>,
         public readonly sink: WingSink, public readonly wing: number) {
         this.angle = angleOf(frame);
         this.odd = frame.turns % 2 === 1;
         this.base = frame.y ?? 0;
+        this.theme = themeOf(wing - 1);
         this.firstStep = sink.route.length;
         this.firstGem = sink.gems.length;
         this.group.position.set(frame.x, this.base, frame.z);
@@ -421,11 +433,13 @@ export class WingKit {
      * floors (big tops), ramps, moving things or climbs, and none within `clear` of these spots (world: a trophy, a pad).
      */
     public autoCoins(keepClear: readonly THREE.Vector3[] = []): void {
-        const { spacing, inset, perSide, near, arcStep, lift, biggest, clear } = COIN_LAYOUT;
-        const placed = this.sink.gems.slice(this.firstGem).map(([x, y, z]) => new THREE.Vector3(x, y, z));
+        const { spacing, inset, perSide, near, gemNear, arcStep, lift, biggest, clear } = COIN_LAYOUT;
+        const gems = this.sink.gems.slice(this.firstGem).map(([x, y, z]) => new THREE.Vector3(x, y, z));
+        const placed: THREE.Vector3[] = [];
         const add = (x: number, y: number, z: number) => {
             const at = new THREE.Vector3(x, y, z);
-            if (placed.some(other => other.distanceTo(at) < near)) return;
+            // (A gem is bigger than a coin: kept further off.)
+            if (gems.some(gem => gem.distanceTo(at) < gemNear) || placed.some(other => other.distanceTo(at) < near)) return;
             if (keepClear.some(spot => Math.hypot(spot.x - x, spot.z - z) < clear && Math.abs(spot.y - y) < 2.5)) return;
             placed.push(at);
             this.sink.coins.push([x, y, z]);
@@ -438,6 +452,8 @@ export class WingKit {
         };
         const grid = (minX: number, minZ: number, maxX: number, maxZ: number, top: number) => {
             if ((maxX - minX) * (maxZ - minZ) > biggest) return;
+            // (A small or narrow top (a stone, a stair, a beam): one coin, in its middle; a big island: a few.)
+            if (Math.min(maxX - minX, maxZ - minZ) < 2.6) { add((minX + maxX) / 2, top + WingKit.FLOAT, (minZ + maxZ) / 2); return; }
             for (const x of along(minX, maxX)) for (const z of along(minZ, maxZ)) add(x, top + WingKit.FLOAT, z);
         };
         const route = this.sink.route.slice(this.firstStep);
@@ -447,7 +463,8 @@ export class WingKit {
             if (a.moving || b.moving) continue;
             const { from, to, gap } = hop(a, b, 0);
             const rise = to.y - from.y;
-            if (gap < 0.4 && Math.abs(rise) <= 0.4 || rise > 1.25) continue;
+            // (Not over a step you walk or hop up (stairs: a coin line on them is enough), nor up a climb.)
+            if (gap < 0.4 && Math.abs(rise) <= 0.7 || rise > 1.25) continue;
             const count = THREE.MathUtils.clamp(Math.round(from.distanceTo(to) / arcStep), 2, 5);
             const peak = Math.max(from.y, to.y) + lift;
             for (let k = 1; k <= count; k++) {
@@ -478,7 +495,7 @@ export class WingKit {
         if (way) this.exit = way;
         const top = options.open ?? CEILING_HEIGHT;
         this.wallTop = top;
-        const bottom = -this.base;
+        const bottom = -Math.min(this.base, WALLS_BELOW);
         // (Every wing after the living room comes in through the wall of the one before (its end or side wall, WALL
         // thick, the first WALL of this one's length): its own walls, wainscot and ceiling start past it, so no two
         // wings' boxes overlap (they'd flicker where they did: z-fighting).)
@@ -486,8 +503,9 @@ export class WingKit {
         // (A wall piece from `from` to `to` (along it), `low` to `high` up; across x (the ends) or along z (the sides).)
         const piece = (across: boolean, at: number, from: number, to: number, low: number, high: number) => {
             if (to - from < 0.01 || high - low < 0.01) return;
-            if (across) this.shell((from + to) / 2, at, to - from, WALL, high - low, COLORS.wall, low);
-            else this.shell(at, (from + to) / 2, WALL, to - from, high - low, COLORS.wall, low);
+            const mesh = across ? this.shell((from + to) / 2, at, to - from, WALL, high - low, this.theme.wall, low)
+                : this.shell(at, (from + to) / 2, WALL, to - from, high - low, this.theme.wall, low);
+            (mesh as THREE.Mesh).material = wallMaterial(this.theme);
         };
         const wall = (across: boolean, at: number, from: number, to: number, gap?: WallGap) => {
             if (!gap) { piece(across, at, from, to, bottom, top); return; }
@@ -501,7 +519,7 @@ export class WingKit {
             wall(false, sign * (HALF + WALL / 2), from, to, gap);
             // (The wainscot's ends kept off the walls across them.)
             const a = Math.max(from, start) + 0.02, b = to - 0.02;
-            if (b - a > 0.05) this.shell(sign * (HALF - 0.02), (a + b) / 2, 0.06, b - a, 1.4, COLORS.wainscot);
+            if (b - a > 0.05) this.shell(sign * (HALF - 0.02), (a + b) / 2, 0.06, b - a, 1.4, this.theme.wainscot);
         };
         const full = { bottom, top };
         if (way === 'left') {
@@ -516,27 +534,59 @@ export class WingKit {
         wall(true, length + WALL / 2, -HALF - WALL, HALF + WALL,
             typeof way === 'object' ? { from: way.end - half, to: way.end + half, ...full } : undefined);
         if (options.entry) wall(true, -WALL / 2, -HALF - WALL, HALF + WALL, options.entry);
-        if (options.open === undefined) this.shell(0, (start + length + WALL) / 2, HALF * 2 + WALL * 2, length + WALL - start, 0.3, COLORS.ceiling, top).name = CEILING;
+        if (options.open === undefined) this.shell(0, (start + length + WALL) / 2, HALF * 2 + WALL * 2, length + WALL - start, 0.3, this.theme.ceiling, top).name = CEILING;
     }
     /** How high the walls go (the frame's; an open wing's are low). */
     private wallTop = CEILING_HEIGHT;
 
-    /** A door (shut till the next wing's built): `width` across x, `depth` along z, `height` up from `base`. */
-    public door(x: number, z: number, width: number, depth: number, height: number, base = 0): { mesh: THREE.Object3D; collider: Collider } {
-        const collider = this.block(x, z, width, depth, height, COLORS.door, base);
-        // (A real door at the bottom (planks, frame, bands), the wall over it: DoorLook.)
+    /**
+     * A door (shut till the next wing's built): `width` across x, `depth` along z, `height` up from `base`; `slide` (frame,
+     * x and z) how far it moves to open, into the wall beside it (none: it sinks).
+     */
+    public door(x: number, z: number, width: number, depth: number, height: number, base = 0, slide?: [number, number]): Door {
+        // (The door itself: DOOR_HEIGHT (or the walls' height, if lower), a real door (DoorLook). Only it opens.)
+        const high = Math.min(height, DOOR_HEIGHT);
+        const collider = this.block(x, z, width, depth, high, COLORS.door, base);
         const mesh = this.last() as THREE.Mesh;
-        dressDoor(mesh, false, COLORS.wall);
-        return { mesh, collider };
+        dressDoor(mesh, false, this.theme.wall);
+        // (Over it, up to the top: wall, solid, the room's pattern; it stays.)
+        const thinX = width < depth;
+        // (Under it, down to the frame's floor: wall too (the doorway's cut the walls' whole height).)
+        if (base > 0.05) {
+            const below = this.shell(x, z, thinX ? WALL : width, thinX ? depth : WALL, base, this.theme.wall, 0);
+            (below as THREE.Mesh).material = wallMaterial(this.theme);
+        }
+        if (height > high + 0.05) {
+            const above = this.shell(x, z, thinX ? WALL : width, thinX ? depth : WALL, height - high, this.theme.wall, base + high);
+            (above as THREE.Mesh).material = wallMaterial(this.theme);
+        }
+        // (A glowing frame round it, both faces: the way on, seen from across the room.)
+        if (LAVA_FX.doorGlow) {
+            const post = 0.32, out = WALL + 0.16, span = thinX ? depth : width;
+            const frame = (along: number, up: number, size: number, tall: number) => {
+                // (In the wing's own group: frame coordinates as they are, y up from its floor.)
+                const piece = new THREE.Mesh(new THREE.BoxGeometry(thinX ? out : size, tall, thinX ? size : out), doorFrameMaterial());
+                piece.position.set(thinX ? x : x + along, base + up + tall / 2, thinX ? z + along : z);
+                this.visual(piece);
+            };
+            frame(-span / 2 - post / 2, 0, post, high + post);
+            frame(span / 2 + post / 2, 0, post, high + post);
+            frame(0, high, span + post * 2, post);
+        }
+        const to = slide ? this.world(x + slide[0], 0, z + slide[1]).sub(this.world(x, 0, z)) : undefined;
+        return { mesh, collider, slide: to };
     }
 
     /** The way out, shut (until the next wing's built): a door filling it. */
-    public exitDoor(length: number): { mesh: THREE.Object3D; collider: Collider } {
+    public exitDoor(length: number): Door {
         const wide = DOOR.from - DOOR.to;
         const exit = this.exit;
-        const high = this.wallTop;
-        if (exit === 'left') return this.door(-HALF - WALL / 2, (LEFT_DOOR.from + LEFT_DOOR.to) / 2, WALL * 0.8, wide, high);
-        if (typeof exit === 'object') return this.door(exit.end, length + WALL / 2, wide, WALL * 0.8, high);
-        return this.door(HALF + WALL / 2, length - (DOOR.from + DOOR.to) / 2, WALL * 0.8, wide, high);
+        // (Standing on the floor at the way out, up to the walls' top.)
+        const base = Math.max(0, Math.min(this.sill, this.wallTop - 2));
+        const high = this.wallTop - base;
+        // (Each slides along its wall, the way there's the most wall to hide in.)
+        if (exit === 'left') return this.door(-HALF - WALL / 2, (LEFT_DOOR.from + LEFT_DOOR.to) / 2, WALL * 0.8, wide, high, base, [0, wide]);
+        if (typeof exit === 'object') return this.door(exit.end, length + WALL / 2, wide, WALL * 0.8, high, base, [exit.end > 0 ? -wide : wide, 0]);
+        return this.door(HALF + WALL / 2, length - (DOOR.from + DOOR.to) / 2, WALL * 0.8, wide, high, base, [0, -wide]);
     }
 }

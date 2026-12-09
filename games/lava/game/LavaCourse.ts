@@ -19,17 +19,23 @@ import gemUrl from '../assets/models/gem.glb?url';
 import bronzeUrl from '../assets/models/trophy-bronze.glb?url';
 import silverUrl from '../assets/models/trophy-silver.glb?url';
 import goldUrl from '../assets/models/trophy-gold.glb?url';
+import lockUrl from '../assets/models/lock.glb?url';
 import { boxesDistance } from 'core/three/ShoreSea';
 import { createLava } from './LavaSurface';
 import { loadEconomyModel } from '../../character/economy/EconomyModels';
-import { COINS, GAMEPLAY, GEMS, KNOCK, LAVA, LAVA_FX, TROPHIES } from './LavaConfig';
-import { FRAMES, HUB_AREAS, HUB_MODELS, HUB_SPAWN, ROOMS, STAGES, SUMMIT_TROPHY, TROPHY_NUMBER, WARDROBE, WINGS, buildHub, loadModels } from './House';
-import { ENTRY_X, WingKit, centreOf, toLocal, toWorld, topOf, type Hazard, type RouteStep, type WingResult, type WingSink } from './Wing';
+import { COINS, DOOR_SLIDE, GAMEPLAY, GEMS, KNOCK, LAVA, LAVA_FX, TROPHIES } from './LavaConfig';
+import { FRAMES, HUB_AREAS, HUB_MODELS, HUB_SPAWN, ROOMS, ROOM_SPANS, STAGES, SUMMIT_TROPHY, TROPHY_NUMBER, WARDROBE, WINGS, buildHub, loadModels } from './House';
+import { dressDoor, DOOR_HEIGHT, pulseDoorFrames } from './DoorLook';
+import gsap from 'gsap';
+import { themeOf } from './WallThemes';
+import { COIN_LAYOUT, ENTRY_X, WingKit, type Door, centreOf, toLocal, toWorld, topOf, type Hazard, type RouteStep, type WingResult, type WingSink } from './Wing';
 import { SAFE_LENGTH } from './wings/SafeRoomDef';
 
 export interface LavaCourseHost {
     /** Whether the locked door after room `room` (every fifth) has been opened (for good). Missing: every door open. */
     gateOpen?(room: number): boolean;
+    /** A door started sliding open, there (world): a sound, if near. */
+    doorOpened?(at: THREE.Vector3): void;
     scene: THREE.Scene;
     physics: PhysicsWorld;
     controller: FreeController;
@@ -66,10 +72,14 @@ const COLORS = { wardrobe: '#b990f4' };
 interface Coin { view: THREE.Object3D; home: THREE.Vector3; away: number; pop: number; gem: boolean; key?: string }
 interface Trophy { view: THREE.Object3D; glow: THREE.Mesh; at: THREE.Vector3; taken: boolean; gate?: THREE.Box3; gateView?: THREE.Box3Helper }
 /** A wing once built: its checkpoint, its lava, its hazards, its way out's door (shut till the next wing's built). */
-interface BuiltWing { result: WingResult; lava: THREE.Mesh; hazards: Hazard[]; door?: { mesh: THREE.Object3D; collider: Collider } }
+interface BuiltWing { result: WingResult; lava: THREE.Mesh; hazards: Hazard[]; door?: Door }
 
 /** How many stages (each a run, ending in a safe room with its trophy). */
 export { STAGES };
+
+/** The locked doors' gold padlock (tools/bake-pickups.mjs): fetched the first time a locked door's built. */
+let lockModel: Promise<THREE.Object3D> | undefined;
+const loadLock = () => lockModel ??= loader.loadAsync(lockUrl).then(gltf => gltf.scene);
 
 let prefetched: ReturnType<typeof fetchCourse> | undefined;
 function fetchCourse() {
@@ -198,15 +208,25 @@ export class LavaCourse {
 
     /** The room (0: the hub, 1..: the wings) these feet are in; -1: none. */
     /** The lava's height under (x, z): its room's floor (the ground's outside the rooms: the corridor's well over it). */
-    public lavaAt(x: number, z: number): number {
-        const room = this.roomAt(x, z);
+    public lavaAt(x: number, z: number, y?: number): number {
+        const room = this.roomAt(x, z, y);
         return LAVA.top + (room > 0 ? FRAMES[room - 1].y ?? 0 : 0);
     }
 
-    public roomAt(x: number, z: number): number {
+    /** `y`: the height looked at (rooms may sit over others; default: the player's). */
+    public roomAt(x: number, z: number, y = this.host.controller.position.y): number {
         const at = new THREE.Vector2(x, z);
-        if (HUB_AREAS.some(area => area.containsPoint(at))) return 0;
-        return ROOMS.findIndex(room => room.containsPoint(at));
+        // (Every room under (x, z); of those, the one whose heights hold y (the highest floor under y, if more), else the nearest.)
+        let best = -1, bestCost = Infinity;
+        const consider = (room: number, inside: boolean) => {
+            if (!inside) return;
+            const span = ROOM_SPANS[room];
+            const cost = y < span.low ? span.low - y + 1000 : y > span.high ? y - span.high + 1000 : -span.low;
+            if (cost < bestCost) { best = room; bestCost = cost; }
+        };
+        consider(0, HUB_AREAS.some(area => area.containsPoint(at)));
+        for (let room = 1; room < ROOMS.length; room++) consider(room, ROOMS[room].containsPoint(at));
+        return best;
     }
 
     /** How far along the whole course (0 to 1): the wings done, and how far into this one. */
@@ -258,7 +278,16 @@ export class LavaCourse {
         const keyReceipt = this.host.keyIn?.(index);
         const keySpot = keyReceipt ? this.sink.gems.pop() : undefined;
         if (keyReceipt && keySpot) this.addPickup(this.keyModel, 0.9, ...keySpot, false, keyReceipt);
-        kit.autoCoins([result.trophy, result.hub?.pad, result.portal].filter((spot): spot is THREE.Vector3 => !!spot));
+        // (No coin over an item: the trophy, the pads, the stands, the key (taken off the gems' list, so name it here).)
+        const items = [result.trophy, result.hub?.pad, result.portal, ...(result.stands ?? []),
+            keyReceipt && keySpot ? new THREE.Vector3(...keySpot) : undefined];
+        const clear = items.filter((spot): spot is THREE.Vector3 => !!spot);
+        kit.autoCoins(clear);
+        // (The room file's own coins too: none on an item or a gem.)
+        const taken = [...clear, ...this.sink.gems.map(([x, y, z]) => new THREE.Vector3(x, y, z))];
+        const free = this.sink.coins.filter(([x, y, z]) => !taken.some(spot => Math.hypot(spot.x - x, spot.z - z) < COIN_LAYOUT.gemNear && Math.abs(spot.y - y) < 2));
+        this.sink.coins.length = 0;
+        this.sink.coins.push(...free);
         const door = result.door ?? (index < WINGS.length - 1 ? kit.exitDoor(def.length) : undefined);
         // (Its lava: its floor, bright round its own blocks and walls.)
         const moving = new Set(this.parkour.platforms.slice(platforms).map(platform => platform.collider));
@@ -279,34 +308,49 @@ export class LavaCourse {
         const gate = WINGS[index - 1]?.gate;
         // (Unless it's a locked one (every fifth room's corridor): gold, a key over it, till it's opened.)
         if (previous?.door && gate !== undefined && this.host.gateOpen && !this.host.gateOpen(gate)) this.lockGate(index - 1, gate, previous.door);
-        else if (previous?.door) { this.removeCollider(previous.door.collider); previous.door.mesh.removeFromParent(); previous.door = undefined; }
+        else if (previous?.door) { this.openDoor(previous.door); previous.door = undefined; }
         this.onWing?.(index);
     }
 
     /** The locked doors (by the room before's number): the corridor's door, its key over it. */
-    private readonly gates = new Map<number, { wing: number; key: THREE.Object3D; at: THREE.Vector3; centre: THREE.Vector3 }>();
+    private readonly gates = new Map<number, { wing: number; key: THREE.Object3D; lock?: THREE.Object3D; at: THREE.Vector3; centre: THREE.Vector3 }>();
 
     private lockGate(wing: number, room: number, door: { mesh: THREE.Object3D }): void {
         const mesh = door.mesh as THREE.Mesh;
         // (Locked: chains across it and a gold padlock in its middle (DoorLook).)
-        dressDoor(mesh, true, COLORS.wall);
-        const centre = new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3());
+        dressDoor(mesh, true, themeOf(wing).wall);
+        const box = new THREE.Box3().setFromObject(mesh);
+        const centre = box.getCenter(new THREE.Vector3());
         // (The key: in front of the door, on the corridor's side, at head height over its landing.)
         const middle = toWorld(FRAMES[wing], 0, SAFE_LENGTH / 2);
         const inward = new THREE.Vector2(middle.x - centre.x, middle.y - centre.z).normalize().multiplyScalar(0.7);
         const landing = Math.max(...this.route.filter(step => step.wing === wing + 1).map(step => step.top), FRAMES[wing].y ?? 0);
         const at = new THREE.Vector3(centre.x + inward.x, landing, centre.z + inward.y);
         const key = this.keyModel.clone(true);
-        key.position.set(at.x, landing + 1.7, at.z);
+        // (Over the door (the padlock is in its middle), so both read: locked, a key opens it.)
+        key.position.set(at.x, box.max.y + 0.9, at.z);
         key.scale.multiplyScalar(1.6);
         this.view.add(key);
         // (The door's middle, half way up the door itself: where its OPEN button goes on screen.)
-        const doorMiddle = new THREE.Vector3(centre.x, landing + DOOR_HEIGHT / 2, centre.z);
-        this.gates.set(room, { wing, key, at, centre: doorMiddle });
+        const doorMiddle = new THREE.Vector3(centre.x, box.min.y + DOOR_HEIGHT / 2, centre.z);
+        const gate: { wing: number; key: THREE.Object3D; lock?: THREE.Object3D; at: THREE.Vector3; centre: THREE.Vector3 } = { wing, key, at, centre: doorMiddle };
+        this.gates.set(room, gate);
+        // (The gold padlock, 3D, in the door's middle: thicker than the door, so it shows on both faces.)
+        void loadLock().then(model => {
+            if (this.disposed || this.gates.get(room) !== gate) return;
+            const lock = model.clone(true);
+            lock.scale.setScalar(1.7);
+            lock.position.copy(doorMiddle);
+            // (Its face (+z) along the door's thin side: facing the corridor and the room past it.)
+            const size = box.getSize(new THREE.Vector3());
+            lock.rotation.y = size.x < size.z ? Math.PI / 2 : 0;
+            this.view.add(lock);
+            gate.lock = lock;
+        }).catch(error => this.host.report(error));
     }
 
     /** The locked door the player's at (within `reach` of it, about its landing's height): its room's number. */
-    public gateNear(feet: THREE.Vector3, reach = 4.5): number | undefined {
+    public gateNear(feet: THREE.Vector3, reach = 7): number | undefined {
         for (const [room, gate] of this.gates) {
             if (Math.hypot(feet.x - gate.at.x, feet.z - gate.at.z) < reach && Math.abs(feet.y - gate.at.y) < 3) return room;
         }
@@ -322,8 +366,20 @@ export class LavaCourse {
         if (!gate) return;
         this.gates.delete(room);
         gate.key.removeFromParent();
+        gate.lock?.removeFromParent();
         const built = this.wings[gate.wing];
-        if (built?.door) { this.removeCollider(built.door.collider); built.door.mesh.removeFromParent(); built.door = undefined; }
+        if (built?.door) { this.openDoor(built.door); built.door = undefined; }
+    }
+
+    /** A door opening: the way clear at once, the door sliding into the wall beside it (or sinking), then gone. */
+    private openDoor(door: Door): void {
+        this.removeCollider(door.collider);
+        const mesh = door.mesh;
+        if (!LAVA_FX.doorSlide || !mesh.parent) { mesh.removeFromParent(); return; }
+        const to = door.slide ?? new THREE.Vector3(0, -new THREE.Box3().setFromObject(mesh).getSize(new THREE.Vector3()).y, 0);
+        gsap.to(mesh.position, { x: mesh.position.x + to.x, y: mesh.position.y + to.y, z: mesh.position.z + to.z,
+            duration: DOOR_SLIDE.seconds, ease: 'power2.inOut', onComplete: () => { mesh.removeFromParent(); } });
+        this.host.doorOpened?.(mesh.getWorldPosition(new THREE.Vector3()));
     }
 
     private removeCollider(collider: Collider): void {
@@ -467,6 +523,7 @@ export class LavaCourse {
     public update(delta: number): void {
         this.clock += delta;
         for (const gate of this.gates.values()) gate.key.rotation.y = this.clock * 1.6;
+        pulseDoorFrames(this.clock);
         const controller = this.host.controller;
         const feet = controller.position;
         // (In a room: the wing after it wanted (the hallway: the first's built already).)

@@ -333,22 +333,39 @@
             4.4,
             21
           ]
-        }
-      ]
-    },
-    {
-      "kind": "axes",
-      "defs": [
+        },
         {
           "x": 2,
           "z": 17.2,
+          "width": 2.2,
+          "depth": 2.2,
           "top": 3.8,
-          "axis": "x",
-          "phase": 0.9,
+          "phase": 0.58,
           "back": [
             4.4,
             3.2,
             14
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "arrows",
+      "defs": [
+        {
+          "at": [
+            -7.8,
+            3,
+            7.2
+          ],
+          "direction": "x",
+          "range": 15.7,
+          "period": 4.59,
+          "offset": 0,
+          "back": [
+            0.4,
+            1.2,
+            4.2
           ]
         }
       ]
@@ -369,7 +386,7 @@
   "start": 0.5,
   "filled": true,
   "variant": [
-    "fierce 4",
+    "fierce 2",
     "detour"
   ],
   "from": "attic"

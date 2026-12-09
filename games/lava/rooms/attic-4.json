@@ -319,50 +319,17 @@
         {
           "at": [
             -7.8,
-            3,
-            7.2
-          ],
-          "direction": "x",
-          "range": 15.7,
-          "period": 4.25,
-          "offset": 1.85,
-          "back": [
-            0.4,
-            1.2,
-            4.2
-          ]
-        },
-        {
-          "at": [
-            -7.8,
             4.9,
             17.2
           ],
           "direction": "x",
           "range": 15.7,
-          "period": 4.11,
-          "offset": 1.86,
+          "period": 4.14,
+          "offset": 0.71,
           "back": [
             4.4,
             3.2,
             14
-          ]
-        }
-      ]
-    },
-    {
-      "kind": "axes",
-      "defs": [
-        {
-          "x": 4.6,
-          "z": 21,
-          "top": 4.4,
-          "axis": "x",
-          "phase": 0.5,
-          "back": [
-            2,
-            3.8,
-            17.2
           ]
         }
       ]
@@ -372,7 +339,7 @@
   "start": 0.5,
   "filled": true,
   "variant": [
-    "fierce 3"
+    "fierce 1"
   ],
   "from": "attic"
 }

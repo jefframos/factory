@@ -150,6 +150,9 @@ export const GUIDE_ON = { stages: 3, until: 6 };
 /** The buy button's pointing glove: shown till this many taps on a buy or ad button (saved). */
 export const BUY_FINGER = { taps: 10 };
 
+/** A door sliding open: how long (s). */
+export const DOOR_SLIDE = { seconds: 0.9 };
+
 export const LAVA_FX = {
     /** The way signs: >>> on the runs' walls to the way out, and at the start to the shops and portals (off: none). */
     wayArrows: true,
@@ -179,6 +182,15 @@ export const LAVA_FX = {
     respawnFx: true,
     /** A glove pointing at the pad's buy or ad button, till the player's tapped one BUY_FINGER.taps times (off: none). */
     buyFinger: true,
+    /** A locked door's OPEN button sits on the door itself, bigger and pulsing (off: bottom middle like the stands'). */
+    doorButton: true,
+    /** Doors slide open into the wall beside them (off: they vanish at once). */
+    doorSlide: true,
+    /** A glowing, breathing gold frame round every door: the way on (off: none). */
+    doorGlow: true,
+    /** A new look for the walls every 5 rooms (brick, planks, a dungeon's stone...) and its name on the way in (off: the
+     * plain house all the way). */
+    wallThemes: true,
     /** Out in the open (the tower's top, the sky hub's roof): the sky, the far view, the land below (off: indoors' haze). */
     openSky: true,
     /** Footsteps, the jump, landings, ledge grabs (off: silent moves). */

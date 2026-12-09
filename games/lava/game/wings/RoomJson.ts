@@ -8,7 +8,8 @@ import type { Collider } from '../../../character/game/Physics';
 import { ArrowTraps, type ArrowTrapDef } from '../ArrowTraps';
 import { Boulders, type Ramp } from '../Boulders';
 import { axes, spinners, stompers, trampolines, type AxeDef, type SpinnerDef, type StomperDef, type TrampolineDef } from '../Traps';
-import type { Exit, Hazard, WingKit, WingResult } from '../Wing';
+import { entryLanding } from '../../web/public/score.js';
+import { DOOR, HALF, TOYS, type Exit, type Hazard, type WingKit, type WingResult } from '../Wing';
 
 type V3 = [number, number, number];
 interface Box { x: number; z: number; w: number; d: number }
@@ -84,18 +85,27 @@ export function roomModels(room: RoomData): string[] {
     return [...names];
 }
 
-/** `open`: out in the open (the summit: the tower's top): low walls (a parapet over its highest top), no ceiling. */
-export function build(w: WingKit, room: RoomData, { open = false } = {}): WingResult {
+/**
+ * `open`: out in the open (the summit: the tower's top): low walls (a parapet over its highest top), no ceiling.
+ * `entryX`: where the way in is across x (the corridor before's doorway): a safe platform there if it opens onto lava.
+ */
+export function build(w: WingKit, room: RoomData, { open = false, entryX }: { open?: boolean; entryX?: number } = {}): WingResult {
     const exit = roomExit(room);
     const highest = Math.max(roomHeights(room).end, ...room.route.map(entry => entry.kind === 'mover' ? 0 : entry.top));
     w.walls(room.length, exit ?? false, room.name, open ? { open: highest + PARAPET } : {});
+    // (The way out's door stands on the last top (the corridor's floor beyond).)
+    w.sill = roomHeights(room).end;
     // (Everything a step of the way can stand on, first: the steps find them by list and index.)
     const toys = room.toys.map(t => [w.toy(t.x, t.z, t.w, t.d, t.top, t.color, t.base ?? 0)]);
     const blocks = room.blocks.map(b => [w.block(b.x, b.z, b.w, b.d, b.h, b.color, b.base ?? 0, b.ledge ?? false)]);
     const hidden = room.hidden.map(b => [w.hidden(b.x, b.z, b.w, b.d, b.h, b.base ?? 0)]);
     const floors = room.floors.map(f => w.entryFloor(f.x, f.w, f.d, f.top, f.entryX, f.color ?? undefined));
     // (Furniture: a step of the way (its `top`) is built by its route entry; the rest here.)
-    const props: Collider[][] = room.props.map(p => p.top === undefined ? w.prop(p.name, p.x, p.y, p.z, p.turns ?? 0) : []);
+    // (Nothing in front of the way out's door: a picture or a lamp there (laid out before the doors were big) is left out.)
+    const inDoorway = (x: number, z: number) => typeof exit === 'object'
+        ? Math.abs(x - exit.end) < (DOOR.from - DOOR.to) / 2 + 1 && z > room.length - 1.6
+        : exit === 'right' && x > HALF - 1.6 && z > room.length - DOOR.from - 1 && z < room.length - DOOR.to + 1;
+    const props: Collider[][] = room.props.map(p => p.top === undefined && !inDoorway(p.x, p.z) ? w.prop(p.name, p.x, p.y, p.z, p.turns ?? 0) : []);
     const lists = { toys, blocks, hidden, floors, props };
     const built = new Set<number>();
     const mover = (index: number) => {
@@ -107,6 +117,9 @@ export function build(w: WingKit, room: RoomData, { open = false } = {}): WingRe
             out.set(m.x + (m.axis === 'x' ? swing : 0), m.y + (m.axis === 'y' ? swing : 0), m.z + (m.axis === 'z' ? swing : 0));
         }, m.model ? w.model(m.model) : undefined, m.turns ?? 0);
     };
+    // (In through the door onto something safe: the way's first step, if nothing stands there.)
+    const landing = entryX === undefined ? undefined : entryLanding(room, entryX);
+    if (landing) w.hop(landing.x, landing.z, landing.w, landing.d, landing.top, TOYS.teal);
     for (const entry of room.route) {
         if (entry.kind === 'hop') w.hop(entry.x, entry.z, entry.w, entry.d, entry.top, entry.color);
         else if (entry.kind === 'mover') mover(entry.index);
@@ -125,7 +138,7 @@ export function build(w: WingKit, room: RoomData, { open = false } = {}): WingRe
         }
     }
     room.movers.forEach((_m, index) => mover(index));
-    for (const d of room.decor) w.decor(d.name, d.x, d.y, d.z, d.turns ?? 0, d.solid ?? true);
+    for (const d of room.decor) if (!inDoorway(d.x, d.z)) w.decor(d.name, d.x, d.y, d.z, d.turns ?? 0, d.solid ?? true);
     for (const [x, y, z] of room.gems) w.gem(x, y, z);
     for (const [x, y, z] of room.coins) w.coin(x, y, z);
     for (const c of room.clusters) w.cluster(c.x, c.top, c.z, c.count, c.alongX ?? true);

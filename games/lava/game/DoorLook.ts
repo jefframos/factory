@@ -1,20 +1,19 @@
 // DoorLook.ts: what a way out's door looks like (Wing.exitDoor's block: a box filling the doorway, floor to the walls'
 // top). Its two big faces get a picture: a wooden double door DOOR_HEIGHT high at the bottom (frame, planks, iron bands,
 // ring handles), the wall's colour over it with a beam across the top of the door. A locked one (every fifth room's
-// corridor, till a key or an ad opens it) has chains crossed over it and a big gold padlock in its middle. The box's
+// corridor, till a key or an ad opens it) has chains crossed over it (the gold padlock in its middle is a model: LavaCourse). The box's
 // other faces are plain wood. Drawn once per size and kind (a canvas), shared after.
 
 import * as THREE from 'three';
 
-/** How high the door itself is (m); the rest of the doorway, up to the wall's top, is wall. */
-export const DOOR_HEIGHT = 4.2;
+/** How high the door itself is (m); over it, up to the wall's top, is wall (Wing.door). */
+export const DOOR_HEIGHT = 6;
 
 /** Pixels per metre across. */
 const PX = 64;
 
 const WOOD = { frame: '#5b3a1f', dark: '#7a4b26', light: '#9a6233', line: '#4a2d16', beam: '#6b4423' };
 const IRON = { band: '#3b3f47', rivet: '#8d939c' };
-const GOLD = { body: '#f2b62a', dark: '#a8730f', shine: '#ffe58a' };
 
 const textures = new Map<string, THREE.CanvasTexture>();
 const sides = new Map<string, THREE.MeshStandardMaterial>();
@@ -102,24 +101,7 @@ function picture(width: number, height: number, locked: boolean, wall: string): 
         };
         chain(inner.x + 4, inner.y + inner.h * 0.15, inner.x + inner.w - 4, inner.y + inner.h * 0.85);
         chain(inner.x + inner.w - 4, inner.y + inner.h * 0.15, inner.x + 4, inner.y + inner.h * 0.85);
-        // (The padlock, big, in the middle.)
-        const size = inner.w * 0.26, cx = inner.x + inner.w / 2, cy = inner.y + inner.h * 0.52;
-        g.lineWidth = size * 0.14;
-        g.strokeStyle = '#d7dbe2';
-        g.beginPath();
-        g.arc(cx, cy - size * 0.35, size * 0.32, Math.PI, 0);
-        g.stroke();
-        g.fillStyle = GOLD.dark;
-        g.fillRect(cx - size * 0.5, cy - size * 0.35, size, size * 0.85);
-        g.fillStyle = GOLD.body;
-        g.fillRect(cx - size * 0.45, cy - size * 0.32, size * 0.9, size * 0.78);
-        g.fillStyle = GOLD.shine;
-        g.fillRect(cx - size * 0.4, cy - size * 0.28, size * 0.12, size * 0.6);
-        g.fillStyle = '#2a1a05';
-        g.beginPath();
-        g.arc(cx, cy + size * 0.02, size * 0.1, 0, Math.PI * 2);
-        g.fill();
-        g.fillRect(cx - size * 0.04, cy + size * 0.02, size * 0.08, size * 0.24);
+        // (The padlock: the gold lock model over the door's middle (LavaCourse.lockGate).)
     }
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
@@ -141,4 +123,17 @@ export function dressDoor(mesh: THREE.Mesh, locked: boolean, wall: string): void
     if (!side) { side = new THREE.MeshStandardMaterial({ color: WOOD.frame, roughness: 0.9 }); sides.set(wall, side); }
     // (A box's faces: +x, -x, +y, -y, +z, -z.)
     mesh.material = thinX ? [face, face, side, side, side, side] : [side, side, side, side, face, face];
+}
+
+let frameMaterial: THREE.MeshStandardMaterial | undefined;
+
+/** The glowing frame round every door (shared; pulseDoorFrames breathes its glow). */
+export function doorFrameMaterial(): THREE.MeshStandardMaterial {
+    frameMaterial ??= new THREE.MeshStandardMaterial({ color: '#ffcf4a', emissive: '#ff9d1a', emissiveIntensity: 0.8, roughness: 0.4, metalness: 0.2 });
+    return frameMaterial;
+}
+
+/** The doors' frames glow up and down (call every frame; `time` in seconds). */
+export function pulseDoorFrames(time: number): void {
+    if (frameMaterial) frameMaterial.emissiveIntensity = 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(time * 3));
 }

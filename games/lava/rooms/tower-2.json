@@ -228,34 +228,19 @@
             5.2,
             8.2
           ]
-        },
-        {
-          "at": [
-            -7.8,
-            8.9,
-            21.4
-          ],
-          "direction": "x",
-          "range": 15.7,
-          "period": 3.77,
-          "offset": 1.11,
-          "back": [
-            2,
-            7.2,
-            18.4
-          ]
         }
       ]
     },
     {
-      "kind": "axes",
+      "kind": "stompers",
       "defs": [
         {
           "x": 2.4,
           "z": 8.2,
+          "width": 2.2,
+          "depth": 2.2,
           "top": 5.2,
-          "axis": "x",
-          "phase": 0.17,
+          "phase": 0.05,
           "back": [
             -0.6,
             4.6,
@@ -269,7 +254,7 @@
   "start": 4.4,
   "filled": true,
   "variant": [
-    "fierce 2"
+    "fierce 1"
   ],
   "from": "tower"
 }

@@ -696,13 +696,34 @@
         2.9,
         18.8
       ]
+    },
+    {
+      "kind": "arrows",
+      "defs": [
+        {
+          "at": [
+            -7.8,
+            2.3,
+            11
+          ],
+          "direction": "x",
+          "range": 15.7,
+          "period": 3.66,
+          "offset": 0.95,
+          "back": [
+            2.4,
+            2.2,
+            8.2
+          ]
+        }
+      ]
     }
   ],
   "exit": "end",
   "start": 4.8,
   "filled": true,
   "variant": [
-    "calm"
+    "fierce 1"
   ],
   "from": "playroom"
 }

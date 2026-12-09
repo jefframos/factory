@@ -77,6 +77,7 @@ import { LavaProgress, PROGRESS_KEY } from './game/LavaProgress';
 import { ANALYTICS_KEY, LavaAnalytics } from './game/LavaAnalytics';
 import { ECONOMY_KEY, LAVA_ECONOMY } from './game/LavaEconomy';
 import { CAMERA, CHEST, COINS, SKY_HUB, FORGIVING, GAMEPLAY, GEMS, GUIDE_ON, HUD_LANDSCAPE, BUY_FINGER, KEYS, LAVA, LAVA_FX, LEVELS, TROPHIES } from './game/LavaConfig';
+import { themeOf, themeStarts } from './game/WallThemes';
 import { DebugOverlay } from 'core/debug/DebugOverlay';
 import { CornerCamera } from '../character/game/PlayOptions';
 import { LevelBurst, LevelFx, RespawnFx } from './game/LevelFx';
@@ -642,6 +643,8 @@ async function start(): Promise<() => void> {
         },
         hubUnlocked: () => progress.skyHub,
         gateOpen: room => economy.hasEntitlement(`gate:${room}`),
+        // (A door sliding open near you: a whoosh.)
+        doorOpened: at => { if (at.distanceTo(controller.position) < 14) audio.play('whoosh'); },
         hubReached: () => {
             audio.play('win');
             progress.finishRun();
@@ -711,7 +714,7 @@ async function start(): Promise<() => void> {
     let roomLabel = 'HUB';
     let roomNumber = 0;
     // (The landing assist aims only for things standing up out of the lava: never the floor under it.)
-    controller.landTargets = box => box.max.y > course!.lavaAt((box.min.x + box.max.x) / 2, (box.min.z + box.max.z) / 2) + 0.1;
+    controller.landTargets = box => box.max.y > course!.lavaAt((box.min.x + box.max.x) / 2, (box.min.z + box.max.z) / 2, box.max.y) + 0.1;
     // (The made-up other runners, on the way as far as it's built.)
     // (Their own sparkles for turning up on a checkpoint.)
     const runnerFx = new RespawnFx();
@@ -978,11 +981,12 @@ async function start(): Promise<() => void> {
     roomBanner.addChild(roomInner);
     roomBanner.visible = false;
     roomBanner.eventMode = 'none';
-    function showRoom(number: number, newBest: boolean): void {
+    function showRoom(number: number, newBest: boolean, theme?: string): void {
         if (!LAVA_FX.roomBanner) return;
         roomTitle.text = `ROOM ${number}`;
-        roomSub.text = newBest ? 'NEW BEST!' : progress.bestRoom > number ? `BEST: ROOM ${progress.bestRoom}` : '';
-        roomSub.style.fill = newBest ? 0xffd84a : 0xffffff;
+        // (Into a new look's first room: its name under the number, instead of the best.)
+        roomSub.text = theme ?? (newBest ? 'NEW BEST!' : progress.bestRoom > number ? `BEST: ROOM ${progress.bestRoom}` : '');
+        roomSub.style.fill = theme ? 0x9be7ff : newBest ? 0xffd84a : 0xffffff;
         gsap.killTweensOf(roomInner);
         gsap.killTweensOf(roomInner.scale);
         roomBanner.visible = true;
@@ -1053,6 +1057,8 @@ async function start(): Promise<() => void> {
             if (room >= 0 && room !== lastRoom) {
                 lastRoom = room;
                 if (room === 0) { roomLabel = 'HUB'; roomNumber = 0; }
+                // (Into a safe room: its stands pick something new.)
+                if (room > 0 && WINGS[room - 1]?.safe) hubShop?.rerollCourse(room - 1);
                 const number = room > 0 ? ROOM_NUMBER[room - 1] : 0;
                 if (number > 0) {
                     roomNumber = number;
@@ -1062,7 +1068,7 @@ async function start(): Promise<() => void> {
                     const best = progress.reachRoom(number);
                     if (best) LavaAnalytics.bestRoom(number);
                     roomSigns.setBest(progress.bestRoom);
-                    showRoom(number, best && before > 0);
+                    showRoom(number, best && before > 0, themeStarts(room - 1) ? themeOf(room - 1).name : undefined);
                 }
             }
         }
@@ -1142,14 +1148,26 @@ async function start(): Promise<() => void> {
             standButton.scale.set(buttonScale);
             standButton.position.copyFrom(wardrobeButton.position);
             const gate = gateHere();
-            const view = buttonOf(hubShop!.active, portals.active) ?? gateButton(gate);
+            const standView = buttonOf(hubShop!.active, portals.active);
+            const view = standView ?? gateButton(gate);
             standButton.visible = !!view && !paused() && !wardrobeButton.visible;
             if (view) drawStandButton(view);
+            // (A locked door's button: on the door's middle (clamped on screen), bigger and pulsing, so it reads as the door's.)
+            const doorMiddle = !standView && gate && LAVA_FX.doorButton ? course?.gateCentre(gate.room) : undefined;
+            if (doorMiddle) {
+                const at = toScreen(doorMiddle);
+                if (projected.z < 1) {
+                    const big = buttonScale * 1.5 * (1 + 0.06 * Math.sin(performance.now() / 160));
+                    const marginX = 170 * big, top = 70 * big, bottom = hud.progression.bottomInset + 70 * big;
+                    standButton.scale.set(big);
+                    standButton.position.set(Math.min(Math.max(at.x, marginX), width - marginX), Math.min(Math.max(at.y, top), height - bottom));
+                }
+            }
             const buying = standButton.visible ? buyKind(hubShop!.active, portals.active) ?? (gate ? (gate.key ? 'gate-key' : 'gate-ad') : undefined) : undefined;
             LavaAnalytics.buyButton(buying);
             finger.visible = !!buying && LAVA_FX.buyFinger && progress.buyTaps < BUY_FINGER.taps;
-            finger.scale.set(buttonScale);
-            finger.position.set(standButton.x + 70 * buttonScale, standButton.y - 8 * buttonScale);
+            finger.scale.set(standButton.scale.x);
+            finger.position.set(standButton.x + 70 * standButton.scale.x, standButton.y - 8 * standButton.scale.x);
             roomBanner.scale.set(buttonScale);
             roomBanner.position.set(width / 2, height * 0.24);
             const wheel = rewardWheel!.button.toGlobal(new PIXI.Point());

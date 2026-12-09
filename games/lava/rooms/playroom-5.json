@@ -708,8 +708,8 @@
           ],
           "direction": "x",
           "range": 15.7,
-          "period": 4.21,
-          "offset": 1.39,
+          "period": 4.53,
+          "offset": 1.46,
           "back": [
             -0.6,
             3.2,
@@ -719,49 +719,17 @@
         {
           "at": [
             -7.8,
-            4,
-            18.8
-          ],
-          "direction": "x",
-          "range": 15.7,
-          "period": 3.93,
-          "offset": 0.23,
-          "back": [
-            5,
-            2.9,
-            16.7
-          ]
-        },
-        {
-          "at": [
-            -7.8,
             6.6,
             34.2
           ],
           "direction": "x",
           "range": 15.7,
-          "period": 4.59,
-          "offset": 0.26,
+          "period": 3.88,
+          "offset": 0.14,
           "back": [
             3.8,
             5.45,
             32.19
-          ]
-        },
-        {
-          "at": [
-            -7.8,
-            6.6,
-            33.8
-          ],
-          "direction": "x",
-          "range": 15.7,
-          "period": 4.59,
-          "offset": 0,
-          "back": [
-            3.8,
-            5.5,
-            34.2
           ]
         }
       ]
@@ -771,7 +739,7 @@
   "start": 4.8,
   "filled": true,
   "variant": [
-    "fierce 4"
+    "fierce 2"
   ],
   "from": "playroom"
 }

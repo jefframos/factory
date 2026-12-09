@@ -2,8 +2,8 @@
 
 import { HALF } from '../Wing';
 
-/** How long a safe room is (square). */
-export const SAFE_LENGTH = HALF * 2;
+/** How long a safe room is: as wide plus 4 m (room to walk in before the stairs; web/public/editor.js has the same). */
+export const SAFE_LENGTH = HALF * 2 + 4;
 
 export interface SafeRoomDef {
     /** Where the way in is across x (the room before's doorway). */

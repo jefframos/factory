@@ -170,6 +170,11 @@ function setView(next) {
 }
 renderer.setAnimationLoop(() => {
     controls.update();
+    // (Zoomed out on the map: the far plane goes with the camera, so the whole house stays drawn.)
+    if (camera === perspective && state.page === 'map') {
+        const far = Math.max(500, camera.position.distanceTo(controls.target) * 3 + 400);
+        if (Math.abs(far - camera.far) > 50) { camera.far = far; camera.updateProjectionMatrix(); }
+    }
     renderer.render(scene, camera);
 });
 new ResizeObserver(resize).observe(host);
@@ -996,7 +1001,9 @@ function wireFields() {
 // stairs climb `rise`). Drawn in miniature (the route's blocks, the hazards), joined in order; teleporters after every
 // 5th; the summit. Rooms whose footprints cross (at heights that meet) are flagged: the game loads a few at a time, but
 // none may overlap, whatever the turns.
-const SAFE_LENGTH = HALF * 2, RISE = 2, EMPTY_LENGTH = 30;
+const SAFE_LENGTH = HALF * 2 + 4, RISE = 2, EMPTY_LENGTH = 30;
+/** A room's height (game Wing.ts): its walls from WALLS_BELOW under its floor (frame) to its ceiling's top. */
+const WALLS_BELOW = 3, ROOM_HEIGHT = 14.3;
 /** The game's hub (House.ts HUB_AREAS: [minX, maxX, minZ, maxZ], its floor's top) and the sky hub's length (after the last room). */
 const HUB_AREAS = [[-56, 30, -15.85, 0], [-56, -20, -46, -15.85], [10, 30, 0, 24]], HUB_TOP = 0.5, SKY_HUB_LENGTH = 20;
 const CHART = { h: 190, pad: 34 };
@@ -1064,14 +1071,14 @@ function placeHouse() {
         landing = y + end + rise;
         placed.push(room);
     });
-    // (Overlaps: footprints crossing (by more than a touch) at any height: the game finds the room you're in by its floor
-    // plan (House.ts checks the same). Drawn over the heights both span.)
+    // (Overlaps: footprints crossing (by more than a touch) where their heights meet: each room's walls from WALLS_BELOW
+    // under its floor to its ceiling (rooms stacked one over another are fine; House.ts checks the same).)
     const pieces = placed.flatMap(p => [
-        { label: `room ${p.r.n}`, n: p.r.n, area: p.area, low: p.y, high: p.y + p.high + 4, order: p.r.n * 2 },
-        ...(p.safe ? [{ label: `safe room after ${p.r.n}`, n: p.r.n, area: p.safe.area, low: p.y, high: p.safe.landing + 4, order: p.r.n * 2 + 1 }] : []),
+        { label: `room ${p.r.n}`, n: p.r.n, area: p.area, low: p.y - WALLS_BELOW, high: p.y + ROOM_HEIGHT, order: p.r.n * 2 },
+        ...(p.safe ? [{ label: `safe room after ${p.r.n}`, n: p.r.n, area: p.safe.area, low: p.y - WALLS_BELOW, high: p.y + ROOM_HEIGHT, order: p.r.n * 2 + 1 }] : []),
     ]);
-    // (The hub, all the way up: the game finds rooms by their floor plan, so nothing may sit over it at any height.)
-    HUB_AREAS.forEach(([minX, maxX, minZ, maxZ], i) => pieces.push({ label: 'the start hub', n: 0, area: { minX, maxX, minZ, maxZ }, low: -1000, high: 1000, order: -10 - i * 2 }));
+    // (The hub: on the ground, as high as a room.)
+    HUB_AREAS.forEach(([minX, maxX, minZ, maxZ], i) => pieces.push({ label: 'the start hub', n: 0, area: { minX, maxX, minZ, maxZ }, low: -WALLS_BELOW, high: ROOM_HEIGHT, order: -10 - i * 2 }));
     const overlaps = [];
     const SHRINK = 0.1;
     for (let i = 0; i < pieces.length; i++) {
@@ -1080,8 +1087,8 @@ function placeHouse() {
             if (Math.abs(a.order - b.order) === 1) continue;
             const minX = Math.max(a.area.minX, b.area.minX) + SHRINK, maxX = Math.min(a.area.maxX, b.area.maxX) - SHRINK;
             const minZ = Math.max(a.area.minZ, b.area.minZ) + SHRINK, maxZ = Math.min(a.area.maxZ, b.area.maxZ) - SHRINK;
-            const low = Math.max(Math.min(a.low, b.low), -2), high = Math.min(Math.max(a.high, b.high), 200);
-            if (minX < maxX && minZ < maxZ) overlaps.push({ a, b, box: { minX, maxX, minZ, maxZ, low, high } });
+            const low = Math.max(a.low, b.low), high = Math.min(a.high, b.high);
+            if (minX < maxX && minZ < maxZ && low < high) overlaps.push({ a, b, box: { minX, maxX, minZ, maxZ, low, high } });
         }
     }
     return { placed, overlaps };

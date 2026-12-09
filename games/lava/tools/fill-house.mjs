@@ -141,7 +141,7 @@ function fierce(room, rand, most = 2) {
     const steps = routeSteps(room);
     const spots = room.hazards.flatMap(h => (h.defs ?? []).map(d => (d.at ? [d.at[0], d.at[2]] : [d.x, d.z])));
     let added = 0;
-    for (let i = 2; i < steps.length - 1 && added < most; i++) {
+    for (let i = 2; i < steps.length - 2 && added < most; i++) {
         const s = steps[i];
         if (s.step.kind !== 'hop' || Math.min(s.step.w, s.step.d) < 1.4 || rand() < 0.25) continue;
         if (spots.some(([x, z]) => Math.hypot(x - s.step.x, z - s.step.z) < 4)) continue;
@@ -164,8 +164,9 @@ function fierce(room, rand, most = 2) {
 }
 
 const rand = random(SEED * 7717 + 3);
-/** The recipes, mildest first: calm; calm with a detour; fierce 1, 2, 3, 4 (the last two with a detour). */
-const RECIPES = [{ calm: true }, { calm: true, detour: true }, { fierce: 1 }, { fierce: 2, detour: true }, { fierce: 3 }, { fierce: 4, detour: true }];
+/** The recipes, mildest first: calm; calm with a detour; fierce 1, 2 (with a detour or not). Never more than two traps
+ * added: a hand-made room has its own, more makes it a clutter. */
+const RECIPES = [{ calm: true }, { calm: true, detour: true }, { fierce: 1 }, { fierce: 1, detour: true }, { fierce: 2 }, { fierce: 2, detour: true }];
 const pool = [];
 for (const theme of Object.keys(VARIANTS)) {
     pool.push({ id: theme, theme, data: base[theme], fresh: false, score: scoreRoom(base[theme]).score });
@@ -190,7 +191,7 @@ function runRoom(chunk, id, name) {
     const hex = c => TOYS_BY_NAME[c] ?? c;
     const path = chunk.blocks.filter(b => b.path !== false);
     const room = {
-        version: 1, id, name, source: 'generated', filled: true, difficulty: chunk.difficulty, detour: chunk.detour ?? null,
+        version: 1, id, name, source: 'generated', filled: true, difficulty: chunk.difficulty, detour: chunk.detour ?? null, sections: chunk.sections ?? [],
         length: chunk.length, exit: 'end', exitX: chunk.exitX, spawn: [path[0].x, path[0].top, path[0].z], heading: 0,
         route: [], toys: [], blocks: [], hidden: [], floors: [], stairs: [], props: [],
         decor: [{ name: 'lamp_standing', x: 6.8, y: 0, z: 2, turns: 0, solid: true }, { name: 'pictureframe_large_A', x: -7.8, y: 3, z: round(chunk.length / 2), turns: 1, solid: false }],
@@ -229,20 +230,32 @@ function runRoom(chunk, id, name) {
     }
     if (chunk.trampolines) room.hazards.push({ kind: 'trampolines', defs: chunk.trampolines });
     if (chunk.spinners) room.hazards.push({ kind: 'spinners', defs: chunk.spinners });
+    if (chunk.stompers) room.hazards.push({ kind: 'stompers', defs: chunk.stompers });
+    if (chunk.axes) room.hazards.push({ kind: 'axes', defs: chunk.axes });
+    if (chunk.arrows) room.hazards.push({ kind: 'arrows', defs: chunk.arrows });
     return room;
 }
+/** The way in after a turn (Wing.ts ENTRY_X); a room's, by the turn of the corridor before it (house.json's, kept). */
+const ENTRY_X = -3.65;
+const turnsBefore = existsSync(join(ROOMS, 'house.json')) ? new Map(read(join(ROOMS, 'house.json')).rooms.map(r => [r.n, r.turn])) : new Map();
+const entryOf = n => (turnsBefore.get(n - 1) ?? 'right') === 'straight' ? 0 : ENTRY_X;
 const runs = [];
 let made = 0;
-for (const seed of [SEED * 11 + 1, SEED * 11 + 2, SEED * 11 + 3, SEED * 11 + 4]) {
-    for (let step = 1; step <= 30; step++) {
-        const chunk = generateRun(made, step * 0.05, { seed });
-        runs.push({ chunk, score: scoreRoom(runRoom(chunk, 'x', 'x')).score });
-        // (From a quarter of the way up: the same run with a boulder ramp too (boulders: easy to read, the players' favourite).)
-        if (step >= 5) {
-            const ramped = generateRun(made, step * 0.05, { seed, ramp: true });
-            if (ramped.ramps) runs.push({ chunk: ramped, score: scoreRoom(runRoom(ramped, 'x', 'x')).score });
+// (Each run made for both ways in: after a turn (the first block at ENTRY_X) and after a straight corridor (the middle);
+// a room gets one made for the way its corridor before comes in.)
+for (const entryX of [ENTRY_X, 0]) {
+    made = 0;
+    for (const seed of [SEED * 11 + 1, SEED * 11 + 2, SEED * 11 + 3, SEED * 11 + 4]) {
+        for (let step = 1; step <= 30; step++) {
+            const chunk = generateRun(made, step * 0.05, { seed, entryX });
+            runs.push({ chunk, score: scoreRoom(runRoom(chunk, 'x', 'x')).score });
+            // (From a quarter of the way up: the same run with a boulder ramp too (boulders: easy to read, the players' favourite).)
+            if (step >= 5) {
+                const ramped = generateRun(made, step * 0.05, { seed, ramp: true, entryX });
+                if (ramped.ramps) runs.push({ chunk: ramped, score: scoreRoom(runRoom(ramped, 'x', 'x')).score });
+            }
+            made++;
         }
-        made++;
     }
 }
 
@@ -300,11 +313,16 @@ for (const s of slots) {
     const before = placed.get(s.n - 1);
     const beforeTags = before ? features(before.data ?? before.room) : [];
     let best;
+    const entry = entryOf(s.n);
     for (const [i, run] of runs.entries()) {
-        if (used.has(i)) continue;
+        if (used.has(i) || run.chunk.entryX !== entry) continue;
+        // (The warm-up: no traps yet (a bounce is fine): jumps only.)
+        if (s.n <= WARM_UP && (run.chunk.sections ?? []).some(name => ['spinner', 'stomper', 'axe', 'arrows'].includes(name))) continue;
         const room = runRoom(run.chunk, 'x', 'x');
         const repeat = features(room).filter(tag => tag !== 'movers' && beforeTags.includes(tag)).length;
-        const cost = Math.abs(run.score - s.target) + repeat * 0.6;
+        // (Its sections: the same as the room before's costs too (no two rooms alike running).)
+        const sameSections = (run.chunk.sections ?? []).filter(name => (before?.data?.sections ?? []).includes(name)).length;
+        const cost = Math.abs(run.score - s.target) + repeat * 0.6 + sameSections * 0.5;
         if (!best || cost < best.cost) best = { i, cost };
     }
     used.add(best.i);
@@ -325,11 +343,14 @@ for (const f of placed.values()) {
 }
 write(indexFile, index);
 const houseFile = join(ROOMS, 'house.json');
-if (existsSync(houseFile)) write(join(ROOMS, 'house.backup.json'), read(houseFile));
+// (The turns and rises set in the editor are kept: only new rooms get the zigzag.)
+const oldPlan = existsSync(houseFile) ? read(houseFile) : undefined;
+if (oldPlan) write(join(ROOMS, 'house.backup.json'), oldPlan);
+const kept = new Map((oldPlan?.rooms ?? []).map(r => [r.n, r]));
 write(houseFile, {
     version: 1,
-    rooms: slots.map((s, i) => ({ n: s.n, layout: placed.get(s.n).id, turn: i % 2 === 0 ? 'right' : 'left', rise: 2,
-        teleporter: s.n % EVERY === 0 && s.n < HOUSE_SIZE, summit: s.n === HOUSE_SIZE })),
+    rooms: slots.map((s, i) => ({ n: s.n, layout: placed.get(s.n).id, turn: kept.get(s.n)?.turn ?? (i % 2 === 0 ? 'right' : 'left'),
+        rise: kept.get(s.n)?.rise ?? 2, teleporter: s.n % EVERY === 0 && s.n < HOUSE_SIZE, summit: s.n === HOUSE_SIZE })),
 });
 
 // ---- the summary: each stretch of 5, each room's score against its aim ----

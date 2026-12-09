@@ -131,6 +131,15 @@
       "top": 1.8,
       "color": "#2ec27e",
       "base": 0
+    },
+    {
+      "x": -4.6,
+      "z": 5.65,
+      "w": 4.6,
+      "d": 4.6,
+      "top": 0.5,
+      "color": "#ffc93c",
+      "base": 0
     }
   ],
   "blocks": [],
@@ -239,6 +248,11 @@
       0,
       2.6,
       14.2
+    ],
+    [
+      -4.6,
+      2.4,
+      5.65
     ]
   ],
   "coins": [],
@@ -247,15 +261,18 @@
   "visuals": [],
   "hazards": [
     {
-      "kind": "stompers",
+      "kind": "arrows",
       "defs": [
         {
-          "x": 0,
-          "z": 17.2,
-          "width": 2,
-          "depth": 2.2,
-          "top": 1,
-          "phase": 0.61,
+          "at": [
+            -7.8,
+            2.1,
+            17.2
+          ],
+          "direction": "x",
+          "range": 15.7,
+          "period": 4.28,
+          "offset": 0.07,
           "back": [
             0.1,
             0.75,
@@ -265,19 +282,15 @@
       ]
     },
     {
-      "kind": "axes",
+      "kind": "spinners",
       "defs": [
         {
-          "x": 4.3,
-          "z": 21.8,
-          "top": 1,
-          "axis": "x",
-          "phase": 0.73,
-          "back": [
-            0,
-            1,
-            17.2
-          ]
+          "x": -4.6,
+          "z": 5.65,
+          "top": 0.5,
+          "armLength": 2.1,
+          "speed": 1.17,
+          "side": true
         }
       ]
     }
@@ -285,7 +298,8 @@
   "exit": "end",
   "filled": true,
   "variant": [
-    "fierce 3"
+    "fierce 1",
+    "detour"
   ],
   "from": "living"
 }

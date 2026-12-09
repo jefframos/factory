@@ -232,49 +232,36 @@
       ]
     },
     {
-      "kind": "stompers",
+      "kind": "axes",
       "defs": [
         {
           "x": 2.4,
           "z": 8.2,
-          "width": 2.2,
-          "depth": 2.2,
           "top": 5.2,
-          "phase": 0.44,
+          "axis": "x",
+          "phase": 0.35,
           "back": [
             -0.6,
             4.6,
             5.2
           ]
-        },
+        }
+      ]
+    },
+    {
+      "kind": "stompers",
+      "defs": [
         {
           "x": -1,
           "z": 21.4,
           "width": 2.2,
           "depth": 2.2,
           "top": 7.8,
-          "phase": 0.51,
+          "phase": 0.38,
           "back": [
             2,
             7.2,
             18.4
-          ]
-        }
-      ]
-    },
-    {
-      "kind": "axes",
-      "defs": [
-        {
-          "x": -3.6,
-          "z": 24.8,
-          "top": 8.4,
-          "axis": "x",
-          "phase": 0.27,
-          "back": [
-            -1,
-            7.8,
-            21.4
           ]
         }
       ]
@@ -284,7 +271,7 @@
   "start": 4.4,
   "filled": true,
   "variant": [
-    "fierce 4"
+    "fierce 2"
   ],
   "from": "tower"
 }
