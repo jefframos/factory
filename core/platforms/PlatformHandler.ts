@@ -36,6 +36,18 @@ export interface IapConfig {
     revenuecatTest?: string;
 }
 
+/**
+ * ByteBrew analytics (core/analytics/ByteBrewAnalytics: CrazyGames' analytics partner), from platforms.config.json `bytebrew`:
+ * the web app's keys from ByteBrew's dashboard (Game Settings, "Web app keys"). Either left empty: off.
+ * - `appId`, `sdkKey`: the two keys.
+ * - `version`: the game's version as ByteBrew shows it (default 1.0.0).
+ */
+export interface ByteBrewConfig {
+    appId: string;
+    sdkKey: string;
+    version?: string;
+}
+
 /** Poki refuses an event with more numbers than this across category, what and action. */
 const MAX_NUMBERS = 2;
 
@@ -46,6 +58,8 @@ export default class PlatformHandler {
     public static ADMOB: AdMobConfig | undefined;
     /** The phone app's purchases (platforms.config.json `iap`): with no store key set, they're mocked (CapacitorPlatform). */
     public static IAP: IapConfig | undefined;
+    /** ByteBrew's keys (platforms.config.json `bytebrew`): empty, it's off (CrazyGamesPlatform starts it when they're set). */
+    public static BYTEBREW: ByteBrewConfig | undefined;
     /**
      * The phone's back button (CapacitorPlatform): the game closes what's open over it and says true; false (or none set)
      * and the app goes to the background.
@@ -70,6 +84,10 @@ export default class PlatformHandler {
     private _platform?: IPlatformConnection;
     public get platform(): IPlatformConnection {
         if (!this._platform) throw new Error('PlatformHandler must be initialized before accessing its platform');
+        return this._platform;
+    }
+    /** The platform if it's set up yet, else undefined (for code that may run before initialize(), as Game's constructor). */
+    public get platformIfReady(): IPlatformConnection | undefined {
         return this._platform;
     }
     public set platform(value: IPlatformConnection) {

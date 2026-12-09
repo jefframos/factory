@@ -100,14 +100,14 @@ function save(): void {
     } catch {
         // No storage (private mode): the platform's copy, or this session only.
     }
-    void PlatformHandler.instance.platform?.setItem(KEY, text).catch(() => undefined);
+    void PlatformHandler.instance.platformIfReady?.setItem(KEY, text).catch(() => undefined);
 }
 
 export const RestaurantSave = {
     /** Once the platform's up: its save, if it has one, is the one played. */
     async init(): Promise<void> {
         try {
-            const text = await PlatformHandler.instance.platform?.getItem(KEY);
+            const text = await PlatformHandler.instance.platformIfReady?.getItem(KEY);
             if (!text) {
                 if (localCopy()) save();
                 return;
@@ -325,6 +325,6 @@ export const RestaurantSave = {
         } catch {
             // No storage: nothing to erase.
         }
-        void PlatformHandler.instance.platform?.removeItem(KEY).catch(() => undefined);
+        void PlatformHandler.instance.platformIfReady?.removeItem(KEY).catch(() => undefined);
     },
 };

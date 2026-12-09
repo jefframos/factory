@@ -47,7 +47,7 @@ function leaned<T extends string>(order: readonly T[], weights: Record<T, number
     return order.map((key, rank) => [key, weights[key] * Math.pow(1 + boost, rank)]);
 }
 
-export interface Resolved { species: string; appearance: Appearance; size: Size }
+export interface Resolved { species: string; appearance: Appearance; size: Size; /** Its colour (Balance.colorVariants; absent: 0, the species' own). */ variant?: number }
 
 /** The species in a biome, weighted by rarity; rarities with no species there drop out (the rest share). */
 export function speciesOdds(balance: Balance, biome: string, boost: number): [Species, number][] {
@@ -63,5 +63,10 @@ export function resolveCatch(balance: Balance, biome: string, boost: number, see
     const species = pick(speciesOdds(balance, biome, boost), seeded(mix(seed, 1))());
     const appearance = pick(leaned(APPEARANCES, balance.appearanceWeights, boost), seeded(mix(seed, 2))());
     const size = pick(leaned(SIZES, balance.sizeWeights, boost), seeded(mix(seed, 3))());
-    return { species: species.id, appearance, size };
+    // (Its own die: the species, look and size rolls are as they were without colours.)
+    const v = balance.colorVariants;
+    if (!v) return { species: species.id, appearance, size };
+    const count = Math.min(v.weights.length, v.count?.[species.id] ?? v.weights.length);
+    const variant = pick(v.weights.slice(0, count).map((w, i) => [i, w * Math.pow(1 + boost, i)] as const), seeded(mix(seed, 4))());
+    return { species: species.id, appearance, size, variant };
 }

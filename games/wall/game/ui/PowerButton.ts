@@ -7,7 +7,6 @@
 import * as PIXI from 'pixi.js';
 import gsap from 'gsap';
 import { bakedIcon } from 'core/ui/BakedIcon';
-import PlatformHandler from 'core/platforms/PlatformHandler';
 import { Gameplay } from '../ads/Gameplay';
 import { WallAnalytics } from '../analytics/WallAnalytics';
 import { WallAudio } from '../audio/WallAudio';
@@ -96,7 +95,7 @@ export class PowerButton extends PIXI.Container {
         this.icon.alpha = this.label.alpha = phase === 'charging' ? 0.6 : 1;
         this.icon.rotation = phase === 'active' ? Math.sin(this.clock * 14) * 0.1 : 0;
         this.pill.visible = !ready;
-        this.video.visible = phase === 'charging' && PlatformHandler.ENABLE_VIDEO_ADS;
+        this.video.visible = phase === 'charging' && Gameplay.videos === 'on';
         this.alert.visible = ready && !WallProgress.stepDone(`power-used-${def.id}`);
         this.alert.y = -POWER.size / 2 + 10 - Math.abs(Math.sin(this.clock * 5)) * 6;
         if (!ready) write(this.time, `${Math.ceil(left)}s`);
@@ -120,7 +119,7 @@ export class PowerButton extends PIXI.Container {
         if (this.busy || power.phase === 'active') return;
         const charged = power.phase === 'ready';
         if (!charged) {
-            if (!PlatformHandler.ENABLE_VIDEO_ADS) {
+            if (Gameplay.videos !== 'on') {
                 this.refuse();
                 return;
             }

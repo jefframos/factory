@@ -101,6 +101,7 @@
         "@pixi/filter-drop-shadow": "^5.2.0",
         "@pixi/filter-glow": "^5.2.1",
         "@revenuecat/purchases-capacitor": "15.0.0",
+        "bytebrew-web-sdk": "^1.0.1",
         "dat.gui": "^0.7.9",
         "fs": "^0.0.1-security",
         "glob": "^13.0.3",

@@ -64,13 +64,13 @@ let playedSeconds = 0;
 let nextMark = 0;
 
 /** The tab is hidden (the game's updates stop then: core/Game.ts), unless the platform does its own pausing. */
-const hidden = (): boolean => PlatformHandler.instance.platform?.usesPageVisibilityApi !== false && document.hidden;
+const hidden = (): boolean => PlatformHandler.instance.platformIfReady?.usesPageVisibilityApi !== false && document.hidden;
 
 function sendPlaying(): void {
     const on = wantsPlaying && touched && !paused && !hidden();
     if (on === playing) return;
     playing = on;
-    const platform = PlatformHandler.instance.platform;
+    const platform = PlatformHandler.instance.platformIfReady;
     void (on ? platform?.gameplayStart() : platform?.gameplayStop())?.catch?.(() => undefined);
 }
 

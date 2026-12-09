@@ -21,6 +21,38 @@ The as-built numbers live in [games/eggs/EGG-RUN.md](../../EGG-RUN.md); this fil
 
 **Egg Run is the default game type** from 2026-12-08, at the owner's request (`DEFAULT_TYPE = 'eggrun'` in `simulator/variants/registry.ts`). Launch is still at `?type=launch`, with its own save and unchanged tuning.
 
+## 2026-12-09: more animals and colours, unstuck NPCs, loader, top row
+
+The owner asked for many more animals by colour and size, 8 in the first biome and 12 after (rows of four), a loading screen like the other games, NPCs that stop stuck near the start, and a better place for the coins a second.
+
+- [x] **32 species (was 21):** meadow 8, forest 12, jungle 12. New models: penguin, crab, polar bear, elephant, lion (all in the character package already; the fish can't walk). New recolours, taller the rarer: Ember Fox, Frost Deer, Queen Bee, Sunset Parrot, Candy Elephant, Fire Lion. Milestones: 24 species, then all 32.
+- [x] **Colour variants:** every species has 4 colourings (its own plus 3 themes; panda, King Panda, penguin and polar bear only 1), rolled at 60 / 25 / 11 / 4%, earning × 1 to 2.5. That's 116 colourings (28 × 4 + 4); × 4 looks × 4 sizes. The colour is in the name.
+- [x] **Stuck NPCs:** the cause was the detour round obstacles: the stairs' blocks touch, and the meadow pillars stand closer than two pads, so each corner was inside the next box and NPCs went round and round; all took the same waypoints, so they piled up in one spot. Touching boxes are now one, the box a nest is in isn't gone round, each NPC's waypoints have noise and it has its own pace. A watchdog sends any NPC back to the hub after 5 s without getting nearer (`unstuck` in debugState).
+- [x] **Loader:** the core HtmlLoader, as the other games; Eggs boots from its own `start()` (from the character package demo), so it never had one.
+- [x] **Top row:** coins, then the coins a second in its own small pill, then power, all on one line.
+- [x] **WASD hint:** bottom left (where a phone's stick is), not over the character.
+- [x] **Lighter load:** before the first frame only the UI atlases, font, nature, character and save. Font TTF 420 kB → woff2 96 kB (the character package's, every game on it gains). Egg Run's treats, all guardians, the body choice (and gsap) and the dev overlay come after. Main script 542 → 497 kB gzipped.
+- **Sim:** baseline active player's first rebirth at 37:52 (50/100 by 40 min), was 37:31: more species doesn't change pacing.
+- Unit tests: 27 pass (new: species per biome, colour variants, the merged detour). Build passes. Not played in the browser.
+
+## 2026-12-09: auras and trails, pen fix, shop circle
+
+The owner asked for the references' aura and trail shop, said the pen upgrade did nothing, the shop wouldn't open, the vendor changed every load, and the Index needed rarity colours.
+
+- [x] **Auras:** an Auras tab in the shop selling the character package's own auras (its trails, sparkles, embers, confetti, glow; the wardrobe's items, drawn by its `Aura` as in lava) for coins, 500 to 1.5M, +3% to +30% speed for the one worn. Bought through the wardrobe (as the shoe stands), so ownership is the wardrobe's. The wardrobe's own Aura tab is hidden in Eggs, so they're in one place. A first version had its own trail and aura code; the owner asked for the package's system instead, so it was removed.
+- [x] **Pen fix:** buying a pen only added an empty spot; with animals in storage nothing showed. Now the best stored animal moves in at once, and the card says "Holds N animals".
+- [x] **Upgrades:** two more, Faster eggs (hatch × 0.88 a level, 8 levels) and Coin boost (+10% income a level, 10 levels); both reset on rebirth. The rows are drawn as dig's (level bar) and all five fit without scrolling. The pen sign showed spots out of the most (8/30), read as animals: it now shows animals out of spots (2/8).
+- [x] **Colourful animals:** every species has its own bright colours (ANIMALS.colors), by the package's palette recolour (faces moved to other swatches, no tint). The eyes' cells (3,2 white, 15,3 dark, the same in every model) are never touched, so the panda keeps its look and the bee its black. Rare and up have a pulsing rim of light (fresnel) in the rarity's colour: blue, purple, gold, red (`rarityGlow`); not on rainbow animals.
+- [x] **Lava gaps between biomes:** each biome starts 1.4 m after the last ends, and the gap between is lava, to jump (the gate at its near edge); a 2.2 m stone bridge along the right wall for colossal (no jump) and giant (65% jump) eggs. Stepping in sends you home as a pool does. The made-up players hop it; it's kept out of the walk-round obstacles (its corners are in the ravine walls). The lava's single quad sank under the bent grass over 28 m: now subdivided. RUN.gap.
+- [x] **Each biome longer and laid out differently (`BIOME_PLANS`):** 40, 48, 56 m; per biome its own nests, steps side, jump course, tower and pools. The sim and the layout tests read each biome's plan.
+- **Sim after the longer biomes (simulated, assumed chase odds; compare, don't quote):** trips are longer, so the first rebirth comes later; e.g. the baseline preset's active player: rebirth 1 at 37:31, 54/100 within 40 min (was about 30 min, 99/100). Expected with bigger areas; tune with the long-term progression plan.
+- [x] **Fix:** the biome name signs stood beside the lane, inside the ravine's walls in Egg Run (a dark plate poking out of the cliff); they hang over the lane now.
+- [x] **Pen full: SELL button.** In your full pen the big button is a red SELL that opens the Animals panel in sell mode, with a toast once per visit.
+- [x] **Shop:** a collider on the stall and a green floor circle that opens the shop; the vendor's look is fixed by a seed.
+- [x] **Index:** every card framed in its rarity's colour.
+- Unit tests: 23 pass (new: pen fill, the two upgrades). Build passes. Not played in the browser.
+- **To watch:** whether the prices fit real earning (no playtest data on them yet), and whether the auras read on phones.
+
 ## 2026-12-08 (night): stone climbing, lava to the ends
 
 The owner played the towers. A pickup on top broke the pose. They said the towers should be stone, the obstacles were boring and some should need more jumps, some other players stood still, and a guardian got stuck on the big middle pool. Lava should go near the ends of biomes, or wait for later biomes (the `inferno` pack in library3d). From far, a player should see some height: an idea of how many eggs there are.
@@ -83,6 +115,16 @@ The owner played phase 2 and said the game didn't feel different yet. They asked
 - [x] **RUN sign** moved right above the treadmill.
 - [x] **A second longer on a new animal:** after a full hatch, the camera stays on the animal and the card stays up 1 s longer (`RUN.revealLinger`). Quick repeats are unchanged.
 - [x] **Landscape UI:** on wide screens, the top bar is ×0.68, the bottom bars ×0.72 (the shared HUD's wide layout, as in the lava game), and the game's own bottom controls ×0.78 (`WIDE` in EggsConfig). Before, a short, wide window showed the top bar at nearly full size.
+- [x] **Eggs hatch on a timer** (`incubate`, version `eggrun-phase2b-2`): a delivered egg waits on a spot in the pen (6 to 25 s by size, 40 s for a super egg, 3 s for the first egg) and the player comes back to hatch it. The timer is saved. New metrics: `hatches`, milestone `first-hatch`; analytics `egg <normal|super> hatch`. Unit test added (21/21).
+- [x] **Rivals** (`rivals`): 4 stay-all-visit rivals with their own pens and big animals, a speed score that makes them faster, a live TOP SPEED scoreboard against the player, and auras for the top three (EGG-RUN.md section 12). Not in the Egg Run sim.
+- [x] **Bigger hub for the rivals:** all five pens alike (15 × 18 m) down both sides of a middle aisle: yours and two rivals' on one side, the shop and two rivals' on the other. The shoes moved to the aisle, and a giant TOP SPEED scoreboard stands at the back.
+- [x] **Shoes moved** to the open field beside the shop and treadmill.
+- [x] **UI language, from the references** (`games/eggs/references`: similar games played by the target audience):
+  - Messages and goals are short and friendly in normal case ("Bring it home!", "Egg ready! Go hatch it!", "Caught! Try another way!"). Before, everything was ALL CAPS. Button words and world signs stay in capitals, as in those games.
+  - The side buttons have a word under them: Shop, Animals, Index (was Book), Skins, Rebirth.
+  - Ready eggs say "Egg Ready!" over them, in place of the ring.
+  - A new animal floats its rarity, name and coins a second over it for 3.6 s (`hatchTag`).
+  - New effect switches: `hatchTag`, and `rivalAuras` (missing before).
 
 ### Tests
 - **Unit tests:** 20/20 pass (19, plus the climbing layout test). New ones cover phase2b's settings, the super egg's contents and power, and the nest layout (off the middle line, clear of the steps, apart from each other, the super egg off the way through).
@@ -95,6 +137,7 @@ The owner played phase 2 and said the game didn't feel different yet. They asked
 - Not run again after the fixes. The owner asked for browser runs only when they ask, or after a fundamental change.
 
 ### Open
+- Browser tests not run for the timed hatch and rivals. The test's deliveries expect an instant hatch, so they need updating along with the routes.
 - The browser test's routes still use the old 16 × 26 positions. They need updating before the next browser run.
 - Whether guardians should ignore players who carry no egg and are only passing through (still unanswered).
 - Jungle pacing (sim: 7:52 against a 4 to 5 min target).

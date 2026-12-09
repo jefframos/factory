@@ -11,12 +11,14 @@ import { HUD_DESIGN_SIZE, type PlayHud } from '../../../character/game/PlayHud';
 import { RARITIES, type Rarity, type Species } from '../../simulator/config/balance';
 import type { Creature, Sanctuary } from '../../simulator/domain/Sanctuary';
 import { boostFor } from '../../simulator/domain/resolve';
-import { LAUNCH, TREATS, WIDE, treatFor } from '../EggsConfig';
+import { LAUNCH, TREATS, WIDE, treatFor, variantName } from '../EggsConfig';
+import type { Standing } from '../world/FakePlayers';
 
 export interface UiHost {
     /** The big button pressed (down) and let go. */
     action(down: boolean): void;
-    portrait(species: Species): Promise<HTMLCanvasElement>;
+    /** A species' picture, in a colour variant (0 or none: its own). */
+    portrait(species: Species, variant?: number): Promise<HTMLCanvasElement>;
     /** The treat of a tier, drawn from its model; tier EGG_PICTURE: an egg (Egg Run's GRAB). */
     treatPortrait(tier: number): Promise<HTMLCanvasElement>;
     /** What the shop sells: treats and training (Launch, the default), or luck and the treadmill (Egg Run). */
@@ -25,9 +27,16 @@ export interface UiHost {
     report(error: unknown): void;
     /** The wardrobe button (the character package's popup). */
     wardrobe(): void;
+    /** Egg Run: the auras the shop's Auras tab sells (the character package's); none: no tabs. */
+    auras?(): AuraCard[];
+    /** Buys (coins) and wears an aura, wears an owned one, or takes off the one worn. */
+    aura?(id: string): Promise<'done' | 'poor' | 'busy' | 'cancelled'>;
     /** A panel opened or closed (the game pauses input under it). */
     panelChanged(open: boolean): void;
 }
+
+/** An aura in the shop: the character package's aura, the shop's price and speed. */
+export interface AuraCard { id: string; label: string; colors: readonly string[]; price: number; speed: number; rarity: Rarity; owned: boolean; worn: boolean }
 
 export type ActionKind = 'throw' | 'train' | 'grab' | 'jump' | 'stand' | undefined;
 /** The stand you're on: the button's icon, word and colour. */
@@ -52,11 +61,24 @@ export interface EggLabel {
     super?: boolean;
 }
 
-const RARITY_COLOR: Record<Rarity, number> = {
+export const RARITY_COLOR: Record<Rarity, number> = {
     common: 0xb8c2cc, uncommon: 0x6bdc6b, rare: 0x5aa8ff, epic: 0xc07bff, legendary: 0xffb02e, mythical: 0xff5d7a,
 };
 const LOOK_COLOR: Record<string, number> = { golden: 0xffd23f, crystal: 0x8fe9ff, rainbow: 0xff7ad9 };
-const SIZE_WORD: Record<string, string> = { tiny: 'TINY', giant: 'GIANT', colossal: 'HUGE' };
+/** The side buttons: their word's place under each, and the column's step (a button and its word). */
+const SIDE_LABEL_Y = 62;
+const SIDE_STEP = 136;
+/** The shop's upgrade rows: height and step. */
+const ROW_H = 88;
+const ROW_STEP = 96;
+const SIZE_WORD: Record<string, string> = { tiny: 'Tiny', giant: 'Giant', colossal: 'Huge' };
+/** A word with its first letter capital (rarities, looks: 'golden' → 'Golden'). */
+const capital = (word: string) => word ? word[0].toUpperCase() + word.slice(1) : word;
+/** A creature's name with its colour ("Pink Bunny"; the species' own colour: just "Bunny"). */
+export const creatureName = (species: Species, variant: number | undefined) => {
+    const colour = variantName(species, variant);
+    return colour ? `${colour} ${species.name}` : species.name;
+};
 
 function sized(texture: PIXI.Texture, size: number): PIXI.Sprite {
     const sprite = new PIXI.Sprite(texture);
@@ -134,10 +156,74 @@ class Button extends PIXI.Container {
 }
 
 /** A dark pill: an icon popping out of its left end, a number. */
+/** A text's scale set to fit `maxWidth` (1 at most), after its text changed. */
+function fitText(text: PIXI.Text, maxWidth: number): void {
+    text.scale.set(1);
+    text.scale.set(Math.min(1, maxWidth / Math.max(1, text.width)));
+}
+
+/**
+ * Egg Run's live scoreboard (a preset with rivals): everyone by speed, the player's row green; a rival wearing an aura
+ * has a dot in its colour. Top left, under the gift.
+ */
+class Scoreboard extends PIXI.Container {
+    private static readonly W = 250;
+    private static readonly ROW = 38;
+    private readonly rows: { plate: PIXI.Graphics; rank: PIXI.Text; name: PIXI.Text; power: PIXI.Text; dot: PIXI.Graphics; key: string }[] = [];
+
+    public constructor(private readonly parts: WardrobeParts, count: number) {
+        super();
+        this.eventMode = 'none';
+        const W = Scoreboard.W;
+        const back = new PIXI.Graphics().beginFill(0x1c1d33, 0.72).drawRoundedRect(0, 0, W, 44 + count * Scoreboard.ROW, 16).endFill();
+        const icon = parts.sprite('ItemIcon_Energy_Blue', 30);
+        icon.position.set(24, 22);
+        const title = parts.text('Top Speed', 22, 0xffd23f);
+        title.anchor.set(0, 0.5);
+        title.position.set(44, 22);
+        this.addChild(back, icon, title);
+        for (let i = 0; i < count; i++) {
+            const y = 44 + i * Scoreboard.ROW + Scoreboard.ROW / 2;
+            const plate = new PIXI.Graphics();
+            plate.y = y;
+            const dot = new PIXI.Graphics();
+            dot.position.set(16, y);
+            const rank = parts.text(`${i + 1}`, 22, 0xffffff);
+            rank.position.set(38, y);
+            const name = parts.text('', 20, 0xffffff);
+            name.anchor.set(0, 0.5);
+            name.position.set(56, y);
+            const power = parts.text('', 21, 0x7fd3ff);
+            power.anchor.set(1, 0.5);
+            power.position.set(W - 14, y);
+            this.addChild(plate, dot, rank, name, power);
+            this.rows.push({ plate, rank, name, power, dot, key: '' });
+        }
+    }
+
+    public set(standings: readonly Standing[]): void {
+        this.rows.forEach((row, i) => {
+            const s = standings[i];
+            const key = s ? `${s.name}|${s.power}|${s.you}|${s.aura ?? ''}` : '';
+            if (key === row.key) return;
+            row.key = key;
+            for (const part of [row.plate, row.rank, row.name, row.power, row.dot]) part.visible = !!s;
+            if (!s) return;
+            row.plate.clear();
+            if (s.you) row.plate.beginFill(0x3fa34d, 0.85).drawRoundedRect(6, -Scoreboard.ROW / 2 + 2, Scoreboard.W - 12, Scoreboard.ROW - 4, 10).endFill();
+            row.dot.clear();
+            if (s.aura) row.dot.beginFill(new PIXI.Color(s.aura).toNumber()).drawCircle(0, 0, 7).endFill();
+            row.name.text = s.name;
+            fitText(row.name, 118);
+            row.power.text = formatBalance(s.power);
+            fitText(row.power, 70);
+        });
+    }
+}
+
 class Pill extends PIXI.Container {
     public readonly text: PIXI.Text;
     public readonly icon: PIXI.Sprite;
-    public readonly sub: PIXI.Text;
     public constructor(parts: WardrobeParts, icon: string, width: number) {
         super();
         const plate = parts.frame('ResourceBar_Single_Bg', [11, 11, 11, 11], width, 54);
@@ -146,10 +232,28 @@ class Pill extends PIXI.Container {
         this.icon.x = -width / 2 + 8;
         this.text = parts.text('0', 32, 0xffffff, width - 90);
         this.text.x = 14;
-        this.sub = parts.text('', 22, 0x9cf08a);
-        this.sub.position.set(14, 40);
-        this.addChild(plate, this.icon, this.text, this.sub);
+        this.addChild(plate, this.icon, this.text);
         this.eventMode = 'none';
+    }
+}
+
+/** The top row's pills: widths and the gap between them. */
+const PILLS = { coins: 200, power: 150, gap: 10 };
+
+/** A small pill of the same plate with one green line (the coins a second), between the coin and power pills. */
+class RatePill extends PIXI.Container {
+    public static readonly WIDTH = 110;
+    private readonly text: PIXI.Text;
+    public constructor(parts: WardrobeParts) {
+        super();
+        const plate = parts.frame('ResourceBar_Single_Bg', [11, 11, 11, 11], RatePill.WIDTH, 54);
+        plate.tint = 0x1c1d33;
+        this.text = parts.text('', 26, 0x9cf08a, RatePill.WIDTH - 16);
+        this.addChild(plate, this.text);
+        this.eventMode = 'none';
+    }
+    public set(text: string): void {
+        if (this.text.text !== text) this.text.text = text;
     }
 }
 
@@ -226,12 +330,15 @@ export class EggsUi {
     private readonly side = new PIXI.Container();
     private readonly coins: Pill;
     private readonly power: Pill;
+    private readonly rate: RatePill;
     private readonly shopButton: Button;
     private readonly animalsButton: Button;
     private readonly bookButton: Button;
     private readonly wardrobeButton: Button;
     private readonly rebirthButton: Button;
     private readonly rebirthBadge: PIXI.Container;
+    /** Egg Run's live scoreboard (rivals), under the gift; hidden till there are standings. */
+    private readonly board: Scoreboard;
     /** The next free gift: its box and countdown (left, under the settings). */
     private readonly gift = new PIXI.Container();
     private readonly giftBox: PIXI.Sprite;
@@ -299,13 +406,14 @@ export class EggsUi {
     public constructor(private readonly hud: PlayHud, private readonly parts: WardrobeParts,
         private readonly sanctuary: Sanctuary, private readonly host: UiHost) {
         this.root.name = 'eggs-ui';
-        this.coins = new Pill(parts, 'Economy_Coin', 230);
-        this.power = new Pill(parts, 'ItemIcon_Energy_Blue', 170);
-        this.shopButton = this.sideButton('Yellow', 'ItemIcon_Shop', () => this.open(this.shop));
-        this.animalsButton = this.sideButton('Green', 'PictoIcon_Paw', () => this.open(this.animals));
-        this.bookButton = this.sideButton('Purple', 'ItemIcon_Book_1_Purple', () => { this.seenSpecies = this.sanctuary.save.discovered.length; this.open(this.book); });
-        this.wardrobeButton = this.sideButton('Blue', 'PictoIcon_Clothes', () => this.host.wardrobe());
-        this.rebirthButton = this.sideButton('Purple', 'PictoIcon_Refresh_1', () => this.open(this.rebirthPanel));
+        this.coins = new Pill(parts, 'Economy_Coin', PILLS.coins);
+        this.power = new Pill(parts, 'ItemIcon_Energy_Blue', PILLS.power);
+        this.rate = new RatePill(parts);
+        this.shopButton = this.sideButton('Yellow', 'ItemIcon_Shop', 'Shop', () => this.open(this.shop));
+        this.animalsButton = this.sideButton('Green', 'PictoIcon_Paw', 'Animals', () => this.open(this.animals));
+        this.bookButton = this.sideButton('Purple', 'ItemIcon_Book_1_Purple', 'Index', () => { this.seenSpecies = this.sanctuary.save.discovered.length; this.open(this.book); });
+        this.wardrobeButton = this.sideButton('Blue', 'PictoIcon_Clothes', 'Skins', () => this.host.wardrobe());
+        this.rebirthButton = this.sideButton('Purple', 'PictoIcon_Refresh_1', 'Rebirth', () => this.open(this.rebirthPanel));
         this.rebirthButton.visible = false;
         this.shopBadge = this.badge(this.shopButton);
         this.bookBadge = this.badge(this.bookButton);
@@ -321,9 +429,11 @@ export class EggsUi {
         this.giftTime.y = 50;
         this.gift.addChild(giftPlate, this.giftBox, this.giftTime);
         this.gift.visible = false;
-        tappable(this.gift, () => { this.host.click(); this.toast(this.giftTime.text ? `FREE GIFT IN ${this.giftTime.text}` : 'FREE GIFT!'); },
+        tappable(this.gift, () => { this.host.click(); this.toast(this.giftTime.text ? `Free gift in ${this.giftTime.text}` : 'Free gift!'); },
             new PIXI.Rectangle(-56, -50, 112, 124));
-        this.top.addChild(this.coins, this.power, this.goal, this.gift);
+        this.board = new Scoreboard(parts, 5);
+        this.board.visible = false;
+        this.top.addChild(this.coins, this.rate, this.power, this.goal, this.gift, this.board);
         this.side.addChild(this.shopButton, this.animalsButton, this.bookButton, this.wardrobeButton, this.rebirthButton);
         this.seenSpecies = sanctuary.save.discovered.length;
 
@@ -365,10 +475,10 @@ export class EggsUi {
 
         this.bottom.addChild(this.meter, this.actionButton, this.reveal, this.toastView);
         const close = () => this.close();
-        this.shop = new Panel(parts, 'SHOP', 'Yellow', 640, 640, close);
-        this.animals = new Panel(parts, 'ANIMALS', 'Sky', 660, 900, close);
-        this.book = new Panel(parts, 'BOOK', 'Purple', 660, 900, close);
-        this.rebirthPanel = new Panel(parts, 'REBIRTH', 'Purple', 620, 760, close);
+        this.shop = new Panel(parts, 'Shop', 'Yellow', 640, 700, close);
+        this.animals = new Panel(parts, 'Animals', 'Sky', 660, 900, close);
+        this.book = new Panel(parts, 'Index', 'Purple', 660, 900, close);
+        this.rebirthPanel = new Panel(parts, 'Rebirth', 'Purple', 620, 760, close);
         this.root.addChild(this.top, this.side, this.bottom, this.hand, this.shop, this.animals, this.book, this.rebirthPanel);
         this.root.sortableChildren = false;
 
@@ -383,6 +493,12 @@ export class EggsUi {
 
     private get panels(): Panel[] { return [this.shop, this.animals, this.book, this.rebirthPanel]; }
     public get panelOpen(): boolean { return this.panels.some(panel => panel.visible); }
+
+    /** Egg Run's scoreboard: everyone by speed (empty or undefined: hidden). */
+    public setStandings(rows: readonly Standing[] | undefined): void {
+        this.board.visible = !!rows?.length;
+        if (rows?.length) this.board.set(rows);
+    }
 
     /** The next free gift: seconds to it (undefined: none left this session, the box hides). */
     public setGift(remaining: number | undefined): void {
@@ -439,7 +555,7 @@ export class EggsUi {
         const x = -w / 2 + value * w;
         this.needle.clear().lineStyle(4, 0x17120e).beginFill(0xffffff).drawPolygon([x - 14, -48, x + 14, -48, x, -24]).endFill()
             .beginFill(0xffffff).drawRect(x - 3, -24, 6, 48).endFill();
-        this.meterLabel.text = value >= LAUNCH.perfect ? 'PERFECT!' : 'TAP!';
+        this.meterLabel.text = value >= LAUNCH.perfect ? 'Perfect!' : 'TAP!';
     }
 
     /** The guide's goal banner (undefined: none). Rebuilt only when it changes; it pops when it does. */
@@ -498,12 +614,12 @@ export class EggsUi {
             this.eggLabelKey = key;
             const parts = this.parts;
             parts.clear(this.eggLabel);
-            const words = [egg.rarity, egg.appearance !== 'normal' ? egg.appearance : '', egg.size !== 'normal' ? egg.size : ''].filter(Boolean).join(' · ').toUpperCase();
+            const words = [egg.rarity, egg.appearance !== 'normal' ? egg.appearance : '', egg.size !== 'normal' ? egg.size : ''].filter(Boolean).map(capital).join(' · ');
             const title = parts.text(words, 28, RARITY_COLOR[egg.rarity]);
-            const slow = egg.carry < 0.9 ? `  ·  SLOW ×${egg.carry.toFixed(2)}${egg.jump <= 0 ? ' · NO JUMP' : egg.jump < 1 ? ' · LOW JUMP' : ''}` : '';
+            const slow = egg.carry < 0.9 ? `  ·  Slow ×${egg.carry.toFixed(2)}${egg.jump <= 0 ? ' · No jump' : egg.jump < 1 ? ' · Low jump' : ''}` : '';
             const line = parts.text(`+${formatIncome(egg.income)}/s${slow}`, 24, egg.carry < 0.9 ? 0xffb35c : 0xffffff);
             const coin = parts.sprite('Economy_Coin', 30);
-            const banner = egg.super ? parts.text('SUPER EGG', 34, 0xffe14d) : undefined;
+            const banner = egg.super ? parts.text('Super Egg!', 34, 0xffe14d) : undefined;
             const top = banner ? 22 : 0;
             const w = Math.max(title.width, line.width + 36, banner?.width ?? 0) + 36, h = 84 + top * 2;
             const plate = parts.frame('BasicFrame_Round12', [12, 12, 12, 12], w, h);
@@ -562,10 +678,10 @@ export class EggsUi {
         const inner = parts.frame('CardFrame03_n_InnerBg', [18, 18, 18, 18], 150, h - 30);
         inner.position.set(-w / 2 + 14, -h / 2 + 14);
         inner.tint = 0xf4f7ff;
-        const portrait = this.portraitSprite(species, 136);
+        const portrait = this.portraitSprite(species, 136, creature.variant);
         portrait.position.set(-w / 2 + 89, 0);
-        // (Three rows under the ribbon's lower edge: name, stars and look, income.)
-        const name = parts.text(species.name.toUpperCase(), 36, 0xffffff, w - 200);
+        // (Three rows under the ribbon's lower edge: name (with its colour), stars and look, income.)
+        const name = parts.text(creatureName(species, creature.variant), 36, 0xffffff, w - 200);
         name.anchor.set(0, 0.5);
         name.position.set(-w / 2 + 178, -26);
         const stars = new PIXI.Container();
@@ -577,7 +693,7 @@ export class EggsUi {
         }
         stars.position.set(-w / 2 + 194, 18);
         const tags: string[] = [];
-        if (creature.appearance !== 'normal') tags.push(creature.appearance.toUpperCase());
+        if (creature.appearance !== 'normal') tags.push(capital(creature.appearance));
         if (SIZE_WORD[creature.size]) tags.push(SIZE_WORD[creature.size]);
         const tagLeft = -w / 2 + 178 + stars.width + 30;
         const tag = parts.text(tags.join(' '), 26, LOOK_COLOR[creature.appearance] ?? 0xffffff, w / 2 - 20 - tagLeft);
@@ -590,7 +706,7 @@ export class EggsUi {
         income.position.set(-w / 2 + 222, 64);
         this.reveal.addChild(frame, inner, portrait, name, stars, tag, coin, income);
         if (!placed) {
-            const where = parts.text('BAG', 24, 0xffffff);
+            const where = parts.text('Bag', 24, 0xffffff);
             where.position.set(w / 2 - 60, 64);
             this.reveal.addChild(where);
         }
@@ -600,7 +716,7 @@ export class EggsUi {
             const scale = 0.8, rw = 400, rh = 143 * scale, cy = -h / 2 - 6;
             const ribbon = parts.frame('Title_Ribbon01_Orange', [150, 0, 150, 0], rw, rh, scale);
             ribbon.position.set(-rw / 2, cy - rh / 2);
-            const label = parts.text('NEW!', 46, 0xffffff, rw - 300 * scale + 20);
+            const label = parts.text('New!', 46, 0xffffff, rw - 300 * scale + 20);
             label.position.set(0, cy - rh * 0.06);
             this.reveal.addChild(ribbon, label);
         }
@@ -617,6 +733,14 @@ export class EggsUi {
     }
 
     public openShop(): void { if (!this.panelOpen) this.open(this.shop); }
+
+    /** The Animals panel straight in sell mode (the pen's SELL button). */
+    public openSell(): void {
+        if (this.panelOpen) return;
+        this.open(this.animals);
+        this.sellMode = true;
+        this.fill(this.animals);
+    }
 
     public close(): void {
         const was = this.panelOpen;
@@ -635,9 +759,9 @@ export class EggsUi {
         this.shownCoins = target < this.shownCoins ? target : this.shownCoins + Math.max(1, (target - this.shownCoins) * Math.min(1, delta * 8));
         this.shownCoins = Math.min(this.shownCoins, target);
         this.coins.text.text = formatBalance(Math.floor(this.shownCoins));
-        this.coins.sub.text = s.incomePerSecond > 0 ? `+${formatIncome(s.incomePerSecond)}/s` : '';
+        this.rate.set(`+${formatIncome(s.incomePerSecond)}/s`);
         this.power.text.text = formatBalance(s.power);
-        const canBuy = [s.gearCost, s.trainingCost, s.penCost].some(cost => cost !== undefined && s.coins >= cost);
+        const canBuy = [s.gearCost, s.trainingCost, s.penCost, s.hatchCost, s.coinBoostCost].some(cost => cost !== undefined && s.coins >= cost);
         this.shopBadge.visible = canBuy;
         this.bookBadge.visible = s.save.discovered.length > this.seenSpecies;
         this.shopBadge.scale.set(1 + Math.sin(this.time * 6) * 0.08);
@@ -706,11 +830,15 @@ export class EggsUi {
         const ts = this.hud.toolbarScale;
         this.top.scale.set(ts);
         const tw = width / ts;
-        const pillsWidth = 230 + 20 + 170;
-        this.coins.position.set(tw / 2 - pillsWidth / 2 + 115, 52);
-        this.power.position.set(tw / 2 + pillsWidth / 2 - 85, 52);
+        // (One row: coins, the coins a second, power.)
+        // (480 wide: clear of the settings and wardrobe buttons in the corners on the narrowest phone, 720 across.)
+        const { coins, power, gap } = PILLS, pillsWidth = coins + gap + RatePill.WIDTH + gap + power, left = tw / 2 - pillsWidth / 2;
+        this.coins.position.set(left + coins / 2, 52);
+        this.rate.position.set(left + coins + gap + RatePill.WIDTH / 2, 52);
+        this.power.position.set(left + pillsWidth - power / 2, 52);
         this.goal.position.set(tw / 2, 132);
         this.gift.position.set(66, 196);
+        this.board.position.set(12, 276);
         this.goalRoom = tw / 2 - 124;
         this.fitGoal(1);
         const wide = width > height;
@@ -720,13 +848,13 @@ export class EggsUi {
         const right = width / scale, bottom = (height - inset) / scale, centre = right / 2;
         const actionY = bottom - (wide ? 150 : 130);
         this.actionButton.position.set(right - (wide ? 170 : 140), actionY);
-        // (The side column (100 px buttons, 114 apart, from y 70) ends above the action button's top, with a gap.)
+        // (The side column (100 px buttons with their word, SIDE_STEP apart, from y 70) ends above the action button's top, with a gap.)
         const column = [this.shopButton, this.animalsButton, this.bookButton, this.wardrobeButton, this.rebirthButton].filter(b => b.visible);
         const actionTop = (actionY - 85) * scale;
-        const sideScale = Math.max(0.45, Math.min(ts, (actionTop - 16) / (70 + (column.length - 1) * 114 + 60)));
+        const sideScale = Math.max(0.45, Math.min(ts, (actionTop - 16) / (70 + (column.length - 1) * SIDE_STEP + 80)));
         this.side.scale.set(sideScale);
         const bx = width / sideScale - 64;
-        column.forEach((button, i) => button.position.set(bx, 70 + i * 114));
+        column.forEach((button, i) => button.position.set(bx, 70 + i * SIDE_STEP));
         this.meter.position.set(centre, bottom - (wide ? 140 : 320));
         // (Below the top pills (and their income line), with room for the NEW ribbon above the card.)
         this.reveal.position.set(centre, 112 * ts / scale + 170);
@@ -736,10 +864,15 @@ export class EggsUi {
 
     // ---- parts ----
 
-    private sideButton(color: ButtonColor, icon: string, open: () => void): Button {
+    /** A side button: its icon, and one word under it (as these games all do: no guessing what a picture means). */
+    private sideButton(color: ButtonColor, icon: string, label: string, open: () => void): Button {
         const button = new Button(this.parts, 100, 100, color, color !== 'Gray');
         button.setContent(icon, '', 70);
-        tappable(button, () => { this.host.click(); open(); }, new PIXI.Rectangle(-56, -56, 112, 112));
+        const word = this.parts.text(label, 24, 0xffffff, 118);
+        word.y = SIDE_LABEL_Y;
+        word.eventMode = 'none';
+        button.addChild(word);
+        tappable(button, () => { this.host.click(); open(); }, new PIXI.Rectangle(-56, -56, 112, 136));
         return button;
     }
 
@@ -753,14 +886,16 @@ export class EggsUi {
         return badge;
     }
 
-    private portraitSprite(species: Species, size: number): PIXI.Sprite {
-        const sprite = new PIXI.Sprite(this.portraits.get(species.id) ?? PIXI.Texture.EMPTY);
+    /** A species' picture (in a colour variant: 0, its own), drawn once and kept. */
+    private portraitSprite(species: Species, size: number, variant = 0): PIXI.Sprite {
+        const key = `${species.id}:${variant}`;
+        const sprite = new PIXI.Sprite(this.portraits.get(key) ?? PIXI.Texture.EMPTY);
         sprite.anchor.set(0.5);
         sprite.width = sprite.height = size;
-        if (!this.portraits.has(species.id)) {
-            this.host.portrait(species).then(canvas => {
-                const texture = this.portraits.get(species.id) ?? PIXI.Texture.from(canvas);
-                this.portraits.set(species.id, texture);
+        if (!this.portraits.has(key)) {
+            this.host.portrait(species, variant).then(canvas => {
+                const texture = this.portraits.get(key) ?? PIXI.Texture.from(canvas);
+                this.portraits.set(key, texture);
                 if (!sprite.destroyed) { sprite.texture = texture; sprite.width = sprite.height = size; }
             }).catch(error => this.host.report(error));
         }
@@ -792,61 +927,92 @@ export class EggsUi {
     // ---- shop ----
 
     private shopButtons: { button: Button; cost: () => number | undefined }[] = [];
+    /** The shop's tab (Egg Run: upgrades, auras, trails; elsewhere only upgrades). */
+    private shopTab: 'upgrades' | 'auras' = 'upgrades';
 
     private fillShop(): void {
+        this.shopButtons = [];
+        let top = 0;
+        if (this.host.auras) {
+            this.fillShopTabs();
+            top = 84;
+            if (this.shopTab === 'auras') { this.fillAuras(top); return; }
+        }
         const s = this.sanctuary, b = s.balance;
         const w = this.shop.w - 44;
         const luck = (tier: number) => `${Math.round(boostFor(b, tier, 0) * 100)}%`;
         const tier = s.save.gearTier;
         const nextTreat = tier < TREATS.length ? treatFor(tier + 1) : undefined;
         const run = this.host.gear === 'run';
-        const gearRow = run ? {
-            icon: 'ItemIcon_Star_Gold', title: s.gearCost !== undefined ? `LUCK ${tier} → ${tier + 1}` : `LUCK ${tier}`,
-            now: `RARER EGGS ${luck(tier)}`, next: s.gearCost !== undefined ? luck(tier + 1) : undefined, cost: () => s.gearCost, buy: () => s.buyGear(),
-        } : undefined;
-        const rows: { icon: string | PIXI.Texture; title: string; now: string; next?: string; cost: () => number | undefined; buy: () => unknown }[] = [
-            gearRow ?? {
+        const gearMax = b.gearCosts.length, trainMax = b.trainingCosts.length;
+        type Row = { icon: string | PIXI.Texture; title: string; now: string; next?: string; level: number; max: number; cost: () => number | undefined; buy: () => unknown };
+        const rows: Row[] = [
+            run ? {
+                icon: 'ItemIcon_Star_Gold', title: 'Luck', now: `Rarer eggs ${luck(tier)}`, next: s.gearCost !== undefined ? luck(tier + 1) : undefined,
+                level: tier, max: gearMax, cost: () => s.gearCost, buy: () => s.buyGear(),
+            } : {
                 icon: this.treatTexture(nextTreat ? tier + 1 : tier, () => undefined),
-                title: nextTreat ? `${treatFor(tier).name} → ${nextTreat.name}` : treatFor(tier).name, now: `LUCK ${luck(s.save.gearTier)}`,
-                next: s.gearCost !== undefined ? luck(s.save.gearTier + 1) : undefined, cost: () => s.gearCost, buy: () => s.buyGear(),
+                title: nextTreat ? `${treatFor(tier).name} → ${nextTreat.name}` : treatFor(tier).name, now: `Luck ${luck(tier)}`,
+                next: s.gearCost !== undefined ? luck(tier + 1) : undefined, level: tier, max: gearMax, cost: () => s.gearCost, buy: () => s.buyGear(),
             },
             {
                 icon: run ? this.treatTexture(TREADMILL_PICTURE, () => undefined) : 'ItemIcon_Energy_Blue',
-                title: `${run ? 'TREADMILL' : 'TRAINING'} ${s.save.trainingTier}`, now: `+${s.powerPerRep} PER ${run ? 'STEP' : 'REP'}`,
-                next: s.trainingCost !== undefined ? `+${b.powerPerRep[s.save.trainingTier]}` : undefined, cost: () => s.trainingCost, buy: () => s.buyTraining(),
+                title: run ? 'Treadmill' : 'Training', now: `+${s.powerPerRep} per ${run ? 'step' : 'rep'}`,
+                next: s.trainingCost !== undefined ? `+${b.powerPerRep[s.save.trainingTier]}` : undefined,
+                level: s.save.trainingTier, max: trainMax, cost: () => s.trainingCost, buy: () => s.buyTraining(),
             },
             {
-                icon: 'Icon_Castle', title: `PEN ${s.save.pens}/${b.pens.max}`, now: 'ROOM FOR MORE',
-                next: s.penCost !== undefined ? `${s.save.pens + 1}` : undefined, cost: () => s.penCost, buy: () => s.buyPen(),
+                // (The pen's room: the animals in it now, out of the spots there are.)
+                icon: 'Icon_Castle', title: 'Pen', now: `${s.save.placed.length}/${s.save.pens} animals, room ${s.save.pens}`,
+                next: s.penCost !== undefined ? `${s.save.pens + 1}` : undefined,
+                level: s.save.pens - b.pens.start, max: b.pens.costs.length, cost: () => s.penCost, buy: () => s.buyPen(),
             },
         ];
-        this.shopButtons = [];
+        if (b.hatchSpeed) {
+            const faster = (t: number) => `${Math.round((1 - (1 - b.hatchSpeed!.cut) ** t) * 100)}%`;
+            const t = s.save.hatchTier ?? 0;
+            rows.push({
+                icon: 'Icon_Timer', title: 'Faster eggs', now: `Hatch ${faster(t)} faster`, next: s.hatchCost !== undefined ? faster(t + 1) : undefined,
+                level: t, max: b.hatchSpeed.costs.length, cost: () => s.hatchCost, buy: () => s.buyHatchSpeed(),
+            });
+        }
+        if (b.coinBoost) {
+            const boost = (t: number) => `+${Math.round(t * b.coinBoost!.per * 100)}%`;
+            const t = s.save.coinTier ?? 0;
+            rows.push({
+                icon: 'ItemIcon_Money_Coin', title: 'Coin boost', now: `Coins ${boost(t)}`, next: s.coinBoostCost !== undefined ? boost(t + 1) : undefined,
+                level: t, max: b.coinBoost.costs.length, cost: () => s.coinBoostCost, buy: () => s.buyCoinBoost(),
+            });
+        }
+        // (As dig's upgrades: a row each, its picture, name, now → next, its level's bar, the price.)
         rows.forEach((row, i) => {
             const card = new PIXI.Container();
-            card.position.set(0, 10 + i * 172);
-            const frame = this.parts.frame('CardFrame03_n_Bg', [30, 29, 30, 33], w - 20, 156, 0.8);
+            card.position.set(0, top + 4 + i * ROW_STEP);
+            const frame = this.parts.frame('CardFrame03_n_Bg', [30, 29, 30, 33], w - 20, ROW_H, 0.8);
             frame.position.set(10, 0);
             frame.tint = 0x3f8cff;
-            const inner = this.parts.frame('CardFrame03_n_InnerBg', [18, 18, 18, 18], 124, 124);
-            inner.position.set(26, 16);
+            const inner = this.parts.frame('CardFrame03_n_InnerBg', [18, 18, 18, 18], 70, 70);
+            inner.position.set(20, 9);
             inner.tint = 0x93c2ff;
-            const icon = typeof row.icon === 'string' ? this.parts.sprite(row.icon, 96) : sized(row.icon, 110);
-            icon.position.set(88, 78);
-            const title = this.parts.text(row.title, 34, 0xffffff, 230);
+            const icon = typeof row.icon === 'string' ? this.parts.sprite(row.icon, 56) : sized(row.icon, 64);
+            icon.position.set(55, 44);
+            const title = this.parts.text(row.title, 26, 0xffffff, 290);
             title.anchor.set(0, 0.5);
-            title.position.set(170, 46);
-            const now = this.parts.text(row.next ? `${row.now} → ${row.next}` : row.now, 24, 0xd8e8ff, 250);
+            title.position.set(104, 22);
+            const now = this.parts.text(row.next ? `${row.now} → ${row.next}` : row.now, 19, 0xd8e8ff, 300);
             now.anchor.set(0, 0.5);
-            now.position.set(170, 100);
-            const button = new Button(this.parts, 150, 84, 'Green');
-            button.position.set(w - 100, 78);
+            now.position.set(104, 49);
+            const bar = this.levelBar(row.level, row.max, 300);
+            bar.position.set(104, 72);
+            const button = new Button(this.parts, 132, 64, 'Green');
+            button.position.set(w - 84, 46);
             const cost = row.cost();
             if (cost === undefined) {
                 button.setColor('Gray');
-                button.setContent(undefined, 'MAX', 0, 32);
+                button.setContent(undefined, 'MAX', 0, 26);
                 button.enabled = false;
             } else {
-                button.setContent('Economy_Coin', formatBalance(cost), 44, 30);
+                button.setContent('Economy_Coin', formatBalance(cost), 34, 24);
                 tappable(button, () => {
                     if (!button.enabled) { this.toast('Not enough coins'); return; }
                     // (Where, before buying: the shop's cards are rebuilt by it.)
@@ -854,15 +1020,124 @@ export class EggsUi {
                     const result = row.buy() as { ok: boolean };
                     if (result.ok) {
                         this.host.click();
-                        this.floatText('UP!', 0x9cf08a, at);
+                        this.floatText('Up!', 0x9cf08a, at);
                     }
-                }, new PIXI.Rectangle(-80, -46, 160, 92));
+                }, new PIXI.Rectangle(-68, -36, 136, 72));
                 this.shopButtons.push({ button, cost: row.cost });
             }
-            card.addChild(frame, inner, icon, title, now, button);
+            card.addChild(frame, inner, icon, title, now, bar, button);
             this.shop.content.addChild(card);
         });
-        this.shop.contentHeight = 3 * 172 + 20;
+        this.shop.contentHeight = top + rows.length * ROW_STEP + 16;
+        this.refreshShopButtons();
+    }
+
+    /** A level's bar, as dig's upgrades: a segment a level when they're few (green bought, yellow next, grey to come), one bar when many. */
+    private levelBar(level: number, max: number, width: number): PIXI.Graphics {
+        const g = new PIXI.Graphics();
+        const h = 9, done = 0x5fd35a, next = 0xffd86b, todo = 0x1f2d55;
+        if (max <= 12) {
+            const gap = 3, part = (width - gap * (max - 1)) / max;
+            for (let i = 0; i < max; i++) g.beginFill(i < level ? done : i === level ? next : todo).drawRoundedRect(i * (part + gap), -h / 2, part, h, 3).endFill();
+        } else {
+            g.beginFill(todo).drawRoundedRect(0, -h / 2, width, h, 3).endFill();
+            if (level > 0) g.beginFill(done).drawRoundedRect(0, -h / 2, Math.max(6, width * Math.min(1, level / max)), h, 3).endFill();
+        }
+        return g;
+    }
+
+    /** The shop's tabs across its top: the one open yellow. */
+    private fillShopTabs(): void {
+        const w = this.shop.w - 44;
+        const tabs = [
+            { id: 'upgrades', icon: 'PictoIcon_Power_1', label: 'Upgrades' },
+            { id: 'auras', icon: 'ItemIcon_Star_Gold', label: 'Auras' },
+        ] as const;
+        const tabW = 240, gap = 12;
+        const left = (w - (tabW * tabs.length + gap * (tabs.length - 1))) / 2 + tabW / 2;
+        tabs.forEach((tab, i) => {
+            const on = this.shopTab === tab.id;
+            const button = new Button(this.parts, tabW, 68, on ? 'Yellow' : 'Blue', true);
+            button.setContent(tab.icon, tab.label, 36, 24);
+            button.position.set(left + i * (tabW + gap), 40);
+            if (!on) tappable(button, () => {
+                this.host.click();
+                this.shopTab = tab.id;
+                this.shop.setScroll(0);
+                this.refreshOpen();
+            });
+            this.shop.content.addChild(button);
+        });
+    }
+
+    /** An aura's swatch, as the wardrobe draws it: one colour a disc, several a gradient disc; a white rim. */
+    private auraSwatch(colors: readonly string[], radius: number): PIXI.Graphics {
+        const g = new PIXI.Graphics();
+        if (colors.length > 1) {
+            const steps = 40;
+            for (let step = 0; step < steps; step++) {
+                const t = step / (steps - 1) * (colors.length - 1);
+                const k = Math.min(colors.length - 2, Math.floor(t));
+                const start = PIXI.utils.hex2rgb(PIXI.utils.string2hex(colors[k]));
+                const end = PIXI.utils.hex2rgb(PIXI.utils.string2hex(colors[k + 1]));
+                const color = PIXI.utils.rgb2hex(start.map((value, i) => value + (end[i] - value) * (t - k)));
+                const y = -radius + step * radius * 2 / steps;
+                const half = Math.sqrt(Math.max(0, radius ** 2 - (y + radius / steps) ** 2));
+                g.beginFill(color).drawRect(-half, y, half * 2, radius * 2 / steps + 0.5).endFill();
+            }
+            g.lineStyle(3, 0xffffff, 0.9).drawCircle(0, 0, radius);
+        } else g.lineStyle(3, 0xffffff, 0.9).beginFill(PIXI.utils.string2hex(colors[0] ?? '#ffffff')).drawCircle(0, 0, radius).endFill();
+        return g;
+    }
+
+    /**
+     * The auras (the character package's), as the wardrobe shows them: cards three a row, framed green (worn), blue
+     * (owned) or grey (not yet, with a lock), the colour swatch, name, speed, and the price / WEAR / ON button.
+     */
+    private fillAuras(top: number): void {
+        const w = this.shop.w - 44;
+        const cards = this.host.auras?.() ?? [];
+        const columns = 3, gap = 10, side = 12;
+        const cw = (w - side * 2 - gap * (columns - 1)) / columns, ch = 214;
+        cards.forEach((aura, i) => {
+            const card = new PIXI.Container();
+            // (Centred: the parts' frames are drawn round their middle.)
+            card.position.set(side + cw / 2 + (i % columns) * (cw + gap), top + 8 + ch / 2 + Math.floor(i / columns) * (ch + gap));
+            const face = this.parts.frame(`ItemFrame02_Single_${aura.worn ? 'Green' : aura.owned ? 'Blue' : 'Gray'}`, [25, 27, 25, 27], cw, ch);
+            if (!aura.owned) face.tint = 0xaaaabb;
+            const swatch = this.auraSwatch(aura.colors, 34);
+            swatch.y = -48;
+            swatch.alpha = aura.owned ? 1 : 0.75;
+            const title = this.parts.text(aura.label, 22, 0xffffff, cw - 20);
+            title.y = 6;
+            const speed = this.parts.text(`+${Math.round(aura.speed * 100)}% speed`, 20, 0x9cf08a, cw - 20);
+            speed.y = 34;
+            const button = new Button(this.parts, cw - 20, 52, aura.worn ? 'Blue' : 'Green', true);
+            button.y = ch / 2 - 36;
+            if (aura.worn) button.setContent(undefined, 'ON', 0, 24);
+            else if (aura.owned) button.setContent(undefined, 'WEAR', 0, 24);
+            else {
+                button.setContent('Economy_Coin', formatBalance(aura.price), 30, 22);
+                this.shopButtons.push({ button, cost: () => aura.price });
+            }
+            const corner = this.parts.sprite(aura.worn ? 'Icon_Check03_l' : 'Icon_Lock01_l', 30);
+            corner.position.set(cw / 2 - 22, -ch / 2 + 22);
+            corner.visible = aura.worn || !aura.owned;
+            tappable(button, () => {
+                if (this.shop.dragged) return;
+                if (!aura.owned && !button.enabled) { this.toast('Not enough coins'); return; }
+                const at = button.toGlobal(new PIXI.Point(0, -34));
+                this.host.click();
+                void this.host.aura?.(aura.id).then(result => {
+                    if (result === 'poor') this.toast('Not enough coins');
+                    if (result === 'done' && !aura.owned) this.floatText(`+${Math.round(aura.speed * 100)}% speed!`, 0x9cf08a, at);
+                    this.refreshOpen();
+                });
+            }, new PIXI.Rectangle(-(cw - 20) / 2, -28, cw - 20, 56));
+            card.addChild(face, swatch, title, speed, button, corner);
+            this.shop.content.addChild(card);
+        });
+        this.shop.contentHeight = top + 8 + Math.ceil(cards.length / columns) * (ch + gap) + 8;
         this.refreshShopButtons();
     }
 
@@ -912,7 +1187,7 @@ export class EggsUi {
         const rank = (c: Creature) => s.isPlaced(c.id) ? 2 : s.isFollowing(c.id) ? 1 : 0;
         const creatures = [...s.save.creatures].sort((a, b) => rank(b) - rank(a) || s.incomeOf(b) - s.incomeOf(a) || a.caught - b.caught);
         if (!creatures.length) {
-            const empty = this.parts.text('THROW TO FIND ANIMALS', 30, 0xd8e8ff);
+            const empty = this.parts.text('Bring eggs home to find animals!', 30, 0xd8e8ff);
             empty.position.set(w / 2, 200);
             this.animals.content.addChild(empty);
         }
@@ -930,7 +1205,7 @@ export class EggsUi {
         const species = s.species(c.species)!;
         const card = new PIXI.Container();
         const frame = this.parts.frame(RARITY_FRAME[species.rarity], [25, 28, 25, 27], w, h, 0.9);
-        const portrait = this.portraitSprite(species, w * 0.8);
+        const portrait = this.portraitSprite(species, w * 0.8, c.variant);
         portrait.y = -16;
         card.addChild(frame, portrait);
         if (c.appearance !== 'normal') {
@@ -1011,7 +1286,7 @@ export class EggsUi {
         const s = this.sanctuary, b = s.balance;
         const w = this.rebirthPanel.w - 44;
         const c = this.rebirthPanel.content;
-        const count = this.parts.text(s.save.rebirths ? `REBIRTHS: ${s.save.rebirths}` : 'START AGAIN, STRONGER', 30, 0xffd23f);
+        const count = this.parts.text(s.save.rebirths ? `Rebirths: ${s.save.rebirths}` : 'Start again, stronger!', 30, 0xffd23f);
         count.position.set(w / 2, 30);
         c.addChild(count);
         // (The gains: now → after.)
@@ -1057,11 +1332,11 @@ export class EggsUi {
                 c.addChild(picture);
             });
         };
-        const resets = this.parts.text('RESETS', 24, 0xff9a9a);
+        const resets = this.parts.text('Resets', 24, 0xff9a9a);
         resets.anchor.set(1, 0.5);
         resets.position.set(w - 20, 280);
         row(280, false, ['Economy_Coin', 'treat', 'ItemIcon_Energy_Blue', 'Icon_Lock03']);
-        const keeps = this.parts.text('KEEPS', 24, 0x9cf08a);
+        const keeps = this.parts.text('Keeps', 24, 0x9cf08a);
         keeps.anchor.set(1, 0.5);
         keeps.position.set(w - 20, 360);
         row(360, true, ['PictoIcon_Paw', 'Icon_Castle', 'ItemIcon_Book_1_Purple']);
@@ -1080,14 +1355,14 @@ export class EggsUi {
         text.position.set(90 + barWidth / 2, 460);
         c.addChild(back, fill, icon, text);
         this.rebirthBar = { fill, text, width: barWidth - 8 };
-        if (!s.rebirthOpen) text.text = `OPEN ${last?.name.toUpperCase() ?? ''}`;
+        if (!s.rebirthOpen) text.text = `Open ${last?.name ?? ''}`;
         const go = new Button(this.parts, 300, 110, 'Purple');
         go.setContent('PictoIcon_Refresh_1', 'REBIRTH', 56, 38);
         go.position.set(w / 2, 570);
         tappable(go, () => {
             const result = s.rebirth();
             if (result.ok) { this.host.click(); this.close(); return; }
-            this.toast(result.reason === 'locked' ? `OPEN ${last?.name.toUpperCase() ?? ''} FIRST` : 'NOT ENOUGH COINS');
+            this.toast(result.reason === 'locked' ? `Open ${last?.name ?? ''} first` : 'Not enough coins');
         }, new PIXI.Rectangle(-155, -60, 310, 120));
         c.addChild(go);
         this.rebirthGo = go;
@@ -1122,7 +1397,7 @@ export class EggsUi {
             const band = this.parts.frame('PanelFrame03_Bg', [0, 8, 0, 4], w - 20, 56);
             band.position.set(10, y);
             band.tint = 0x34365a;
-            const title = this.parts.text(biome.name.toUpperCase(), 30, 0xffffff);
+            const title = this.parts.text(biome.name, 30, 0xffffff);
             title.anchor.set(0, 0.5);
             title.position.set(30, y + 28);
             const have = list.filter(sp => s.save.discovered.includes(sp.id)).length;
@@ -1139,11 +1414,12 @@ export class EggsUi {
             list.forEach((sp, i) => {
                 const known = s.save.discovered.includes(sp.id);
                 const card = new PIXI.Container();
-                const frame = this.parts.frame(known ? RARITY_FRAME[sp.rarity] : 'ItemFrame02_Single_Gray', [25, 28, 25, 27], cw - 12, ch - 12, 0.9);
+                // (Its rarity's colour even before it's found, as these games show it: you see what's rare and still to find.)
+                const frame = this.parts.frame(RARITY_FRAME[sp.rarity], [25, 28, 25, 27], cw - 12, ch - 12, 0.9);
                 const portrait = this.portraitSprite(sp, (cw - 12) * 0.78);
                 portrait.y = -12;
                 if (!known) { portrait.tint = 0x0b0f1a; portrait.alpha = 0.85; }
-                const label = this.parts.text(known ? sp.name.toUpperCase() : '???', 20, known ? 0xffffff : 0xb8c2cc, cw - 24);
+                const label = this.parts.text(known ? sp.name : '???', 20, 0xffffff, cw - 24);
                 label.y = ch / 2 - 30;
                 card.addChild(frame, portrait, label);
                 card.position.set(10 + (i % columns) * cw + cw / 2, y + Math.floor(i / columns) * ch + ch / 2);
@@ -1154,7 +1430,7 @@ export class EggsUi {
         // (The next species milestone and its fixed reward.)
         const next = b.milestones.find(m => m.rule.kind === 'species' && !s.save.milestones.includes(m.id));
         if (next && next.rule.kind === 'species') {
-            const line = this.parts.text(`FIND ${next.rule.count}: +${formatBalance(next.coins)}`, 30, 0xffd23f);
+            const line = this.parts.text(`Find ${next.rule.count}: +${formatBalance(next.coins)}`, 30, 0xffd23f);
             line.position.set(w / 2 + 20, y + 26);
             const coin = this.parts.sprite('Economy_Coin', 40);
             coin.position.set(w / 2 - line.width / 2 - 10, y + 26);

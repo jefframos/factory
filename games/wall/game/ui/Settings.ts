@@ -140,7 +140,7 @@ export class SettingsPanel extends PIXI.Container {
 
     /** The phone app: it can say what the ads have been doing, and the data can be reset. */
     private get inApp(): boolean {
-        return !!PlatformHandler.instance.platform?.diagnostics;
+        return !!PlatformHandler.instance.platformIfReady?.diagnostics;
     }
 
     public setOpen(open: boolean): void {
@@ -261,7 +261,7 @@ export class SettingsPanel extends PIXI.Container {
     /** The last of the platform's lines, newest at the bottom. */
     private updateConsole(): void {
         if (!this.consoleText) return;
-        const lines = PlatformHandler.instance.platform?.diagnostics?.() ?? [];
+        const lines = PlatformHandler.instance.platformIfReady?.diagnostics?.() ?? [];
         const shown = lines.slice(-CONSOLE.lines).join('\n') || '(nothing yet)';
         if (shown === this.shownLines) return;
         this.shownLines = shown;

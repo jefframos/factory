@@ -32,7 +32,7 @@ let nextMark = 0;
 function sendPlaying(on: boolean): void {
     if (on === playing) return;
     playing = on;
-    const platform = PlatformHandler.instance.platform;
+    const platform = PlatformHandler.instance.platformIfReady;
     void (on ? platform?.gameplayStart() : platform?.gameplayStop())?.catch?.(() => undefined);
 }
 
@@ -82,7 +82,7 @@ export const AntEvents = {
     levelEnd(number: number, won: boolean, seconds: number): void {
         measure('level', number, won ? 'complete' : 'fail');
         measure('level-time', number, bucket(seconds));
-        if (won) void PlatformHandler.instance.platform?.happyTime()?.catch?.(() => undefined);
+        if (won) void PlatformHandler.instance.platformIfReady?.happyTime()?.catch?.(() => undefined);
     },
 
     levelRetry(number: number): void {

@@ -188,6 +188,15 @@ Measured payoff in the meadow (4,000 rolls each):
   2. It wobbles and hatches (0.55 s).
   3. The camera stays on the animal (1.7 s + 1 s in Egg Run, `RUN.revealLinger`) while the reveal card shows (2.2 s + 1 s).
   4. The animal then wanders off with the rest.
+- **Hatching on a timer (phase2b, `incubate`):** a delivered egg doesn't hatch at once.
+  - It hops onto a straw spot inside the pen's gate (8 spots, `RUN.incubator`) under a countdown ring.
+  - Its timer by size: tiny 6 s, normal 8 s, giant 15 s, colossal 25 s, super egg 40 s. The save's very first egg takes 3 s.
+  - When ready, "Egg Ready!" floats over it in place of the ring, the egg shakes, and the guide's arrows lead back to it ("Egg ready! Go hatch it!").
+  - After the hatch, the new animal's rarity, name and coins a second float over it for 3.6 s (`hatchTag`).
+  - Walking up to it (1.3 m) hatches it with the usual hatch and reveal, and the animal joins the pen. Not while carrying an egg, hanging, or with a panel open.
+  - The delivery's speed is paid when the egg comes home; the animal, its coins and its discovery come at the hatch.
+  - The timer is real time and saved (`incubating` in the save), so eggs left waiting are ready when you come back.
+  - With all 8 spots taken, an egg hatches at once as before. Older presets always hatch at once.
 - **Quick repeats:** a repeat hatch is shorter: a species you already have, normal look, tiny or normal size. The egg drops in 0.35 s, hatches in 0.35 s, and the camera and card stay 0.6 s, so the camera is back after 1.3 s. New species, special looks and giant or colossal eggs always get the full reveal. (Baseline: always the full reveal.)
 - **What a delivery gives (speed, paid only when the egg is in the pen):**
 
@@ -277,25 +286,40 @@ The first two eggs (the Bunny, then the first chase) pay about 48 speed together
 - **Offline:** while away you earn 25% of your income, for up to 2 hours.
 - **Selling:** an animal sells for 5 × its income × look × size. The last one of a species asks for confirmation; protected animals can't be sold.
 
-| Meadow | /s | Forest | /s | Jungle | /s |
+| Meadow (8) | /s | Forest (12) | /s | Jungle (12) | /s |
 |---|---|---|---|---|---|
 | Bunny (common) | 1 | Caterpillar (common) | 5 | Parrot (common) | 25 |
 | Chick (common) | 1 | Bee (common) | 5 | Monkey (common) | 25 |
+| Penguin (common) | 1 | Crab (common) | 5 | Sunset Parrot (common) | 27 |
 | Cat (uncommon) | 1.5 | Beaver (uncommon) | 7.5 | Koala (uncommon) | 38 |
 | Dog (uncommon) | 1.5 | Hog (uncommon) | 7.5 | Panda (uncommon) | 38 |
-| Pig (rare) | 2.5 | Fox (rare) | 12 | Tiger (rare) | 60 |
-| Cow (epic) | 4 | Deer (epic) | 20 | Giraffe (epic) | 100 |
-| Royal Bunny (legendary) | 7 | Pirate Hog (legendary) | 35 | King Panda (legendary) | 175 |
+| Pig (rare) | 2.5 | Polar Bear (uncommon) | 7.5 | Elephant (uncommon) | 40 |
+| Cow (epic) | 4 | Fox (rare) | 12 | Tiger (rare) | 60 |
+| Royal Bunny (legendary) | 7 | Ember Fox (rare) | 14 | Lion (rare) | 65 |
+| | | Deer (epic) | 20 | Giraffe (epic) | 100 |
+| | | Frost Deer (epic) | 24 | Candy Elephant (epic) | 110 |
+| | | Pirate Hog (legendary) | 35 | King Panda (legendary) | 175 |
+| | | Queen Bee (legendary) | 40 | Fire Lion (legendary) | 190 |
 
-There are 21 species, and the rarer ones wear hats. Each biome earns about 5 times more than the one before.
+There are 32 species: meadow 8, then 12 a biome, rows of four in the Index (a bigger biome later adds four more). The rarer ones wear hats. Some reuse a model in their own bright colours, taller the rarer they are (`scale`: 1.1 to 1.3). Each biome earns about 5 times more than the one before.
+
+- **Colour variants (Egg Run):** besides its own colours, each species has three more (e.g. White, Blue, Black Bunny), rolled on every catch: 60 / 25 / 11 / 4%, leaning rarer with luck. They earn and sell × 1, 1.25, 1.6, 2.5. The panda, King Panda, penguin and polar bear have only their own, because their bodies use the eyes' colours. The name shows the colour (the reveal card, the hatch tag).
 
 ### Shop (SHOP stand)
+- **Opening it:** a green circle on the floor in front of the vendor; stand in it a moment and the shop opens. The stall has a collider. The vendor's look is fixed (`HUB.shop.vendorSeed`).
+- **Tabs:** Upgrades (the rows below) and Auras (cards, three a row).
+- **Upgrade rows (as dig's):** picture, name, now → next, a level bar (a segment a level: green bought, yellow next, grey to come; one long bar for the pen's 26 levels) and the price. All five fit without scrolling.
+- **Pen sign and row:** animals in the pen out of its spots (2/8), not spots out of the most (was 8/30, which read as animals).
+
 | Row | What | Costs |
 |---|---|---|
 | LUCK | +0.08 luck per tier (gear tier) | 100, 500, 2K, 7K, 25K, 90K, 320K, 1.1M, 3.5M (tiers 2 to 10) |
 | TREADMILL | see section 6 | see section 6 |
-| PEN | +1 spot: 4 to start, 30 at most | 100 (baseline 150), 350, 800, 1.8K, 4K, 8K, 16K, 32K, 65K, 130K, 250K, 450K, 800K, 1.4M, 2.4M, 4M, 6M, 9M, 13M, 19M, 27M, 38M, 52M, 70M, 95M, 125M |
+| PEN | +1 spot: 4 to start, 30 at most. The best animal in storage moves into the new spot at once |
+| FASTER EGGS | Each level: the hatch wait × 0.88 (8 levels: 64% faster). Only with a hatch timer | 250, 800, 2.5K, 7K, 20K, 60K, 180K, 500K |
+| COIN BOOST | Each level: +10% of all coin income (10 levels: +100%) | 400, 1.2K, 3.5K, 10K, 28K, 80K, 220K, 600K, 1.6M, 4M | 100 (baseline 150), 350, 800, 1.8K, 4K, 8K, 16K, 32K, 65K, 130K, 250K, 450K, 800K, 1.4M, 2.4M, 4M, 6M, 9M, 13M, 19M, 27M, 38M, 52M, 70M, 95M, 125M |
 
+- **Pen full:** walk into your pen with every spot taken and the big button turns red, **SELL** (a toast says "Pen full! Sell animals or buy more room" once a visit). It opens the Animals panel already in sell mode. Not while carrying an egg.
 - **Collection limit:** you can own 60 animals in all. Those that don't fit in the pen wait in storage, and the Animals panel moves them.
 
 ### Shoe stands (back of the hub)
@@ -305,13 +329,28 @@ There are 21 species, and the rarer ones wear hats. Each biome earns about 5 tim
 - **Each pair owned: +3% run speed, permanently** (rebirths included). There are up to 13 pairs, so +39% at most.
 - **Sign:** SHOES, 6.2 m up behind the stands (was 3.6 m, hidden behind the shoe pictures).
 
+### Auras (the shop's Auras tab)
+The character package's own auras (the wardrobe's aura items: its trails, sparkles, embers, confetti and glow), drawn by the package's `Aura` as in lava. The shop sells them for coins, through the wardrobe's purchase (as the shoe stands), so they're owned and worn in the wardrobe save and kept through rebirth. One worn at a time; it makes you faster: speed × (1 + its bonus). The card's frame shows the rarity; the button shows the price, WEAR (owned) or ON (worn: tap to take it off).
+
+| Aura | Rarity | Speed | Price |
+|---|---|---|---|
+| Sunset trail | common | +3% | 500 |
+| Ocean trail | uncommon | +5% | 1.5K |
+| Starlight | uncommon | +7% | 5K |
+| Embers | rare | +10% | 15K |
+| Candy swirl | rare | +13% | 40K |
+| Aurora trail | epic | +16% | 100K |
+| Confetti | epic | +20% | 250K |
+| Galaxy glow | legendary | +25% | 600K |
+| Rainbow trail | mythical | +30% | 1.5M |
+
 ### The bin (on the screen's right from the start view, past the pen's front corner, x −7.5, z 10.1: off the way home to the gate)
 - A trash can (library3d City2 `Trash_Can_03`, 1.25 m tall). While you carry an egg, a red ring marks its spot (1.7 m).
 - In the ring with an egg, the button turns red: **THROW EGG**. The first press asks (**SURE?**, with a tick); a second press within 3 s throws the egg away. Walking off cancels. On a keyboard Space presses it, so a single jump never throws an egg away.
 - The egg goes back in its nest, as it was, and nothing is paid. Any chasing guardian gives up.
 
 ### Wardrobe
-Clothes come from the character package: the free items are free, the rest cost one rewarded ad each. Coins don't buy clothes, except the shoes on the stands.
+Clothes come from the character package: the free items are free, the rest cost one rewarded ad each. Coins don't buy clothes, except the shoes on the stands. The wardrobe's Aura tab is hidden here: auras are bought and worn in the shop (the same wardrobe items).
 
 ## 8. Pets (followers)
 
@@ -329,7 +368,7 @@ The look multiplies that bonus: golden ×1.5, crystal ×2, rainbow ×3.
 ## 9. Rebirth
 
 - **When:** available once the jungle is open, for 1.5M coins. Each rebirth after that costs 3 times more (4.5M, 13.5M, and so on).
-- **Resets:** coins, power (speed), luck tier, treadmill tier and the opened biomes.
+- **Resets:** coins, power (speed), luck tier, treadmill tier, faster eggs, coin boost and the opened biomes.
 - **Keeps:** all animals, pen spots, pets, the Book, shoes and clothes.
 - **Gives:** +0.5 to the coin multiplier, +0.25 to the power multiplier, and +1 pet slot.
 - **After a rebirth:** you return to the spawn point if you were in the lane, and the guide only shows the next biome's speed.
@@ -364,7 +403,8 @@ The look multiplies that bonus: golden ×1.5, crystal ×2, rainbow ×3.
 | Forest open | 100 |
 | 12 species | 1,500 |
 | Jungle open | 1,000 |
-| All 21 species | 20,000 |
+| 24 species | 20,000 |
+| All 32 species | 60,000 |
 
 ## 11. Guide (tutorial)
 
@@ -383,9 +423,30 @@ The guide resumes from the save. Each step shows a banner, and the steps that ne
 
 ## 12. The world around you
 
+- **Each biome its own ground (`BIOME_PLANS`):** Meadow 40 m, Forest 48 m, Jungle 56 m, each laid out differently. Meadow: jump course left, tower right, steps (top nest) right. Forest, the other way round: steps and top nest left, jump course right and deeper, tower left. Jungle: tower early on the right, jump course deep in left of the middle, steps right. Nests, lava pools and climbing heights per biome.
+- **Lava gaps between biomes (`RUN.gap`):** the next biome starts 1.4 m on, and the gap is lava: jump it. The gate stands at its near edge (a locked biome stops you before the lava). Stepping in sends you home, the egg back in its nest. A 2.2 m stone bridge runs along the right-hand wall for heavy eggs (colossal: no jump; giant: 65%). Made-up players hop over it. The lava's surface has a vertex every few metres, so it bends with the ground (one quad sank under the grass). The biome's name sign hangs over the lane above it.
+
+- **Rivals (phase2b, `rivals`; `RIVALS` in EggsConfig):** four made-up players who stay the whole visit, in place of the passers-by below.
+  - **Bigger hub:** with rivals the hub runs from x −28 to 30 and back to z −56 (was −28 to 16.5, back to −24.5), with the same front fence. Launch keeps the old hub.
+  - **Pens down both sides:** every pen looks like the player's: 15 × 18 m, the same floor, fence and sign. Each sign shows the owner's name over a count: "YOU" with your spots (e.g. 3/10), or a rival's name with the animals they've hatched.
+    - Your side (screen right): your pen at the front, then two rival pens behind it (middles at z −20.5 and −40.5).
+    - The other side: the shop and treadmill at the front as before, then two rival pens (x 14). Their gates face the middle aisle (x 1).
+  - **Shoes:** the stands moved to the open field beside the shop and treadmill (screen left from the start): 3 rows of 4 from x 14.5, z −6 to 3, with their sign behind at z −9.
+  - **The aisle:** the rivals walk to and from the lane along it.
+  - **Giant scoreboard** at the back of the aisle (x 1, z −52), 14 × 9 m on two posts, facing the lane so it's seen when coming home. It shows the same TOP SPEED ranking as the HUD's board: medals for the top three, the player's row green, aura dots.
+  - **Big animals:** their eggs go to their own pen, sit there 4 s shaking, then hatch into a giant or colossal animal. A better rival gets colossal ones more often, and special looks too. A pen shows its 6 biggest animals (3 on phones), and each rival starts with 1 to 4.
+  - **Skill and speed:** the skills are ×0.7, ×1, ×1.35 and ×1.8.
+    - Their speed starts at the player's speed × skill + 15.
+    - They earn 6 × skill per egg home and 1.2 × skill a second on the treadmill.
+    - They run at 4.5 m/s × runSpeed(their speed) × 0.75, so better players are faster.
+    - They're caught on 40% ÷ skill of trips, and they go for an egg 80% of the time, otherwise the treadmill or their pen.
+  - **Scoreboard** (top left, under the gift, "TOP SPEED"): everyone by speed, the player's row in green, refreshed twice a second. Climbing a place shows a toast ("YOU'RE #2!", "YOU'RE THE FASTEST!").
+  - **Auras:** the three best-placed rivals wear one: gold for 1st, purple for 2nd, blue for 3rd. It's a glowing disc, a column of light and rising sparkles, and the 1st's is bigger. The scoreboard marks them with a dot in that colour. The player has no aura.
+
 - **Fake players:** up to 3 at once (2 on phones). One arrives every 4 to 12 s and stays 60 to 150 s.
   - **Look:** random outfits, a name tag (visible within 22 m), and 1 to 3 pets (1 to 2 on phones), sometimes golden or giant.
   - **What they do:** they visit the shop, the treadmill (where they run on it), and the pen. They never collide with you.
+  - **Not stuck (fake players and rivals):** each walks its own line (noise on the lane mouth and nest stops, its own pace ± 12%). Boxes that touch once padded (the stairs, the pillar course) are gone round as one, and never the box it's walking into. If one gets no nearer where it's going for 5 s (`FAKE_PLAYERS.stuck`), it shrinks away and pops up at the hub, as a caught one does (a leaving one just goes).
   - **Egg trips (Egg Run):** more than half the time they walk down the lane to a ground nest, take its egg (a real one, so it refills 4 s later), and carry it in both arms to the pen, where it goes in. They never take the super egg, the first animal, the first chase's egg, an egg up the steps, or any egg within 12 m of you. About a third are caught on the way home: they vanish with the egg and turn up at the hub with nothing, as you would. (Before: they swung at the throw pad as in Launch.)
 - **Vendor:** stands behind the SHOP counter.
 - **Ads:**
@@ -414,6 +475,10 @@ The guide resumes from the save. Each step shows a banner, and the steps that ne
 | `eggLabels` | The label over the nearest egg |
 | `guardianAbilities` | The deer's charge and the tiger's pounce |
 | `superBeam` | The super egg's beam of light and sparkles |
+| `hatchTag` | The new animal's rarity, name and coins floating up after its hatch |
+| `rivalAuras` | The top three rivals' auras |
+| `playerAura` | The aura you wear (the character package's) |
+| `rarityGlow` | The rim of light round rare, epic, legendary and mythical animals |
 
 The dev panel can also add coins (+1,000 or +1M) and power (+25), open every biome, give the next gift now, reset the save, and switch the game type.
 
@@ -424,13 +489,17 @@ The **Egg Run preset** panel has:
 
 ## 14. Loading and smoothness
 
+**Loading screen:** the core `HtmlLoader`, as the other games (`loader.config.ts`: sky blue to meadow green, a golden bar), up from the first line. Its bar moves at each load step (platform, assets, character) and it fades once the first frame is ready, or on a load error.
+
 The first frame needs only the hub, the character and the meadow. Everything else is prepared in the background, a piece at a time, so nothing is built mid-play:
 - **Animals:** the models for every species in the open biomes and the next one.
 - **Reveal pictures:** each species' card picture, drawn ahead because drawing it reads back from the GPU and would stall the reveal.
 - **Eggs:** each species' egg textures, and one egg of each look with its shaders compiled.
 - **When a biome opens:** the warm-up runs again for the biome after it.
-- **Guardians:** all are made at the start, hidden until their biome opens, with their textures uploaded and shaders compiled. The red outline uses one shader for all guardians.
-- **Fake players:** each one is fully prepared before they walk in.
+- **Guardians:** made after the first frame (after the first catch's animal), only for the open biomes and the next; a later biome's when the one before opens. Hidden until their biome opens, textures uploaded and shaders compiled. The red outline uses one shader for all guardians.
+- **Waited for before the first frame (only):** the two UI atlases with the font (woff2, 96 kB; was a 420 kB TTF), nature.glb, the character, the save. Egg Run fetches the treats (foods.glb) only when the shop first pictures one; Launch still waits for them.
+- **Split from the main script:** the first visit's boy/girl choice (with gsap), started after the first frame, and the `?dev` overlay. Main script 1,862 → 1,731 kB (542 → 497 kB gzipped).
+- **Fake players and rivals:** none come until the first catch's animal and the guardians have loaded (or 8 s, `FAKE_PLAYERS.beginBy`). Then one at a time, `rivalEvery` 1 s apart, each fully loaded and prepared before it pops in; a rival's pen animals appear as they load.
 
 ## 15. Analytics events
 

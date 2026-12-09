@@ -8,7 +8,6 @@ import * as PIXI from 'pixi.js';
 import { bakedIcon } from 'core/ui/BakedIcon';
 import gsap from 'gsap';
 import { Game } from 'core/Game';
-import PlatformHandler from 'core/platforms/PlatformHandler';
 import { WallAudio } from '../audio/WallAudio';
 import { Gameplay } from '../ads/Gameplay';
 import { WallAnalytics } from '../analytics/WallAnalytics';
@@ -222,7 +221,8 @@ export class Wardrobe extends PIXI.Container {
         }
         if (state !== 'video' || this.watching) return false;
         this.watching = true;
-        void Gameplay.watchVideo().then((watched) => {
+        // (No video shown on its card where there are none: it's had for nothing, as in a build without ads.)
+        void (Gameplay.videos === 'off' ? Promise.resolve(true) : Gameplay.watchVideo()).then((watched) => {
             this.watching = false;
             WallAnalytics.look(slot, item.id, watched ? 'unlocked' : 'no-video');
             if (!watched) {
@@ -399,7 +399,7 @@ function setArt(art: PIXI.Sprite, texture: PIXI.Texture): void {
 /** A card's price: money on gold (grey: not enough), or a video's. */
 export function costStrip({ price, video: forVideo, can }: Cost, width = CARD.width - 24, y = CARD.height / 2 - 32): PIXI.Container {
     // (A build without ads gives the video ones for nothing, so no video icon on them.)
-    const video = forVideo && PlatformHandler.ENABLE_VIDEO_ADS;
+    const video = forVideo && Gameplay.videos === 'on';
     const made = new PIXI.Container();
     // (The pack's glossy button: pink for a video, yellow to buy, dark when it can't be.)
     const back = button(video ? 'Pink' : can ? 'Yellow' : 'DarkGray', width, 40);

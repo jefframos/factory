@@ -50,6 +50,21 @@ export interface IPlatformConnection {
     getLanguage?(): Promise<string>;
 
     /**
+     * Set by the game: called the moment an ad really starts playing (after its request, which may come to nothing). A
+     * platform that calls it lets the game mute then, as CrazyGames asks, rather than at the request; one that never does
+     * leaves `reportsAdStart` unset, and the game mutes at the request as before.
+     */
+    onAdStarted?: () => void;
+    /** This platform calls onAdStarted. */
+    readonly reportsAdStart?: boolean;
+    /** Whether an ad blocker is in the way (CrazyGames: SDK.ad.hasAdblock). */
+    hasAdblock?(): Promise<boolean>;
+    /** How far through the game the player is, 0-100; 100 only at a real end (CrazyGames: game.reportGameCompletedPercentage). */
+    reportProgress?(percent: number): void;
+    /** What's going on in the game, sent with the player's feedback reports (CrazyGames: game.setGameContext); undefined clears it. */
+    setGameContext?(context: Record<string, string | number | boolean> | undefined): void;
+
+    /**
      * Sends one analytics event — (category, what, action), e.g. ('level', '1', 'start'). Only
      * ever called through PlatformHandler.measure(), which has already cleaned the values (see
      * its own doc). Optional: a platform without an analytics API just doesn't implement it.

@@ -15,7 +15,7 @@
 
 import * as THREE from 'three';
 import type { CharacterInstance } from '../../character/packs/types';
-import type { Refusal, Sanctuary } from '../simulator/domain/Sanctuary';
+import type { Incubating, Refusal, Sanctuary } from '../simulator/domain/Sanctuary';
 import type { Resolved } from '../simulator/domain/resolve';
 import type { Creature } from '../simulator/domain/Sanctuary';
 import { createAnimal, disposeEgg, eggMesh, type AnimalView } from './world/Animals';
@@ -25,8 +25,9 @@ import crownUrl from '../../character/packs/block/assets/hats/Crown.glb?url';
 import binUrl from '../assets/models/bin.glb?url';
 import type { BiomeStrip, World } from './world/World';
 import { detour } from './world/Detour';
-import { EGGS_FX, HUB, RUN, type GuardianAbility } from './EggsConfig';
-import { carryFor, deliveryPower, superEggFor, type RunPreset } from '../simulator/variants/eggrunPresets';
+import { disposeLabel, worldLabel } from './world/WorldLabel';
+import { EGGS_FX, HUB, RUN, planFor, stepsFor, type GuardianAbility } from './EggsConfig';
+import { carryFor, deliveryPower, incubateSeconds, superEggFor, type RunPreset } from '../simulator/variants/eggrunPresets';
 
 export interface EggRunHost {
     /** The player's feet. */
@@ -38,8 +39,11 @@ export interface EggRunHost {
     /** A guardian touched the player, or they stepped into lava: send them home (`biome`: where; `carrying`: an egg went
      *  back to its nest). */
     caught(biome: string, carrying: boolean, by: 'guardian' | 'lava'): void;
-    /** An egg came home (settled): it leaves the player's hands at `at`; `power` was paid for it (the preset's rewards). */
-    delivered(creature: Creature, isNew: boolean, egg: THREE.Group, at: THREE.Vector3, run: DeliveryInfo): void;
+    /** An egg came home: it leaves the player's hands at `at`; `power` was paid for it (the preset's rewards). `creature`:
+     *  settled, to hatch now; undefined: set down to hatch on a timer (the preset's `incubate`; `hatch` comes later). */
+    delivered(creature: Creature | undefined, isNew: boolean, egg: THREE.Group, at: THREE.Vector3, run: DeliveryInfo): void;
+    /** A waiting egg is ready and the player came to it: hatch it now, where it stands (`at`). */
+    hatch(creature: Creature, isNew: boolean, egg: THREE.Group, at: THREE.Vector3, isSuper: boolean): void;
     /** A guardian saw the player. */
     spotted(): void;
     /** A guardian began chasing (`intro`: the gentle first chase; `rage`: after its super egg); and it ended (`escape`:
@@ -56,7 +60,7 @@ export interface EggRunHost {
 }
 
 /** What a delivery was (for the rewards, the reveal and the metrics). */
-export interface DeliveryInfo { biome: string; level: number; heavy: boolean; escaped: boolean; power: number; firstEscape: boolean; seconds: number; super: boolean }
+export interface DeliveryInfo { biome: string; level: number; size: Resolved['size']; heavy: boolean; escaped: boolean; power: number; firstEscape: boolean; seconds: number; super: boolean }
 
 interface Nest {
     strip: BiomeStrip;
@@ -114,6 +118,17 @@ interface Guardian {
     zzz: THREE.Sprite;
 }
 
+/** An egg home, waiting to hatch (the preset's `incubate`): on its spot in the pen, under its countdown. */
+interface Waiting {
+    id: string; egg: THREE.Group; slot: number; spot: THREE.Vector3; nest: THREE.Mesh; isSuper: boolean;
+    /** The hop from the arms to the spot (0..1) and where it began. */
+    hop: number; from: THREE.Vector3;
+    /** The countdown: the ring, its canvas, its whole time (s) and what's drawn now. */
+    ring: THREE.Sprite; canvas: HTMLCanvasElement; total: number; drawn: string; bob: number;
+    /** "Egg Ready!" over it once it's ready (in place of the countdown). */
+    ready?: THREE.Sprite;
+}
+
 interface Carried {
     nest: Nest; egg: THREE.Group; rolled: Resolved; attempt: number; heavy: boolean; radius: number; scale: number; shrink: number;
     /** A guardian chased the player while carrying this one. */
@@ -144,6 +159,9 @@ export class EggRun {
     private readonly nests: Nest[] = [];
     private readonly guardians: Guardian[] = [];
     private carried?: Carried;
+    private readonly waiting: Waiting[] = [];
+    private readonly straw = new THREE.MeshStandardMaterial({ color: RUN.levelColors[0], roughness: 1, flatShading: true });
+    private readonly strawRing = new THREE.TorusGeometry(0.55, 0.16, 6, 14).rotateX(Math.PI / 2);
     private holder?: CharacterInstance;
     private rolls = 0;
     private refuseIn = 0;
@@ -178,9 +196,11 @@ export class EggRun {
             color, roughness: level === 2 ? 0.35 : 1, metalness: level === 2 ? 0.5 : 0, flatShading: true, emissive: level === 2 ? '#4a3000' : '#000000',
         }));
         const topStep = RUN.steps[RUN.steps.length - 1][2];
-        const specs = RUN.nests.filter(n => (!n.more || preset.extraNests) && (!n.super || preset.superEgg));
+        const wanted = (n: { more?: boolean; super?: boolean }) => (!n.more || preset.extraNests) && (!n.super || preset.superEgg);
         for (const strip of world.strips) {
-            for (const spec of specs) {
+            // (Each biome its own layout: BIOME_PLANS.)
+            const plan = planFor(strip.biome.id), foot = stepsFor(plan.side)[0];
+            for (const spec of plan.nests.filter(wanted)) {
                 const { share, x, level } = spec;
                 const z = strip.start + share * (strip.end - strip.start);
                 // (Up the steps, or on top of the climb tower.)
@@ -201,7 +221,7 @@ export class EggRun {
             // (Its round: beside each ground nest, the foot of the steps, nearest the hub first; it sleeps at the far end
             // (beside the super egg).)
             const route = this.nests.filter(n => n.strip === strip).map(n => n.at.y > 0
-                ? new THREE.Vector3(n.at.x > 0 ? RUN.steps[0][0] - 1.6 : n.at.x + 3, 0, n.at.z)
+                ? new THREE.Vector3(n.at.y === topStep ? (plan.side > 0 ? foot[0] - 1.6 : foot[1] + 1.6) : n.at.x > 0 ? n.at.x - 3 : n.at.x + 3, 0, n.at.z)
                 : n.at.clone().setY(0).add(new THREE.Vector3(n.at.x < 0 ? 2.2 : -2.2, 0, n.isSuper ? 1.2 : -1.6)))
                 .sort((a, b) => a.z - b.z);
             const mark = textSprite('!', '#ffd23f', 1.1);
@@ -214,8 +234,129 @@ export class EggRun {
                 ...telegraph(RUN.abilities[strip.biome.id], this.group),
             });
         }
-        // (Every guardian made now, one after another, hidden till its biome opens: none loads mid-game.)
-        void this.guardians.reduce((chain, g) => chain.then(() => this.loadGuardian(g)), Promise.resolve());
+        // (The guardians are made after the first frame (loadGuardians), not with it.)
+        // (Eggs left waiting in the pen last time: back on their spots, their time still running.)
+        for (const egg of sanctuary.incubating) {
+            const slot = this.freeSlot();
+            if (slot < 0) break;
+            this.setDown(egg, this.eggFor(egg.rolled, !!egg.super), slot);
+        }
+    }
+
+    // ---- eggs waiting to hatch (the preset's `incubate`) ----
+
+    /** The first free spot in the pen for a waiting egg, or -1 (every one taken). */
+    private freeSlot(): number {
+        const spots = RUN.incubator.spots;
+        for (let i = 0; i < spots.length; i++) if (!this.waiting.some(w => w.slot === i)) return i;
+        return -1;
+    }
+
+    private spotAt(slot: number): THREE.Vector3 {
+        const [inward, dz] = RUN.incubator.spots[slot];
+        return new THREE.Vector3(HUB.pens.x + HUB.pens.width / 2 - inward, 0, HUB.pens.z + dz);
+    }
+
+    /** An egg's mesh, as a nest shows it (the super egg bigger). */
+    private eggFor(rolled: Resolved, isSuper: boolean): THREE.Group {
+        const egg = eggMesh(rolled.appearance, rolled.size, eggDesignFor(this.sanctuary.balance, rolled.species));
+        if (isSuper) egg.scale.multiplyScalar(this.preset.superEgg?.scale ?? 1);
+        return egg;
+    }
+
+    /** A waiting egg onto spot `slot`, on a straw nest under its countdown; hopping there from `from` (the arms), if given. */
+    private setDown(egg: Incubating, mesh: THREE.Group, slot: number, from?: THREE.Vector3): void {
+        const spot = this.spotAt(slot);
+        const nest = new THREE.Mesh(this.strawRing, this.straw);
+        nest.position.copy(spot).setY(0.1);
+        nest.receiveShadow = true;
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 128;
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        const ring = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthWrite: false, transparent: true }));
+        ring.scale.setScalar(0.95);
+        if (mesh.parent !== this.group) { mesh.removeFromParent(); this.group.add(mesh); }
+        mesh.position.copy(from ?? spot);
+        this.group.add(nest, ring);
+        const total = Math.max(1, incubateSeconds(this.preset, egg.rolled.size, !!egg.super, false) * this.sanctuary.hatchScale, (egg.readyAt - Date.now()) / 1000);
+        this.waiting.push({ id: egg.id, egg: mesh, slot, spot, nest, isSuper: !!egg.super, hop: from ? 0 : 1, from: (from ?? spot).clone(),
+            ring, canvas, total, drawn: '', bob: Math.random() * 10 });
+    }
+
+    /** The waiting eggs: hop in, count down, shake once ready; walking up to a ready one hatches it. */
+    private updateWaiting(player: THREE.Vector3, delta: number): void {
+        const now = Date.now();
+        let near: Waiting | undefined, nearest: number = RUN.incubator.reach;
+        for (const w of this.waiting) {
+            const egg = this.sanctuary.incubating.find(e => e.id === w.id);
+            if (!egg) { this.removeWaiting(w); continue; }
+            if (w.isSuper && !w.egg.userData.crowned && this.crown) crownEgg(w.egg, this.crown);
+            w.bob += delta;
+            const left = Math.max(0, (egg.readyAt - now) / 1000);
+            const ready = left <= 0;
+            const base = w.spot.y + 0.12;
+            if (w.hop < 1) {
+                w.hop = Math.min(1, w.hop + delta / RUN.incubator.hop);
+                w.egg.position.lerpVectors(w.from, w.spot, w.hop);
+                w.egg.position.y = THREE.MathUtils.lerp(w.from.y, base, w.hop) + Math.sin(Math.PI * w.hop) * 1.2;
+            } else w.egg.position.set(w.spot.x, base, w.spot.z);
+            // (Ready: a shake every second, the way an egg about to hatch does. Waiting: a slow sway.)
+            const shake = ready && w.bob % 1 < 0.35;
+            w.egg.rotation.set(0, Math.sin(w.bob * 0.8) * 0.2, shake ? Math.sin(w.bob * 40) * 0.16 : Math.sin(w.bob * 1.7) * 0.04);
+            const height = 0.84 * w.egg.scale.x;
+            w.ring.position.set(w.spot.x, base + height + 0.75, w.spot.z);
+            w.ring.userData.bendBaseY = w.ring.position.y;
+            // (Ready: the words, bobbing, in place of the ring.)
+            w.ring.visible = !ready;
+            if (ready && !w.ready) {
+                w.ready = worldLabel([{ text: 'Egg', color: '#5ab8ff', size: 56 }, { text: 'Ready!', size: 72 }], 1.15);
+                this.group.add(w.ready);
+            }
+            if (w.ready) {
+                w.ready.position.set(w.spot.x, base + height + 1 + Math.abs(Math.sin(w.bob * 3)) * 0.15, w.spot.z);
+                w.ready.userData.bendBaseY = w.ready.position.y;
+            }
+            const label = ready ? '!' : String(Math.ceil(left));
+            const share = ready ? 1 : 1 - left / w.total;
+            const key = `${label}|${Math.round(share * 60)}`;
+            if (key !== w.drawn) { w.drawn = key; drawCountdown(w.canvas, share, label, ready); w.ring.material.map!.needsUpdate = true; }
+            if (ready && w.hop >= 1) {
+                const d = Math.hypot(player.x - w.spot.x, player.z - w.spot.z);
+                if (d < nearest) { nearest = d; near = w; }
+            }
+        }
+        if (near && !this.carried && this.host.canGrab()) this.hatchWaiting(near);
+    }
+
+    private hatchWaiting(w: Waiting): void {
+        const egg = this.sanctuary.incubating.find(e => e.id === w.id);
+        if (!egg) return;
+        const isNew = !this.sanctuary.save.discovered.includes(egg.rolled.species);
+        const result = this.sanctuary.hatch(w.id, Date.now());
+        if (!result.ok) return;
+        const mesh = w.egg;
+        this.removeWaiting(w, false);
+        mesh.rotation.set(0, 0, 0);
+        this.host.hatch(result.value, isNew, mesh, mesh.position.clone(), w.isSuper);
+    }
+
+    /** A waiting egg's spot cleared: its nest and countdown, and its egg too unless `dropEgg` is false (it's hatching). */
+    private removeWaiting(w: Waiting, dropEgg = true): void {
+        const i = this.waiting.indexOf(w);
+        if (i >= 0) this.waiting.splice(i, 1);
+        this.group.remove(w.nest, w.ring);
+        if (w.ready) disposeLabel(w.ready);
+        w.ring.material.map?.dispose();
+        w.ring.material.dispose();
+        if (dropEgg) { w.egg.removeFromParent(); disposeEgg(w.egg); }
+    }
+
+    /** Where the next ready egg waits (the guide's goal), if one does. */
+    public get readyEgg(): THREE.Vector3 | undefined {
+        const now = Date.now();
+        const ready = this.waiting.find(w => w.hop >= 1 && (this.sanctuary.incubating.find(e => e.id === w.id)?.readyAt ?? Infinity) <= now);
+        return ready?.spot.clone();
     }
 
     /** Carrying an egg home. */
@@ -348,6 +489,7 @@ export class EggRun {
         if (spot) spot.visible = !!this.carried;
         this.refuseIn = Math.max(0, this.refuseIn - delta);
         if (this.carried) this.carried.age += delta;
+        this.updateWaiting(player, delta);
         for (const nest of this.nests) this.updateNest(nest, open.includes(nest.strip.biome.id), delta);
         if (!this.carried && this.host.canGrab()) {
             const nest = this.reachable(player);
@@ -493,9 +635,21 @@ export class EggRun {
         // (Escaped: a guardian chased this egg and it's home. The very first escape pays once, and ends the gentle chase.)
         const escaped = carried.chased;
         const firstEscape = escaped && !!this.preset.tutorialChase && !this.sanctuary.save.run?.chaseIntro;
-        const result = this.sanctuary.settleCatch(carried.attempt, carried.nest.strip.biome.id, carried.nest.quality, true, carried.rolled);
-        if (!result.ok) { disposeEgg(carried.egg); carried.egg.removeFromParent(); return; }
-        const isNew = !known.has(result.value.species);
+        // (On a timer (the preset's `incubate`): set down on a free spot to hatch later; every spot taken, or no timer: now.)
+        const biome = carried.nest.strip.biome.id;
+        const seconds = incubateSeconds(this.preset, carried.rolled.size, carried.isSuper, this.sanctuary.save.catches === 0) * this.sanctuary.hatchScale;
+        const slot = seconds > 0 ? this.freeSlot() : -1;
+        let creature: Creature | undefined, waiting: Incubating | undefined;
+        if (slot >= 0) {
+            const result = this.sanctuary.incubate(carried.attempt, biome, carried.rolled, Date.now() + seconds * 1000, carried.isSuper);
+            if (!result.ok) { disposeEgg(carried.egg); carried.egg.removeFromParent(); return; }
+            waiting = result.value;
+        } else {
+            const result = this.sanctuary.settleCatch(carried.attempt, biome, carried.nest.quality, true, carried.rolled);
+            if (!result.ok) { disposeEgg(carried.egg); carried.egg.removeFromParent(); return; }
+            creature = result.value;
+        }
+        const isNew = !known.has(carried.rolled.species);
         const power = this.sanctuary.earnPower(deliveryPower(this.preset, { heavy: carried.heavy, escaped, isNew, firstEscape, super: carried.isSuper }));
         if (firstEscape) this.sanctuary.setRunProgress({ chaseIntro: 'done' });
         for (const g of this.guardians) { g.intro = false; g.rage = false; }
@@ -503,8 +657,9 @@ export class EggRun {
         if (at.distanceTo(player) > 3) at.copy(player).setY(1);
         carried.egg.scale.setScalar(carried.scale);
         carried.egg.quaternion.identity();
-        this.host.delivered(result.value, isNew, carried.egg, at, {
-            biome: carried.nest.strip.biome.id, level: carried.nest.level, heavy: carried.heavy, escaped, power, firstEscape, seconds: carried.age,
+        if (waiting) this.setDown(waiting, carried.egg, slot, at);
+        this.host.delivered(creature, isNew, carried.egg, at, {
+            biome: carried.nest.strip.biome.id, level: carried.nest.level, size: carried.rolled.size, heavy: carried.heavy, escaped, power, firstEscape, seconds: carried.age,
             super: carried.isSuper,
         });
     }
@@ -744,6 +899,20 @@ export class EggRun {
         g.clock = 0;
     }
 
+    private guardianChain: Promise<void> = Promise.resolve();
+    /**
+     * The guardians of the open biomes and the next one, made one after another, hidden till their biome opens (so none
+     * loads mid-chase); called after the first frame and again when a biome opens. Later biomes' wait till then.
+     */
+    public loadGuardians(): Promise<void> {
+        const reach = this.sanctuary.save.unlocked.length + 1;
+        for (const g of this.guardians) {
+            if (this.sanctuary.balance.biomes.findIndex(b => b.id === g.strip.biome.id) >= reach) continue;
+            this.guardianChain = this.guardianChain.then(() => this.loadGuardian(g));
+        }
+        return this.guardianChain;
+    }
+
     private async loadGuardian(g: Guardian): Promise<void> {
         if (g.loading) return;
         const species = this.sanctuary.species(RUN.guardians[g.strip.biome.id] ?? '')
@@ -822,6 +991,8 @@ export class EggRun {
                 ready: !!g.view, ability: g.ability ? `${g.ability.spec.kind}:${g.ability.phase}` : null })),
             carried: this.carried ? { biome: this.carried.nest.strip.biome.id, level: this.carried.nest.level, species: this.carried.rolled.species,
                 size: this.carried.rolled.size, chased: this.carried.chased, super: this.carried.isSuper } : null,
+            waiting: this.waiting.map(w => ({ id: w.id, slot: w.slot, x: w.spot.x, z: w.spot.z, super: w.isSuper,
+                left: Math.max(0, ((this.sanctuary.incubating.find(e => e.id === w.id)?.readyAt ?? 0) - Date.now()) / 1000) })),
         };
     }
 
@@ -837,6 +1008,9 @@ export class EggRun {
             nest.beam?.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } });
         }
         if (this.carried) disposeEgg(this.carried.egg);
+        for (const w of [...this.waiting]) this.removeWaiting(w);
+        this.strawRing.dispose();
+        this.straw.dispose();
         this.group.removeFromParent();
     }
 }
@@ -880,6 +1054,35 @@ function turn(from: number, to: number, rate: number): number {
 }
 
 /** A word over a guardian's head: bold, outlined. */
+/** A waiting egg's countdown: a dark disc, a ring filling as it goes (`share`), the seconds left, green '!' once ready. */
+function drawCountdown(canvas: HTMLCanvasElement, share: number, label: string, ready: boolean): void {
+    const c = canvas.getContext('2d')!;
+    const m = canvas.width / 2;
+    c.clearRect(0, 0, canvas.width, canvas.height);
+    c.beginPath();
+    c.arc(m, m, 58, 0, Math.PI * 2);
+    c.fillStyle = ready ? 'rgba(22, 96, 40, 0.9)' : 'rgba(23, 18, 14, 0.78)';
+    c.fill();
+    c.lineWidth = 11;
+    c.beginPath();
+    c.arc(m, m, 50, 0, Math.PI * 2);
+    c.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    c.stroke();
+    c.beginPath();
+    c.arc(m, m, 50, -Math.PI / 2, -Math.PI / 2 + share * Math.PI * 2);
+    c.strokeStyle = ready ? '#6dff7a' : '#ffd23f';
+    c.lineCap = 'round';
+    c.stroke();
+    c.font = `bold ${label.length > 1 ? 50 : 60}px system-ui, sans-serif`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.lineWidth = 9;
+    c.strokeStyle = '#17120e';
+    c.strokeText(label, m, m + 4);
+    c.fillStyle = '#ffffff';
+    c.fillText(label, m, m + 4);
+}
+
 function textSprite(text: string, color: string, height: number): THREE.Sprite {
     const canvas = document.createElement('canvas');
     canvas.width = 256;

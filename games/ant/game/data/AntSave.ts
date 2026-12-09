@@ -78,14 +78,14 @@ function save(): void {
         // No storage (private mode): the platform's copy, or this session only.
     }
     // The platform's copy (YouTube Playables: its save, the one that lasts there).
-    void PlatformHandler.instance.platform?.setItem(KEY, text).catch(() => undefined);
+    void PlatformHandler.instance.platformIfReady?.setItem(KEY, text).catch(() => undefined);
 }
 
 export const AntSave = {
     /** Once the platform's up (before any screen): its save, if it has one, is the one played (YouTube keeps only it). */
     async init(): Promise<void> {
         try {
-            const text = await PlatformHandler.instance.platform?.getItem(KEY);
+            const text = await PlatformHandler.instance.platformIfReady?.getItem(KEY);
             if (!text) {
                 // None there yet (a first run on it, or a save from before): the browser's copy goes to it.
                 if (localCopy()) save();
@@ -124,7 +124,7 @@ export const AntSave = {
         } catch {
             // No storage: nothing to erase.
         }
-        void PlatformHandler.instance.platform?.removeItem(KEY).catch(() => undefined);
+        void PlatformHandler.instance.platformIfReady?.removeItem(KEY).catch(() => undefined);
     },
 
     get selected(): number {

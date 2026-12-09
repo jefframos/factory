@@ -982,7 +982,7 @@ export default class DigScene extends ThreeScene {
         GameAnalytics.adBreak('start');
         try {
             Gameplay.stop();
-            await PlatformHandler.instance.platform?.showCommercialBreak();
+            await PlatformHandler.instance.platformIfReady?.showCommercialBreak();
         } catch (error) {
             console.warn('[DigScene] Commercial break failed', error);
         }

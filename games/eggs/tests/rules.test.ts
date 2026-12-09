@@ -8,8 +8,10 @@ import { BALANCE, RARITIES, validateBalance, type Balance } from '../simulator/c
 import { Sanctuary, newSave, type SaveData } from '../simulator/domain/Sanctuary';
 import { Session, saveKey, type SaveStore } from '../simulator/application/Session';
 import { resolveCatch, speciesOdds } from '../simulator/domain/resolve';
-import { DEFAULT_RUN_PRESET, RUN_PRESETS, carryFor, deliveryPower, eggRunBalance, runProgressFor, superEggFor, treadmillBonus } from '../simulator/variants/eggrunPresets';
-import { RUN } from '../game/EggsConfig';
+import { DEFAULT_RUN_PRESET, RUN_PRESETS, carryFor, deliveryPower, eggRunBalance, incubateSeconds, runProgressFor, superEggFor, treadmillBonus } from '../simulator/variants/eggrunPresets';
+import { ANIMALS, BIOME_PLANS, RUN, laneSpans, planFor, stepsFor, variantColors } from '../game/EggsConfig';
+import { detour, merged } from '../game/world/Detour';
+import * as THREE from 'three';
 
 const phase1 = RUN_PRESETS.phase1, baseline = RUN_PRESETS.baseline;
 const runBalance = eggRunBalance(BALANCE, phase1);
@@ -265,54 +267,80 @@ test('a super egg home pays its bonus on top of a heavy egg; settled as shown', 
     assert.equal(made.value.size, 'colossal');
 });
 
+test('each biome its own ground: longer than the last, laid out differently', () => {
+    const ids = ['meadow', 'forest', 'jungle'];
+    const plans = ids.map(id => planFor(id));
+    for (let i = 1; i < plans.length; i++) assert.ok(plans[i].length > plans[i - 1].length, `${ids[i]} longer than ${ids[i - 1]}`);
+    const spans = laneSpans(ids);
+    for (let i = 1; i < spans.length; i++) assert.ok(Math.abs(spans[i].start - (spans[i - 1].start + spans[i - 1].length + RUN.gap.depth)) < 1e-9, 'one after another, a lava gap between');
+    // (Not the same layout: the nests' places in metres differ.)
+    const key = (id: string) => planFor(id).nests.map(n => `${n.x},${Math.round(n.share * planFor(id).length)}`).join('|');
+    assert.equal(new Set(ids.map(key)).size, ids.length);
+});
+
 test('nests: the first three as before (the sim), the others off the middle line and off the steps', () => {
-    assert.deepEqual(RUN.nests.slice(0, 3).map(n => n.level), [0, 1, 2]);
-    assert.equal(RUN.nests.filter(n => n.intro).length, 1);
-    assert.equal(RUN.nests.filter(n => n.raised).length, 1);
-    assert.equal(RUN.nests.filter(n => n.super).length, 1);
-    const top = RUN.nests.find(n => n.raised)!;
-    const length = RUN.lane.length, half = RUN.stepDepth / 2;
-    for (const n of RUN.nests.filter(x => !x.raised)) {
-        assert.ok(Math.abs(n.x) > RUN.reach, `nest at ${n.x} is off the middle line`);
-        const onSteps = n.x > RUN.steps[0][0] - 1 && Math.abs(n.share - top.share) * length < half + 1;
-        assert.ok(!onSteps, `nest at share ${n.share} is clear of the steps`);
-    }
-    // (The super egg: well off the straight walk from the lane's mouth to the next biome's first nest.)
-    const sup = RUN.nests.find(n => n.super)!, next = RUN.nests[0];
-    const ax = 0, az = -length, bx = next.x, bz = (1 + next.share) * length - length, px = sup.x, pz = sup.share * length - length;
-    const t = Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (pz - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2)));
-    assert.ok(Math.hypot(px - (ax + t * (bx - ax)), pz - (az + t * (bz - az))) > RUN.reach * 1.5, 'super egg off the way through');
-    // (No two nests within reach of each other: one pickup at a time.)
-    for (const a of RUN.nests) for (const b of RUN.nests) {
-        if (a === b) continue;
-        assert.ok(Math.hypot(a.x - b.x, (a.share - b.share) * length) > RUN.reach * 2, `nests ${a.share} and ${b.share} apart`);
-    }
+    const ids = Object.keys(BIOME_PLANS);
+    ids.forEach((id, i) => {
+        const plan = planFor(id), nests = plan.nests, length = plan.length;
+        assert.deepEqual(nests.slice(0, 3).map(n => n.level), [0, 1, 2], id);
+        assert.equal(nests.filter(n => n.intro).length, 1, id);
+        assert.equal(nests.filter(n => n.raised).length, 1, id);
+        assert.equal(nests.filter(n => n.super).length, 1, id);
+        const top = nests.find(n => n.raised)!, steps = stepsFor(plan.side), half = RUN.stepDepth / 2;
+        const sx0 = Math.min(...steps.map(s => s[0])), sx1 = Math.max(...steps.map(s => s[1]));
+        assert.ok(top.x > sx0 && top.x < sx1, `${id}: the top nest on its steps`);
+        for (const n of nests.filter(x => !x.raised)) {
+            assert.ok(Math.abs(n.x) > RUN.reach, `${id}: nest at ${n.x} is off the middle line`);
+            const onSteps = n.x > sx0 - 1 && n.x < sx1 + 1 && Math.abs(n.share - top.share) * length < half + 1;
+            assert.ok(!onSteps, `${id}: nest at share ${n.share} is clear of the steps`);
+        }
+        // (The super egg: well off the straight walk from this biome's start to the next biome's first nest.)
+        const next = planFor(ids[i + 1] ?? id);
+        const sup = nests.find(n => n.super)!;
+        const ax = 0, az = 0, bx = next.nests[0].x, bz = length + next.nests[0].share * next.length, px = sup.x, pz = sup.share * length;
+        const t = Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (pz - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2)));
+        assert.ok(Math.hypot(px - (ax + t * (bx - ax)), pz - (az + t * (bz - az))) > RUN.reach * 1.5, `${id}: super egg off the way through`);
+        // (No two nests within reach of each other: one pickup at a time.)
+        for (const a of nests) for (const b of nests) {
+            if (a === b) continue;
+            assert.ok(Math.hypot(a.x - b.x, (a.share - b.share) * length) > RUN.reach * 2, `${id}: nests ${a.share} and ${b.share} apart`);
+        }
+    });
 });
 
 test('layouts: climbable stone, lava near the end, no nest in lava or a block', () => {
-    const length = RUN.lane.length, laneHalf = RUN.lane.width / 2, jump = 1.22;
-    for (const [biome, spec] of Object.entries(RUN.layout)) {
+    const laneHalf = RUN.lane.width / 2, jump = 1.22;
+    for (const [biome, plan] of Object.entries(BIOME_PLANS)) {
+        const length = plan.length;
         const box = (r: { x: number; share: number; w: number; d: number }) =>
             ({ x0: r.x - r.w / 2, x1: r.x + r.w / 2, z0: r.share * length - r.d / 2, z1: r.share * length + r.d / 2 });
-        const blocks = spec.blocks.map(b => ({ ...box(b), h: b.h }));
+        const blocks = plan.blocks.map(b => ({ ...box(b), h: b.h, kind: b.kind }));
         // (The jump course: each pillar a jump higher than the last, at most 1 m apart.)
-        const course = blocks.filter(b => b.x0 < 0).sort((p, q) => p.z0 - q.z0);
+        const course = blocks.filter(b => b.kind === 'pillar').sort((p, q) => p.z0 - q.z0);
         assert.ok(course[0].h < jump - 0.1, `${biome}: the first pillar can be jumped onto`);
         for (let i = 1; i < course.length; i++) {
             assert.ok(course[i].h - course[i - 1].h < jump - 0.15, `${biome}: pillar ${i} a jump higher`);
             assert.ok(course[i].z0 - course[i - 1].z1 <= 1.01, `${biome}: pillar ${i} close enough to jump to`);
         }
         // (The tower: too tall to jump onto from the ground; from its hop block, its edge can be grabbed (hang ~1.85 m).)
-        const right = blocks.filter(b => b.x0 > 0).sort((p, q) => p.h - q.h);
-        const [hop, tower] = right;
+        const hop = blocks.find(b => b.kind === 'hop')!, tower = blocks.find(b => b.kind === 'tower')!;
         assert.ok(tower.h > jump + 0.5 && tower.h - hop.h - jump < 2.1 && tower.h - hop.h > 1.15, `${biome}: tower ${tower.h} m from a ${hop.h} m block`);
-        for (const p of spec.lava) {
+        // (Every block inside the lane, clear of the steps.)
+        const top = plan.nests.find(n => n.raised)!, steps = stepsFor(plan.side);
+        for (const b of blocks) {
+            assert.ok(b.x0 > -laneHalf + 0.5 && b.x1 < laneHalf - 0.5, `${biome}: block inside the lane`);
+            for (const [x0, x1] of steps) {
+                const zc = top.share * length, half = RUN.stepDepth / 2;
+                assert.ok(b.x1 < x0 - 1 || b.x0 > x1 + 1 || b.z1 < zc - half - 1 || b.z0 > zc + half + 1, `${biome}: block clear of the steps`);
+            }
+        }
+        for (const p of plan.lava) {
             assert.ok(p.share > 0.85, `${biome}: lava near the end`);
             assert.ok(Math.min(p.w, p.d) <= 2.5, `${biome}: pool jumpable`);
             assert.ok(laneHalf - Math.abs(p.x) - p.w / 2 > 2 || Math.abs(p.x) - p.w / 2 > 1.2, `${biome}: a way round`);
         }
-        const solids = [...blocks.map(b => ({ ...b, name: 'block' })), ...spec.lava.map(p => ({ ...box(p), name: 'lava' }))];
-        for (const n of RUN.nests) {
+        const solids = [...blocks.map(b => ({ ...b, name: 'block' })), ...plan.lava.map(p => ({ ...box(p), name: 'lava' }))];
+        for (const n of plan.nests) {
             const nx = n.x, nz = n.share * length;
             const under = solids.filter(r => r.name === 'block' && nx > r.x0 && nx < r.x1 && nz > r.z0 && nz < r.z1);
             if (n.climb) { assert.equal(under.length, 1, `${biome}: climb nest at ${n.x},${n.share} on a block`); continue; }
@@ -322,4 +350,117 @@ test('layouts: climbable stone, lava near the end, no nest in lava or a block', 
             }
         }
     }
+});
+
+test('eggs hatch on a timer (phase2b): counted when set down, an animal only once hatched and ready; kept in the save', () => {
+    const p2b = RUN_PRESETS.phase2b;
+    assert.equal(incubateSeconds(p2b, 'normal', false, true), p2b.incubate!.first, 'the very first egg: short');
+    assert.ok(incubateSeconds(p2b, 'colossal', false, false) > incubateSeconds(p2b, 'normal', false, false), 'bigger eggs wait longer');
+    assert.equal(incubateSeconds(p2b, 'normal', true, false), p2b.incubate!.super);
+    assert.equal(incubateSeconds(RUN_PRESETS.phase2, 'normal', false, false), 0, 'older presets: at once');
+
+    const store = new MemoryStore();
+    const session = new Session('eggrun', store, runBalance, 1000);
+    const s = session.sanctuary;
+    const rolled = s.previewCatch('meadow', 0.5, 11, true);
+    const begun = s.beginCatch();
+    assert.ok(begun.ok);
+    const set = s.incubate(begun.value, 'meadow', rolled, 5000);
+    assert.ok(set.ok);
+    assert.equal(s.save.catches, 1, 'counted when set down');
+    assert.equal(s.save.creatures.length, 0, 'no animal yet');
+    assert.equal(s.incubating.length, 1);
+    assert.ok(s.beginCatch().ok, 'the next egg can be taken meanwhile');
+    assert.equal(s.hatch(set.value.id, 4999).ok, false, 'not before it is ready');
+    // (Saved and loaded: still waiting, same time.)
+    session.save();
+    const again = new Session('eggrun', store, runBalance, 2000).sanctuary;
+    assert.deepEqual(again.incubating.map(e => [e.id, e.readyAt, e.rolled.species]), [[set.value.id, 5000, rolled.species]]);
+    const hatched = again.hatch(set.value.id, 5000);
+    assert.ok(hatched.ok);
+    assert.equal(hatched.value.species, rolled.species, 'the egg shown is the animal');
+    assert.equal(hatched.value.id, set.value.id);
+    assert.ok(again.isPlaced(hatched.value.id), 'into a free pen');
+    assert.ok(again.save.discovered.includes(rolled.species));
+    assert.equal(again.incubating.length, 0);
+    assert.equal(again.hatch(set.value.id, 9999).ok, false, 'once only');
+});
+
+test('a bought pen is filled at once: the best animal in storage moves in', () => {
+    const s = fresh();
+    for (let i = 0; i < s.save.pens + 2; i++) deliver(s);
+    assert.equal(s.save.placed.length, s.save.pens, 'pens full, the rest in storage');
+    s.grant(s.penCost! + 1);
+    const before = s.save.placed.length;
+    assert.ok(s.buyPen().ok);
+    assert.equal(s.save.placed.length, before + 1, 'one more animal in the pens');
+    s.grant(s.penCost! + 1);
+    s.buyPen();
+    s.grant(s.penCost! + 1);
+    assert.ok(s.buyPen().ok, 'still sells with storage empty');
+    assert.equal(s.save.placed.length, s.save.creatures.length);
+});
+
+test('faster eggs and coin boost: Egg Run only, each tier as configured, back to none on rebirth', () => {
+    assert.equal(BALANCE.hatchSpeed, undefined, 'Launch has neither');
+    assert.equal(BALANCE.coinBoost, undefined);
+    assert.equal(runBalance.hatchSpeed, undefined, 'no hatch timer (phase1): no faster eggs');
+    const timed = eggRunBalance(BALANCE, RUN_PRESETS.phase2b);
+    const s = fresh(timed);
+    assert.equal(s.hatchScale, 1);
+    assert.equal(s.coinBoost, 1);
+    s.grant(s.hatchCost! + s.coinBoostCost! + 1);
+    assert.ok(s.buyHatchSpeed().ok);
+    assert.ok(s.buyCoinBoost().ok);
+    assert.ok(Math.abs(s.hatchScale - (1 - timed.hatchSpeed!.cut)) < 1e-9);
+    assert.ok(Math.abs(s.coinBoost - (1 + timed.coinBoost!.per)) < 1e-9);
+    for (const b of s.balance.biomes) if (!s.save.unlocked.includes(b.id)) (s.save.unlocked as string[]).push(b.id);
+    s.grant(s.rebirthCost + 1);
+    assert.ok(s.rebirth().ok);
+    assert.equal(s.hatchScale, 1);
+    assert.equal(s.coinBoost, 1);
+});
+
+test('species: meadow 8, then 12 a biome (rows of four in the Index); every one with a model the package has', () => {
+    const per = (id: string) => BALANCE.species.filter(sp => sp.biome === id).length;
+    assert.deepEqual(BALANCE.biomes.map(b => per(b.id)), [8, 12, 12]);
+    const models = ['bunny', 'chick', 'penguin', 'cat', 'dog', 'pig', 'cow', 'caterpillar', 'bee', 'crab', 'beaver', 'hog', 'polar', 'fox', 'deer',
+        'parrot', 'monkey', 'koala', 'panda', 'elephant', 'tiger', 'lion', 'giraffe'];
+    for (const sp of BALANCE.species) assert.ok(models.includes(sp.model), `${sp.id}: ${sp.model}`);
+    // (A recoloured species is taller the rarer it is; never smaller than its model.)
+    for (const sp of BALANCE.species) assert.ok((sp.scale ?? 1) >= 1, sp.id);
+});
+
+test('colour variants: four for most, one for the panda, penguin and polar bear; rarer ones earn more; eyes never painted', () => {
+    const b = eggRunBalance(BALANCE, RUN_PRESETS.phase2b);
+    const seen = new Map<string, Set<number>>();
+    for (let seed = 1; seed < 6000; seed++) {
+        for (const biome of b.biomes) {
+            const r = resolveCatch(b, biome.id, 0, seed);
+            if (!seen.has(r.species)) seen.set(r.species, new Set());
+            seen.get(r.species)!.add(r.variant ?? 0);
+        }
+    }
+    for (const id of ['panda', 'king-panda', 'penguin', 'polar']) assert.deepEqual([...seen.get(id) ?? []], [0], id);
+    assert.equal(seen.get('bunny')?.size, 4);
+    for (const sp of b.species) {
+        if (b.colorVariants!.count?.[sp.id] === 1) continue;
+        assert.equal(ANIMALS.variants[sp.id]?.length, 3, `${sp.id} has three other colours`);
+        for (let v = 0; v < 4; v++) {
+            const map = variantColors(sp, v) ?? {};
+            assert.ok(!('3,2' in map) && !('15,3' in map), `${sp.id} variant ${v} paints an eye`);
+        }
+    }
+    const s = fresh(b);
+    const plain = { id: 'a', species: 'bunny', appearance: 'normal', size: 'normal', placed: true } as const;
+    assert.equal(s.incomeOf({ ...plain, variant: 3 }) / s.incomeOf({ ...plain, variant: 0 }), 2.5);
+});
+
+test('NPC ways round: touching boxes count as one (no corner inside the next); never round the box it is going into', () => {
+    const steps = [{ x0: 0, x1: 1, z0: 0, z1: 1 }, { x0: 1, x1: 2, z0: 0, z1: 1 }, { x0: 5, x1: 6, z0: 0, z1: 1 }];
+    assert.deepEqual(merged(steps, 0.6), [{ x0: 0, x1: 2, z0: 0, z1: 1 }, { x0: 5, x1: 6, z0: 0, z1: 1 }]);
+    const into = detour(new THREE.Vector3(0.5, 0, -5), new THREE.Vector3(0.5, 0, 0.5), steps, 0.6);
+    assert.equal(into, undefined);
+    const round = detour(new THREE.Vector3(1, 0, -5), new THREE.Vector3(1, 0, 5), merged(steps, 0.6), 0.6)!;
+    assert.ok(round.x < -0.6 || round.x > 2.6, 'the corner is clear of both steps');
 });

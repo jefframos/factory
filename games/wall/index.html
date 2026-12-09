@@ -7,7 +7,9 @@
     <title>WALLBREAK</title>
     <style>
         html, body { background: #17131b; overflow: hidden; overscroll-behavior: none; }
-        canvas { touch-action: none; -webkit-tap-highlight-color: transparent; user-select: none; }
+        canvas { touch-action: none; -webkit-tap-highlight-color: transparent; }
+        /* (CrazyGames asks it of the whole page: no text selection or callout on a long press.) */
+        body { -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none; user-select: none; -webkit-touch-callout: none; }
     </style>
 </head>
 

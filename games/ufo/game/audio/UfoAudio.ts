@@ -133,7 +133,7 @@ function humNodes(audio: AudioContext): Hum {
     return hum;
 }
 
-const isPaused = (): boolean => platformPaused || (PlatformHandler.instance.platform.usesPageVisibilityApi !== false && document.hidden);
+const isPaused = (): boolean => platformPaused || (PlatformHandler.instance.platformIfReady?.usesPageVisibilityApi !== false && document.hidden);
 
 /** A hidden tab stops the game's updates, so the suction would be left running: everything's silent with the tab. */
 function syncPause(): void {

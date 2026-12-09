@@ -8,7 +8,7 @@ import type { Appearance, Size, Species } from '../../simulator/config/balance';
 import { FOLLOW } from '../EggsConfig';
 import { createAnimal, type AnimalView } from './Animals';
 
-export interface Pet { id: string; species: Species; look: Appearance; size: Size }
+export interface Pet { id: string; species: Species; look: Appearance; size: Size; variant?: number }
 
 interface Follower {
     id: string;
@@ -50,7 +50,7 @@ export class Followers {
             if (existing) { existing.slot = slot; return; }
             if (this.loading.has(p.id)) return;
             this.loading.add(p.id);
-            createAnimal(p.species, p.look, p.size).then(view => {
+            createAnimal(p.species, p.look, p.size, p.variant).then(view => {
                 this.loading.delete(p.id);
                 if (this.disposed || !this.wanted.includes(p.id)) return;
                 view.root.scale.setScalar(FOLLOW.scale);

@@ -27,10 +27,11 @@ export function crosses(ax: number, az: number, bx: number, bz: number, r: Rect,
  */
 export function detour(from: THREE.Vector3, to: THREE.Vector3, rects: readonly Rect[], pad: number): THREE.Vector3 | undefined {
     let first: Rect | undefined, nearest = Infinity;
+    const inside = (p: THREE.Vector3, r: Rect) => p.x > r.x0 - pad && p.x < r.x1 + pad && p.z > r.z0 - pad && p.z < r.z1 + pad;
     for (const r of rects) {
         if (!crosses(from.x, from.z, to.x, to.z, r, pad)) continue;
-        // (Inside it already: no way round from here.)
-        if (from.x > r.x0 - pad && from.x < r.x1 + pad && from.z > r.z0 - pad && from.z < r.z1 + pad) continue;
+        // (Inside it already, or going into it: no way round.)
+        if (inside(from, r) || inside(to, r)) continue;
         const d = Math.hypot((r.x0 + r.x1) / 2 - from.x, (r.z0 + r.z1) / 2 - from.z);
         if (d < nearest) { nearest = d; first = r; }
     }
@@ -43,4 +44,26 @@ export function detour(from: THREE.Vector3, to: THREE.Vector3, rects: readonly R
         if (length < bestLength) { bestLength = length; best = new THREE.Vector3(x, 0, z); }
     }
     return best;
+}
+
+/**
+ * Boxes that touch once grown by `pad` (the steps' blocks side by side, a course's pillars closer than two pads), as one
+ * box round each group: going round one of them never ends at a corner inside the next (round and round, stuck).
+ */
+export function merged(rects: readonly Rect[], pad: number): Rect[] {
+    const out = rects.map(r => ({ ...r }));
+    const touch = (a: Rect, b: Rect) => a.x0 - pad < b.x1 + pad && b.x0 - pad < a.x1 + pad && a.z0 - pad < b.z1 + pad && b.z0 - pad < a.z1 + pad;
+    for (let joined = true; joined;) {
+        joined = false;
+        for (let i = 0; i < out.length && !joined; i++) {
+            for (let j = i + 1; j < out.length; j++) {
+                if (!touch(out[i], out[j])) continue;
+                const a = out[i], b = out.splice(j, 1)[0];
+                out[i] = { x0: Math.min(a.x0, b.x0), x1: Math.max(a.x1, b.x1), z0: Math.min(a.z0, b.z0), z1: Math.max(a.z1, b.z1) };
+                joined = true;
+                break;
+            }
+        }
+    }
+    return out;
 }

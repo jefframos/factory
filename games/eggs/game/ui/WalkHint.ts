@@ -62,8 +62,10 @@ export class WalkHint {
             this.finger.position.set(target.x + travel, target.y - Math.abs(travel) * 0.5);
             this.ring.clear().lineStyle(4, 0xffffff, 0.4 + pulse * 0.5).drawCircle(target.x, target.y, 65 * scale);
         } else {
-            const scale = Math.min(1, width / 500, height / 500);
-            this.keys.position.set(width / 2, height - this.hud.progression.bottomInset - 40 - 90 * scale);
+            // (Where the stick is on a phone, bottom left: off the character in the middle of the screen.)
+            const target = this.hud.tutorialTarget('move');
+            const scale = Math.min(0.85, width / 720, height / 600);
+            this.keys.position.set(Math.max(target.x, 100 * scale), Math.min(target.y + 30 * scale, height - 40 * scale));
             this.keys.scale.set(scale);
             const pressed = Math.floor(this.time / 0.55) % this.caps.length;
             const down = !this.reducedMotion && this.time % 0.55 < 0.3;

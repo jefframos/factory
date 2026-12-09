@@ -20,17 +20,18 @@ import { WardrobeParts } from '../character/customization/parts';
 import { disposeObject } from '../character/packs/runtime';
 import type { CharacterInstance, CharacterLook } from '../character/packs/types';
 import { createCustomizationDemo } from '../character/game/CustomizationDemo';
-import { BodyChoice } from '../character/game/BodyChoice';
+import type { BodyChoice } from '../character/game/BodyChoice';
 import type { CustomizationPopup } from '../character/customization/Popup';
 import { createStoredEconomy } from '../character/economy/demo';
 import blockPack from '../character/packs/block';
 import PlatformHandler, { type AdMobConfig, type IapConfig } from 'core/platforms/PlatformHandler';
 import { getPlatformInstance } from 'core/platforms/PlatformFactory';
 import { GameplaySession } from 'core/platforms/GameplaySession';
+import HtmlLoader from 'core/loader/HtmlLoader';
+import loaderConfig from './loader.config';
 import { SaveStorage } from 'core/platforms/SaveStorage';
 import { AudioChannels } from 'core/audio/AudioChannels';
 import SoundManager from 'core/audio/SoundManager';
-import { DebugOverlay } from 'core/debug/DebugOverlay';
 // (The shared lofi loop: tools/audio/render-lofi.mjs.)
 import music from '../character/assets/audio/music-lofi.mp3?url';
 import click from '../character/assets/audio/click.ogg?url';
@@ -47,7 +48,9 @@ import step2 from './assets/audio/step-2.ogg?url';
 import step3 from './assets/audio/step-3.ogg?url';
 import step4 from './assets/audio/step-4.ogg?url';
 import platformConfig from './platforms.config.json';
-import { ADS, BEND, CAMERA, EGGS_FX, FAKE_PLAYERS, GROUND, HUB, LAUNCH, RUN, SHOES, SPAWN, TRAINING, WIDE, runSpeed, treatFor } from './game/EggsConfig';
+import { ADS, ANIMALS, AURA_SHOP, BEND, CAMERA, EGGS_FX, FAKE_PLAYERS, GROUND, HUB, LAUNCH, RIVALS, RUN, SHOES, SPAWN, TRAINING, WIDE, auraSpeed, runSpeed, treatFor } from './game/EggsConfig';
+import { Aura } from '../character/customization/Aura';
+import type { AuraId } from '../character/customization/catalog';
 import { EggRun } from './game/EggRun';
 import { StandShop, type DrawIcon } from '../character/customization/StandShop';
 import { randomLook } from '../character/customization/randomLook';
@@ -57,6 +60,8 @@ import type { BiomeStrip } from './game/world/World';
 import { Followers } from './game/world/Followers';
 import { FakePlayers } from './game/world/FakePlayers';
 import { PlaytimeGifts } from './simulator/domain/Gifts';
+import type { Creature } from './simulator/domain/Sanctuary';
+import { seeded } from './simulator/domain/resolve';
 import type { Appearance, Size } from './simulator/config/balance';
 import { formatBalance } from '../character/economy/WalletHud';
 import { bendScene, updateBend } from './game/world/Bend';
@@ -64,7 +69,8 @@ import { World, foodMesh, loadFoods, loadNature, treadmillMesh } from './game/wo
 import { PenAnimals, Portraits, createAnimal, disposeEgg, eggMesh, preloadAnimal, updateLooks, type AnimalView } from './game/world/Animals';
 import { eggDesignFor, eggTexture } from './game/world/EggDesign';
 import { Launch } from './game/Launch';
-import { EGG_PICTURE, TREADMILL_PICTURE, type StandLabel, EggsUi, formatIncome, type ActionKind, type Objective } from './game/ui/EggsUi';
+import { EGG_PICTURE, RARITY_COLOR, TREADMILL_PICTURE, type StandLabel, type AuraCard, EggsUi, creatureName, formatIncome, type ActionKind, type Objective } from './game/ui/EggsUi';
+import { disposeLabel, worldLabel } from './game/world/WorldLabel';
 import { WalkHint } from './game/ui/WalkHint';
 import { loadEggsAtlas } from './game/ui/atlas';
 import { Session, saveKey } from './simulator/application/Session';
@@ -113,7 +119,14 @@ const measure = (category: string, what: string | number, action: string) => {
 
 /** When each loading step was reached (ms since the page started): logged with ?dev. */
 const loadMarks: [string, number][] = [];
-const mark = (name: string) => { loadMarks.push([name, Math.round(performance.now())]); };
+/** The loading screen (as the other games'), up from the first line; each step moves its bar, `ready` hides it. */
+const loader = new HtmlLoader(loaderConfig);
+const LOAD_STEPS: Record<string, number> = { start: 0.05, platform: 0.2, assets: 0.45, character: 0.8 };
+const mark = (name: string) => {
+    loadMarks.push([name, Math.round(performance.now())]);
+    if (name === 'ready') loader.hide();
+    else if (LOAD_STEPS[name] !== undefined) loader.updateLoader(LOAD_STEPS[name]);
+};
 
 async function start(): Promise<() => void> {
     const type = chosenType();
@@ -125,7 +138,8 @@ async function start(): Promise<() => void> {
     const early = <T,>(promise: Promise<T>): Promise<T> => { promise.catch(() => undefined); return promise; };
     const loads = {
         controls: early(loadControlsAtlas()), eggsAtlas: early(loadEggsAtlas()),
-        nature: early(loadNature()), foods: early(loadFoods()),
+        // (The treats: Launch throws them, so it waits for them; Egg Run only pictures one in the shop: after the first frame.)
+        nature: early(loadNature()), foods: running ? undefined : early(loadFoods()),
         // (The pack's default look, every field at its default.)
         character: early(blockPack.create(Object.fromEntries(blockPack.fields.map(field => [field.id, field.default])))),
     };
@@ -145,8 +159,12 @@ async function start(): Promise<() => void> {
     mark('platform');
     const [, controls, eggsAtlas, nature, foods] = await Promise.all([
         SaveStorage.load([`${NAMESPACE}.audio.music`, `${NAMESPACE}.audio.sfx`, saveKey(type.id), BODY_KEY]),
-        loads.controls, loads.eggsAtlas, loads.nature, loads.foods,
+        loads.controls, loads.eggsAtlas, loads.nature, loads.foods ?? Promise.resolve(new Map<string, THREE.Object3D>()),
     ]);
+    let foodsLoading: Promise<void> | undefined = running ? undefined : Promise.resolve();
+    /** The treats there (Egg Run: fetched the first time they're wanted). */
+    const foodsReady = () => foodsLoading ??= loadFoods().then(loaded => { for (const [id, model] of loaded) foods.set(id, model); })
+        .catch((error: unknown) => { foodsLoading = undefined; throw error; });
     mark('assets');
     const audio = new AudioChannels({
         storage: SaveStorage, storageKey: `${NAMESPACE}.audio`, report: reportError,
@@ -175,6 +193,19 @@ async function start(): Promise<() => void> {
     const metrics = preset ? new RunMetrics(preset.version, type.id) : undefined;
     /** The next reveal card's time (a quick repeat sets it; the hatch uses it once). */
     let cardSeconds: number | undefined;
+    /** The first egg set down to hatch on a timer this session was explained (once). */
+    let incubateTold = false;
+    /**
+     * Egg Run's hatch: the egg drops from `at` to `home` and hatches there, then the reveal; a repeat quickly (the camera's
+     * back sooner), a full hatch a second longer to see the animal (the camera and the card both).
+     */
+    const reveal = (creature: Creature, isNew: boolean, egg: THREE.Group, at: THREE.Vector3, home: THREE.Vector3) => {
+        const q = preset?.quickReveal;
+        const repeat = !!q && !isNew && creature.appearance === 'normal' && (creature.size === 'normal' || creature.size === 'tiny');
+        cardSeconds = repeat ? q.card : LAUNCH.revealTime + RUN.revealLinger;
+        launch.deliver(creature, isNew, egg, at, home, repeat ? { drop: q.drop, hatch: q.hatch, show: q.card }
+            : { drop: LAUNCH.returnTime, hatch: LAUNCH.hatch, show: LAUNCH.show + RUN.revealLinger });
+    };
     /** The egg in the arms is a heavy one (for the failure count). */
     let carryingSuper = false;
     /** Hanging from or pulling up onto an edge (the hands posed on it). */
@@ -182,6 +213,9 @@ async function start(): Promise<() => void> {
     /** Egg Run: carrying an egg at the bin; seconds left to confirm throwing it away (0: not asked yet). */
     let atBin = false;
     let binArmed = 0;
+    /** Egg Run: in the pen with every spot taken (the big button sells), and its toast told this visit. */
+    let sellHere = false;
+    let penFullTold = false;
     let superAnnounced = false;
     let carryingHeavy = false;
 
@@ -233,11 +267,12 @@ async function start(): Promise<() => void> {
         if (!source) throw new Error(`Sign icon has no image: ${name}`);
         return { image: source, x: texture.frame.x, y: texture.frame.y, w: texture.frame.width, h: texture.frame.height };
     };
-    const world = new World(sanctuary.balance.biomes, nature, foods, signIcon, running ? 'run' : 'launch', !!preset?.extraNests);
+    const rivalCount = running && preset?.rivals ? RIVALS.skills.length : 0;
+    const world = new World(sanctuary.balance.biomes, nature, foods, signIcon, running ? 'run' : 'launch', !!preset?.extraNests, rivalCount);
     for (const wall of world.walls) physics.addStatic(wall.min, wall.max, !!wall.ledge);
     // (Egg Run's lane runs past the field's edge (GROUND.half): a floor under all of it.)
     if (running) {
-        const lane = world.lane, end = lane.start + world.strips.length * lane.length + 5;
+        const lane = world.lane, end = world.strips[world.strips.length - 1].end + 5;
         physics.addStatic(new THREE.Vector3(-lane.width, -1, lane.start - 2), new THREE.Vector3(lane.width, 0, end), false);
     }
     /** Egg Run: a solid gate across each locked biome (gone when it opens). */
@@ -286,6 +321,35 @@ async function start(): Promise<() => void> {
             if (out >= 0.35) { scene.remove(show.view.root); bagShows.splice(i, 1); }
         }
     };
+    /**
+     * A new animal's tag, floating over it a few seconds after its hatch (EGGS_FX.hatchTag): its rarity in the rarity's
+     * colour, its name, and the coins a second it earns, rising slowly, then fading.
+     */
+    const hatchTags: { sprite: THREE.Sprite; age: number; y: number }[] = [];
+    const HATCH_TAG = { seconds: 3.6, fade: 0.8, rise: 0.25 };
+    const hatchTag = (creature: Creature, at: THREE.Vector3) => {
+        const species = sanctuary.species(creature.species);
+        if (!EGGS_FX.hatchTag || !species) return;
+        const rarity = species.rarity;
+        const sprite = worldLabel([
+            { text: rarity[0].toUpperCase() + rarity.slice(1), color: `#${RARITY_COLOR[rarity].toString(16).padStart(6, '0')}`, size: 50 },
+            { text: creatureName(species, creature.variant), size: 62 },
+            { text: `+${formatIncome(sanctuary.incomeOf(creature))}/s`, color: '#7dff6a', size: 58, icon: signIcon('Economy_Coin') },
+        ], 1.7);
+        const y = (ANIMALS.height[creature.size] ?? 0.8) * (species.scale ?? 1) + 1.3;
+        sprite.position.set(at.x, y, at.z);
+        scene.add(sprite);
+        hatchTags.push({ sprite, age: 0, y });
+    };
+    const updateHatchTags = (delta: number) => {
+        for (let i = hatchTags.length - 1; i >= 0; i--) {
+            const tag = hatchTags[i];
+            tag.age += delta;
+            tag.sprite.position.y = tag.sprite.userData.bendBaseY = tag.y + tag.age * HATCH_TAG.rise;
+            tag.sprite.material.opacity = Math.min(1, (HATCH_TAG.seconds - tag.age) / HATCH_TAG.fade);
+            if (tag.age >= HATCH_TAG.seconds) { disposeLabel(tag.sprite); hatchTags.splice(i, 1); }
+        }
+    };
     let bodyChoice: BodyChoice | undefined;
     const paused = () => platformPaused || pagePaused || !!gameplay?.adPlaying || hud.controlsOpen || !!wardrobePopup?.blocksGameplay
         || !!bodyChoice?.isOpen;
@@ -318,6 +382,7 @@ async function start(): Promise<() => void> {
             if (binArmed > 0) { binArmed = 0; eggRun?.discard(); } else { binArmed = RUN.bin.confirm; audio.play('pop', 0.8); }
             return;
         }
+        if (action === 'stand' && sellHere) { audio.play('click'); ui?.openSell(); return; }
         if (action === 'stand') { buyAtStand(); return; }
         if (action === 'throw') launch.press();
         else if (action === 'train') { trainHeld = true; if (repClock < 0) repClock = 0; }
@@ -341,14 +406,23 @@ async function start(): Promise<() => void> {
     hud.landscape = WIDE.hud;
     // (The first time: boy or girl. The two portraits are drawn now, alongside the rest of the load; the cards show once
     // it's done. Picking wears that body's free starter look (the wardrobe's body item, saved with the outfit).)
-    const bodyChoiceReady = SaveStorage.getItem(BODY_KEY) ? undefined : early(BodyChoice.create(blockPack, () => hud.app.screen, async body => {
-        const wardrobe = wardrobePopup!.wardrobe;
-        const item = wardrobe.items.find(item => item.section === 'body' && item.look.body === body && !item.hidden);
-        if (item && !wardrobe.wearing(item)) await wardrobe.equip(item);
-        SaveStorage.setItem(BODY_KEY, body);
-        audio.play('pop');
-        measure('body', body, 'pick');
-    }, reportError));
+    /** The first visit's boy-or-girl choice: its code and both bodies fetched after the first frame, not before it. */
+    const showBodyChoice = async (): Promise<void> => {
+        const { BodyChoice } = await import('../character/game/BodyChoice');
+        const choice = await BodyChoice.create(blockPack, () => hud.app.screen, async body => {
+            const wardrobe = wardrobePopup!.wardrobe;
+            const item = wardrobe.items.find(item => item.section === 'body' && item.look.body === body && !item.hidden);
+            if (item && !wardrobe.wearing(item)) await wardrobe.equip(item);
+            SaveStorage.setItem(BODY_KEY, body);
+            audio.play('pop');
+            measure('body', body, 'pick');
+        }, reportError);
+        if (disposed) { choice.destroy(); return; }
+        bodyChoice = choice;
+        hud.app.stage.addChild(choice.view);
+        choice.update();
+        syncModals();
+    };
     const parts = new WardrobeParts({ ...controls, ...eggsAtlas });
     const hudCanvas = hud.app.view as HTMLCanvasElement;
     const orbit = new OrbitControls(camera, hudCanvas);
@@ -388,24 +462,25 @@ async function start(): Promise<() => void> {
             if (reason === 'full') ui?.pointAt('animals');
         },
         landed: (_creature, at, perfect) => {
-            if (perfect) ui?.floatText('PERFECT!', 0xffd23f, toScreen(at.clone().setY(2)));
+            if (perfect) ui?.floatText('Perfect!', 0xffd23f, toScreen(at.clone().setY(2)));
             // (Every catch is a little power: throwing alone opens the forest, training is the fast way.)
             const per = sanctuary.balance.powerPerCatch;
             if (per > 0) ui?.floatText(`+${per}`, 0x7fd3ff, toScreen(at.clone().setY(3.2)), 'ItemIcon_Energy_Blue');
             if (step === 'train' && ++trainStepThrows % 5 === 0) {
-                ui?.toast('TRAIN: POWER 5x FASTER');
+                ui?.toast('Train: power 5x faster!');
                 lastTip = performance.now();
             }
             const strip = world.stripAt(at.z);
-            if (step === 'forest' && strip.biome === biomes[0]) tip('STOP IT HIGHER: THROW FAR');
-            else if ((step === 'train' || step === 'done') && sanctuary.nextBiome && launch.power >= 0.75) tip('TRAIN: MORE POWER, FURTHER THROWS');
+            if (step === 'forest' && strip.biome === biomes[0]) tip('Stop it higher to throw far!');
+            else if ((step === 'train' || step === 'done') && sanctuary.nextBiome && launch.power >= 0.75) tip('Train for longer throws!');
         },
         hatched: (creature, at, isNew, placed) => {
             if (placed) penAnimals.arriveAt(creature.id, at);
+            hatchTag(creature, at);
             // (No pen free: it hatches beside the pad and shows there, then goes to the bag.)
             const species = sanctuary.species(creature.species);
             if (!placed && species) {
-                void createAnimal(species, creature.appearance, creature.size).then(view => {
+                void createAnimal(species, creature.appearance, creature.size, creature.variant).then(view => {
                     if (disposed) return;
                     view.root.position.copy(at);
                     view.root.rotation.y = Math.PI;
@@ -439,11 +514,11 @@ async function start(): Promise<() => void> {
             carryingHeavy = rolled.size === 'giant' || rolled.size === 'colossal';
             carryingSuper = isSuper;
             if (isSuper) {
-                ui?.toast('SUPER EGG! RUN!');
+                ui?.toast('Super egg! Run!');
                 audio.play('win', 1.2);
                 measure('egg', 'super', 'pickup');
                 if (metrics) { metrics.counts.superPickups++; metrics.first('first-super-pickup'); }
-            } else if (carryingHeavy) ui?.toast('HEAVY! RUN HOME');
+            } else if (carryingHeavy) ui?.toast('Heavy egg! Run home!');
             measure('egg', rolled.appearance, 'grab');
             measure('egg', `${rolled.size}-${rolled.appearance}`, 'pickup');
             if (metrics) { metrics.counts.pickups++; if (carryingHeavy) metrics.counts.heavyPickups++; metrics.note('pickup', rolled.size); }
@@ -460,7 +535,7 @@ async function start(): Promise<() => void> {
         discarded: rolled => {
             carryingHeavy = carryingSuper = false;
             audio.play('land', 0.6);
-            ui?.toast('EGG THROWN AWAY');
+            ui?.toast('Egg thrown away');
             measure('egg', `${rolled.size}-${rolled.appearance}`, 'discard');
             if (metrics) { metrics.counts.discards++; metrics.note('discard', rolled.size); }
         },
@@ -488,7 +563,7 @@ async function start(): Promise<() => void> {
                 flash.style.opacity = '0';
             }
             audio.play('land', 0.7);
-            ui?.toast(by === 'lava' ? 'TOO HOT! WATCH THE LAVA' : 'CAUGHT! TRY ANOTHER WAY');
+            ui?.toast(by === 'lava' ? 'Too hot! Watch the lava!' : 'Caught! Try another way!');
             if (by === 'lava' && metrics) metrics.counts.lava++;
             controller.drop();
             controller.teleport(new THREE.Vector3(...SPAWN.at), SPAWN.heading);
@@ -499,8 +574,8 @@ async function start(): Promise<() => void> {
             // (Power: the preset's delivery rewards, or the old flat power per catch.)
             const power = run.power || sanctuary.boosted(sanctuary.balance.powerPerCatch);
             if (power > 0) ui?.floatText(`+${power}`, 0x7fd3ff, toScreen(at.clone().setY(2.6)), 'ItemIcon_Energy_Blue');
-            if (run.firstEscape) ui?.toast('ESCAPED! BONUS SPEED');
-            if (run.super) { ui?.toast('SUPER EGG HOME!'); measure('egg', 'super', 'complete'); }
+            if (run.firstEscape) ui?.toast('Escaped! Bonus speed!');
+            if (run.super) { ui?.toast('Super egg home!'); measure('egg', 'super', 'complete'); }
             measure('expedition', run.biome, 'complete');
             if (metrics) {
                 metrics.counts.deliveries++;
@@ -510,15 +585,20 @@ async function start(): Promise<() => void> {
                 if (run.super) { metrics.counts.superDeliveries++; metrics.first('first-super'); }
                 if (run.biome === 'forest') metrics.first('first-forest-egg');
                 if (run.biome === 'jungle') metrics.first('first-jungle-egg');
-                metrics.note('delivery', `${run.biome}:${run.level}:${creature.size}:${Math.round(run.seconds)}s:+${run.power}`);
+                metrics.note('delivery', `${run.biome}:${run.level}:${run.size}:${Math.round(run.seconds)}s:+${run.power}`);
             }
-            // (It drops from the arms to the pen's middle and hatches there; a repeat, quickly: the camera's back sooner.)
-            const q = preset?.quickReveal;
-            const repeat = !!q && !isNew && creature.appearance === 'normal' && (creature.size === 'normal' || creature.size === 'tiny');
-            // (A full hatch: a second longer to see the animal, the camera and the card both.)
-            cardSeconds = repeat ? q.card : LAUNCH.revealTime + RUN.revealLinger;
-            launch.deliver(creature, isNew, egg, at, world.penMiddle, repeat ? { drop: q.drop, hatch: q.hatch, show: q.card }
-                : { drop: LAUNCH.returnTime, hatch: LAUNCH.hatch, show: LAUNCH.show + RUN.revealLinger });
+            // (On a timer: set down in the pen; the hatch comes when the player's back to it. Else: it hatches now.)
+            if (!creature) {
+                audio.play('coin', 0.8);
+                if (!incubateTold) { incubateTold = true; ui?.toast('Egg hatching… come back soon!'); }
+                return;
+            }
+            reveal(creature, isNew, egg, at, world.penMiddle);
+        },
+        hatch: (creature, isNew, egg, at, isSuper) => {
+            if (metrics) { metrics.counts.hatches++; metrics.first('first-hatch'); }
+            measure('egg', isSuper ? 'super' : 'normal', 'hatch');
+            reveal(creature, isNew, egg, at, at);
         },
         spotted: () => audio.play('whoosh', 1.3),
         // (Not while hanging from an edge or pulling up: the hands are on the edge.)
@@ -533,7 +613,7 @@ async function start(): Promise<() => void> {
             if (EGGS_FX.coinPops) ui?.floatText(`+${event.coins}`, 0xffd23f, ui.coinTarget, 'Economy_Coin');
             audio.play('coin');
         } else if (event.type === 'unlocked') {
-            ui?.toast(`${event.biome.name.toUpperCase()} OPEN!`);
+            ui?.toast(`${event.biome.name} open!`);
             audio.play('level');
             measure('biome', event.biome.id, 'unlock');
             if (event.biome.id === 'forest' || event.biome.id === 'jungle') metrics?.first(event.biome.id);
@@ -546,7 +626,7 @@ async function start(): Promise<() => void> {
             metrics?.first('first-upgrade');
             metrics?.note('bought', `${event.what}-${event.tier}`);
         } else if (event.type === 'rebirth') {
-            ui?.toast(`REBIRTH ${event.rebirths}! COINS x${Math.round(sanctuary.rebirthIncome * 100) / 100}`);
+            ui?.toast(`Rebirth ${event.rebirths}! Coins x${Math.round(sanctuary.rebirthIncome * 100) / 100}`);
             audio.play('win');
             measure('rebirth', event.rebirths, 'complete');
             session.save();
@@ -623,17 +703,18 @@ async function start(): Promise<() => void> {
     // ---- eggs' HUD ----
     ui = new EggsUi(hud, parts, sanctuary, {
         action: pressAction,
-        portrait: species => portraits.get(species),
+        portrait: (species, variant) => portraits.get(species, variant ?? 0),
         // (Tilted: a tall thin treat, the carrot, fills its square on the diagonal.)
-        treatPortrait: tier => tier === TREADMILL_PICTURE ? portraits.object('treadmill', () => { const t = treadmillMesh().group; t.rotation.y = -0.7; return t; }) : tier === EGG_PICTURE ? portraits.object('egg', () => eggMesh('normal', 'normal', eggDesignFor(sanctuary.balance, sanctuary.balance.guarantees.first.species))) : portraits.object(`treat:${tier}`, () => {
+        treatPortrait: tier => tier === TREADMILL_PICTURE ? portraits.object('treadmill', () => { const t = treadmillMesh().group; t.rotation.y = -0.7; return t; }) : tier === EGG_PICTURE ? portraits.object('egg', () => eggMesh('normal', 'normal', eggDesignFor(sanctuary.balance, sanctuary.balance.guarantees.first.species))) : foodsReady().then(() => portraits.object(`treat:${tier}`, () => {
             const treat = foodMesh(foods, treatFor(tier).id, 1);
             treat.rotation.z = -0.55;
             return treat;
-        }),
+        })),
         click: () => audio.play('click'),
         report: reportError,
         gear: running ? 'run' : 'treats',
         wardrobe: () => { void openWardrobe(); },
+        ...(running ? { auras: auraCards, aura: actAura } : {}),
         panelChanged: open => { gameplay?.setPopup('panel', open, false); applyModals(); if (!open) session.save(); },
     });
     hud.app.stage.addChildAt(ui.root, hud.app.stage.getChildIndex(hud.progression) + 1);
@@ -646,7 +727,7 @@ async function start(): Promise<() => void> {
     if (daily) {
         session.save();
         window.setTimeout(() => {
-            ui?.toast(`DAY ${daily.day} GIFT!`);
+            ui?.toast(`Day ${daily.day} gift!`);
             ui?.floatText(`+${formatBalance(daily.coins)}`, 0xffd23f, ui.coinTarget, 'Economy_Coin');
         }, 1400);
     }
@@ -673,6 +754,20 @@ async function start(): Promise<() => void> {
         return { species, look, size };
     };
 
+    /** A rival's big animal (RIVALS): any species, giant or colossal (likelier for a better rival), special looks likelier too. */
+    const rivalAnimal = (skill: number) => {
+        const pet = fakePet();
+        const r = Math.random() / skill;
+        const look: Appearance = r < 0.04 ? 'rainbow' : r < 0.1 ? 'crystal' : r < 0.25 ? 'golden' : 'normal';
+        const size: Size = Math.random() < RIVALS.animals.colossal * skill ? 'colossal' : 'giant';
+        // (Their colours as the player's eggs roll them, leaning rarer with skill.)
+        const variant = (ANIMALS.variants[pet.species.id]?.length ?? 0) ? Math.min(3, Math.floor(Math.random() ** (1.6 / skill) * 4)) : 0;
+        return { species: pet.species, look, size, variant };
+    };
+    /** The scoreboard's last place for the player (a toast when they climb). */
+    let lastPlace = -1;
+    let boardIn = 0;
+
     // ---- the character (started at the top) ----
     character = await loads.character;
     mark('character');
@@ -680,6 +775,11 @@ async function start(): Promise<() => void> {
     scene.add(character.root);
     controller.teleport(new THREE.Vector3(...SPAWN.at), SPAWN.heading);
     cameraRig.update(controller.position, controller.heading, 0, physics.statics, true);
+
+    // ---- the aura the player wears (the character package's, as lava's: the wardrobe's aura, bought in the shop) ----
+    const aura = new Aura(scene);
+    /** The aura worn (its id: speed, the shop's tab). */
+    let auraWorn: AuraId = 'none';
 
     // ---- the wardrobe (the character package's, as lava's): the side button opens it ----
     const look: CharacterLook = {};
@@ -703,12 +803,16 @@ async function start(): Promise<() => void> {
     const economy = await createStoredEconomy(WARDROBE_ECONOMY, ECONOMY_KEY,
         { rewarded: placement => gameplay!.watchRewarded(placement), report: reportError }, platform);
     wardrobePopup = await createCustomizationDemo(blockPack, economy, async saved => {
+        aura.set(auraWorn = saved.aura);
+        // (Only the aura changed: the character stays as it is.)
+        if (JSON.stringify({ ...look, ...saved.look }) === JSON.stringify(look)) return;
         Object.assign(look, saved.look);
         if (!await rebuild()) throw new Error('Could not apply the outfit');
         measure('wardrobe', 'outfit', 'change');
     }, () => syncModals(), reportError, { masterColor: '#3aa55d', pattern: 'stars' },
-    { stage: hud.app.stage, screen: () => hud.app.screen }, dev, platform, NAMESPACE, item => shoeShop?.priceOf(item));
+    { stage: hud.app.stage, screen: () => hud.app.screen }, dev, platform, NAMESPACE, item => shoeShop?.priceOf(item) ?? auraPrice(item));
     // (A saved outfit: the default character, started early, swapped for it.)
+    aura.set(auraWorn = wardrobePopup.wardrobe.snapshot().aura);
     const savedLook = wardrobePopup.wardrobe.snapshot().look;
     Object.assign(look, savedLook);
     const defaultLook = Object.fromEntries(blockPack.fields.map(field => [field.id, field.default]));
@@ -727,7 +831,9 @@ async function start(): Promise<() => void> {
     });
     {
         const paid = shoeShop.forSale('shoeDesign', 'coins');
-        const spot = (i: number) => new THREE.Vector3(SHOES.x + (i % SHOES.perRow) * SHOES.gap, 0, SHOES.rows[Math.floor(i / SHOES.perRow)] ?? SHOES.rows[0]);
+        // (With rivals: down the hub's middle aisle, their pens where the stands were.)
+        const rows = rivalCount ? RIVALS.shoes : SHOES;
+        const spot = (i: number) => new THREE.Vector3(rows.x + (i % rows.perRow) * rows.gap, 0, rows.rows[Math.floor(i / rows.perRow)] ?? rows.rows[0]);
         // (The first pair's price is the preset's.)
         const prices = SHOES.prices.map((price, i) => i === 0 && preset ? preset.firstPrices.shoes : price);
         prices.forEach((price, i) => {
@@ -738,6 +844,48 @@ async function start(): Promise<() => void> {
         if (rest.length) shoeShop.add({ at: spot(prices.length), pay: 'ad', rarity: 'ad', pick: () => rest.find(item => !wardrobePopup!.wardrobe.owns(item)), price: () => 0 });
     }
     shoeShop.onEnter = () => audio.play('pop');
+
+    // ---- the shop's Auras tab: the wardrobe's own auras, paid in the sanctuary's coins (as the shoe stands) ----
+    /** The shop's price of a wardrobe aura item (undefined: not an aura the shop sells). */
+    function auraPrice(item: { aura?: AuraId }): { currency: string; amount: number } | undefined {
+        const sold = AURA_SHOP.find(a => a.id === item.aura);
+        return sold ? { currency: 'coins', amount: sold.price } : undefined;
+    }
+    function auraCards(): AuraCard[] {
+        const wardrobe = wardrobePopup?.wardrobe;
+        if (!wardrobe) return [];
+        return AURA_SHOP.flatMap(sold => {
+            const item = wardrobe.items.find(i => i.aura === sold.id);
+            return item ? [{ ...sold, label: item.label, colors: item.colors ?? [], owned: wardrobe.owns(item), worn: auraWorn === sold.id }] : [];
+        });
+    }
+    /** Buys (with coins), wears, or (worn) takes off an aura. */
+    async function actAura(id: string): Promise<'done' | 'poor' | 'busy' | 'cancelled'> {
+        const wardrobe = wardrobePopup?.wardrobe;
+        const sold = AURA_SHOP.find(a => a.id === id);
+        const item = wardrobe?.items.find(i => i.aura === (auraWorn === id ? 'none' : id));
+        if (!wardrobe || !sold || !item) return 'cancelled';
+        if (wardrobe.busy) return 'busy';
+        try {
+            if (wardrobe.owns(item)) { await wardrobe.equip(item); return 'done'; }
+            if (!sanctuary.spendCoins(sold.price)) return 'poor';
+            // (The coins move into the wardrobe's economy just for this purchase; back if it doesn't go through.)
+            let done = false;
+            try {
+                await economy.earn({ currencies: { coins: sold.price } });
+                done = await wardrobe.acquire(item, 'currency');
+            } finally { if (!done) sanctuary.grant(sold.price); }
+            if (done) {
+                measure('aura', id, 'buy');
+                metrics?.first('first-upgrade');
+                session.save();
+            }
+            return done ? 'done' : 'cancelled';
+        } catch (error) {
+            reportError(error);
+            return 'cancelled';
+        }
+    }
     scene.add(shoeShop.view);
     /** Designer shoes owned (each a little faster). */
     const shoesOwned = () => wardrobePopup!.wardrobe.items.filter(item => item.id.startsWith(`${blockPack.id}:shoeDesign:`) && !item.free && wardrobePopup!.wardrobe.owns(item)).length;
@@ -751,7 +899,7 @@ async function start(): Promise<() => void> {
             if (result !== 'done') return;
             audio.play('level', 1.3);
             if (shoesOwned() > before) {
-                ui?.toast(`NEW SHOES! +${Math.round(SHOES.speed * 100)}% SPEED`);
+                ui?.toast(`New shoes! +${Math.round(SHOES.speed * 100)}% Speed`);
                 measure('shoes', shoeShop.active?.item.id ?? 'pair', 'buy');
                 metrics?.first('first-shoes');
                 metrics?.first('first-upgrade');
@@ -768,9 +916,9 @@ async function start(): Promise<() => void> {
         return { icon: 'Economy_Coin', text: formatBalance(prompt.price), color: prompt.affordable ? 'Green' : 'Gray' };
     };
 
-    // ---- the shop's vendor: someone behind the counter ----
+    // ---- the shop's vendor: someone behind the counter, the same every visit (HUB.shop.vendorSeed) ----
     let vendor: CharacterInstance | undefined;
-    void blockPack.create(randomLook(blockPack)).then(made => {
+    void blockPack.create(randomLook(blockPack, seeded(HUB.shop.vendorSeed))).then(made => {
         if (disposed) { made.dispose(); return; }
         vendor = made;
         made.root.position.set(HUB.shop.x + 1, 0, HUB.shop.z);
@@ -788,7 +936,8 @@ async function start(): Promise<() => void> {
         measure('panel', 'wardrobe', 'open');
         const wardrobe = wardrobePopup.wardrobe;
         try {
-            await wardrobePopup.open({ dev, visible: item => item.free || !!item.rewarded || wardrobe.owns(item),
+            // (No aura tab here: auras and trails are the shop's, for coins and speed; the wardrobe's aren't drawn in Eggs.)
+            await wardrobePopup.open({ dev, visible: item => item.section !== 'aura' && (item.free || !!item.rewarded || wardrobe.owns(item)),
                 methods: item => item.free ? [] : ['rewarded'] });
         } catch (error) { reportError(error); }
         finally { opening = false; syncModals(); }
@@ -803,7 +952,7 @@ async function start(): Promise<() => void> {
     resize();
     visibilityChanged();
     world.setOpen(sanctuary.save.unlocked);
-    world.setPens(sanctuary.save.pens, sanctuary.balance.pens.max, sanctuary.penCost);
+    world.setPens(sanctuary.save.placed.length, sanctuary.save.pens);
     renderer.render(scene, camera);
     await platform.firstFrameReady();
     await platform.loadFinished();
@@ -816,9 +965,18 @@ async function start(): Promise<() => void> {
         scene.add(sky.mesh);
     }).catch(reportError);
     fakePlayers = new FakePlayers(blockPack, fakePet, reportError, touch ? FAKE_PLAYERS.touch : FAKE_PLAYERS, running ? world.treadTop : undefined, prepare,
-        eggRun ? { nests: p => eggRun.fakeNests(p), take: (at, p) => eggRun.takeForFake(at, p), gate: world.penGate, middle: world.penMiddle, obstacles: world.obstacles } : undefined);
+        eggRun ? { nests: p => eggRun.fakeNests(p), take: (at, p) => eggRun.takeForFake(at, p), gate: world.penGate, middle: world.penMiddle, obstacles: world.obstacles, gaps: world.gaps } : undefined,
+        rivalCount ? {
+            pens: Array.from({ length: rivalCount }, (_, i) => world.rivalPen(i)),
+            playerPower: () => sanctuary.power,
+            pickAnimal: rivalAnimal,
+            named: (i, name, count) => world.nameRivalPen(i, name, count),
+            maxAnimals: touch ? RIVALS.animals.touchMax : RIVALS.animals.max,
+        } : undefined);
     scene.add(fakePlayers.group);
-    if (dev) { devPanels(); exposeTestState(); console.info('Eggs load (ms):', loadMarks.map(([name, at]) => `${name} ${at}`).join(', ')); }
+    // (Should the player's own loads be slow: the others come anyway after a while.)
+    window.setTimeout(() => fakePlayers?.begin(), FAKE_PLAYERS.beginBy * 1000);
+    if (dev) { void devPanels().catch(reportError); exposeTestState(); console.info('Eggs load (ms):', loadMarks.map(([name, at]) => `${name} ${at}`).join(', ')); }
     // (The first catch is always the meadow's bunny: fetched now, so its hatch doesn't wait. The rest of the meadow's
     // animals after a moment, one by one.)
     let warming = Promise.resolve();
@@ -835,6 +993,12 @@ async function start(): Promise<() => void> {
             const b = sanctuary.balance;
             const reach = b.biomes.slice(0, sanctuary.save.unlocked.length + 1).map(biome => biome.id);
             const species = b.species.filter(sp => reach.includes(sp.biome));
+            // (The first catch's animal, then the guardians of the open biomes and the next (the first chase), then the rest.)
+            if (species[0]) await preloadAnimal(species[0]).catch(reportError);
+            if (disposed) return;
+            await eggRun?.loadGuardians().catch(reportError);
+            // (The player's needs loaded: the others may come now, one by one.)
+            fakePlayers?.begin();
             for (const sp of species) { if (disposed) return; await preloadAnimal(sp).catch(reportError); await pause(120); }
             for (const sp of species) {
                 if (disposed) return;
@@ -888,7 +1052,7 @@ async function start(): Promise<() => void> {
     /** The next biome's power, as the banner's count. */
     const powerGoal = () => {
         const next = sanctuary.nextBiome;
-        return next ? { value: sanctuary.power, max: next.power, name: next.name.toUpperCase() } : undefined;
+        return next ? { value: sanctuary.power, max: next.power, name: next.name } : undefined;
     };
     let lastTip = -Infinity;
     /** Throws while the guide says train (every 5th: a nudge to the bar). */
@@ -912,15 +1076,19 @@ async function start(): Promise<() => void> {
         let hand: 'action' | 'shop' | 'animals' | undefined;
         const nearNest = !!eggRun?.nestNear(controller.position);
         // (A super egg showing for the first time this visit: said once, the beam shows where.)
-        if (eggRun?.superWaiting && !superAnnounced && !busy) { superAnnounced = true; ui?.toast('A SUPER EGG APPEARED! LOOK FOR THE LIGHT'); }
+        if (eggRun?.superWaiting && !superAnnounced && !busy) { superAnnounced = true; ui?.toast('A super egg appeared! Follow the light!'); }
         if (eggRun?.carrying) {
-            objective = { icon: 'egg', text: eggRun.carryingSuper ? 'SUPER EGG! RUN HOME!' : eggRun.chased ? 'RUN! TO THE PEN' : 'BRING IT TO THE PEN' };
+            objective = { icon: 'egg', text: eggRun.carryingSuper ? 'Super egg! Run home!' : eggRun.chased ? 'Run! Get to your pen!' : 'Bring it home!' };
             goal = eggRun.homeSpot;
+        } else if (running && eggRun?.readyEgg) {
+            // (An egg waiting in the pen is ready: hatch it first, the animal's what it was all for.)
+            objective = { icon: 'egg', text: 'Egg ready! Go hatch it!' };
+            goal = busy ? undefined : eggRun.readyEgg;
         } else if (running && next === 'chase') {
-            objective = { icon: 'egg', text: 'GRAB THE MIDDLE EGG' };
+            objective = { icon: 'egg', text: 'Grab the middle egg' };
             goal = busy || nearNest ? undefined : eggRun?.introNest ?? eggRun?.nestIn(biomes[0].id);
         } else if (running && next === 'shop') {
-            objective = { icon: 'ItemIcon_Shop', text: 'BUY AN UPGRADE' };
+            objective = { icon: 'ItemIcon_Shop', text: 'Buy an upgrade' };
             goal = atShop || busy ? undefined : world.shopSpot;
         } else if (running && next === 'train' && preset?.rewards) {
             // (Eggs pay speed now: the treadmill only when it's a short run to the goal, with its time.)
@@ -930,28 +1098,28 @@ async function start(): Promise<() => void> {
             const perSecond = (sanctuary.powerPerRep + (sanctuary.save.trainingTier === 1 && preset.treadmillTier1PerSecond ? 0.5 : 0)) * pace / RUN.treadmill.step;
             const seconds = Math.ceil(left / Math.max(0.1, perSecond));
             const tread = seconds <= 20;
-            objective = { icon: 'ItemIcon_Energy_Blue', text: treading ? 'KEEP RUNNING!' : tread ? `TREADMILL: ${seconds}s TO ${power?.name ?? ''}` : `EGGS = SPEED FOR ${power?.name ?? ''}`,
+            objective = { icon: 'ItemIcon_Energy_Blue', text: treading ? 'Keep running!' : tread ? `Treadmill: ${seconds}s to ${power?.name ?? ''}` : `Bring eggs: speed for ${power?.name ?? ''}`,
                 value: power?.value, max: power?.max };
             goal = treading || busy ? undefined : tread ? (atBar ? undefined : world.trainingSpot) : nearNest ? undefined : eggRun?.nestIn(biomes[0].id);
         } else if (running && next === 'grab') {
-            objective = { icon: 'egg', text: 'GRAB AN EGG' };
+            objective = { icon: 'egg', text: 'Grab an egg' };
             goal = busy || nearNest ? undefined : eggRun?.nestIn(biomes[0].id);
         } else if (running && next === 'train') {
             const power = powerGoal();
-            objective = { icon: 'ItemIcon_Energy_Blue', text: treading ? 'KEEP RUNNING!' : `TREADMILL: SPEED FOR ${power?.name ?? ''}`, value: power?.value, max: power?.max };
+            objective = { icon: 'ItemIcon_Energy_Blue', text: treading ? 'Keep running!' : `TREADMILL: SPEED FOR ${power?.name ?? ''}`, value: power?.value, max: power?.max };
             goal = treading || atBar || busy ? undefined : world.trainingSpot;
         } else if (running && next === 'forest') {
-            objective = { icon: 'egg', text: `GRAB A ${biomes[1].name.toUpperCase()} EGG` };
+            objective = { icon: 'egg', text: `Grab a ${biomes[1].name} egg` };
             goal = busy || nearNest ? undefined : eggRun?.nestIn(biomes[1].id);
         } else if (next === 'throw') {
             const saving = sanctuary.save.catches > 0;
-            objective = !onPad && !busy ? { icon: 'treat', text: 'GO TO THE PAD' }
-                : saving ? { icon: 'Economy_Coin', text: 'BETTER TREAT', value: sanctuary.coins, max: sanctuary.gearCost ?? 0 }
-                    : { icon: 'treat', text: 'THROW A TREAT' };
+            objective = !onPad && !busy ? { icon: 'treat', text: 'Go to the pad' }
+                : saving ? { icon: 'Economy_Coin', text: 'Better treat', value: sanctuary.coins, max: sanctuary.gearCost ?? 0 }
+                    : { icon: 'treat', text: 'Throw a treat' };
             goal = onPad || busy ? undefined : world.padCentre;
             hand = onPad ? 'action' : undefined;
         } else if (next === 'shop') {
-            objective = { icon: 'ItemIcon_Shop', text: 'BUY A BETTER TREAT' };
+            objective = { icon: 'ItemIcon_Shop', text: 'Buy a better treat' };
             goal = atShop || busy ? undefined : world.shopSpot;
         } else if (next === 'train') {
             const power = powerGoal();
@@ -959,12 +1127,12 @@ async function start(): Promise<() => void> {
             goal = atBar || busy ? undefined : world.trainingSpot;
             hand = atBar ? 'action' : undefined;
         } else if (next === 'forest') {
-            objective = { icon: 'treat', text: onPad || busy ? `THROW FAR: ${biomes[1].name.toUpperCase()}` : 'GO TO THE PAD' };
+            objective = { icon: 'treat', text: onPad || busy ? `Throw far: ${biomes[1].name}` : 'Go to the pad' };
             goal = onPad || busy ? undefined : world.padCentre;
             hand = onPad && !busy ? 'action' : undefined;
         } else {
             const power = powerGoal();
-            objective = power && !busy ? { icon: 'ItemIcon_Energy_Blue', text: `${running ? 'SPEED' : 'TRAIN'} FOR ${power.name}`, value: power.value, max: power.max } : undefined;
+            objective = power && !busy ? { icon: 'ItemIcon_Energy_Blue', text: `${running ? 'Speed' : 'Train'} for ${power.name}`, value: power.value, max: power.max } : undefined;
         }
         ui?.setObjective(objective);
         ui?.pointAt(busy && hand === 'action' && launch.phase !== 'aim' ? undefined : hand);
@@ -987,7 +1155,7 @@ async function start(): Promise<() => void> {
     /** How long the player has stood at the counter; `shopOpened`: it opened for this visit (leaving re-arms it). */
     let shopDwell = 0;
     let shopOpened = false;
-    let pensShown = -1;
+    let pensShown = '';
     let shownBar = '';
     const tick = (now: number) => {
         if (disposed) return;
@@ -998,7 +1166,8 @@ async function start(): Promise<() => void> {
         const stopped = paused();
         const repping = repClock >= 0;
         const shoeBoost = 1 + SHOES.speed * shoesOwned();
-        controller.settings.speed = baseSpeed * shoeBoost * (eggRun ? runSpeed(sanctuary.power) * eggRun.speedScale : 1);
+        const auraBoost = eggRun ? auraSpeed(auraWorn) : 1;
+        controller.settings.speed = baseSpeed * shoeBoost * auraBoost * (eggRun ? runSpeed(sanctuary.power) * eggRun.speedScale : 1);
         if (!stopped) {
             accumulator += delta;
             // (Running always; still while throwing or training.)
@@ -1047,9 +1216,15 @@ async function start(): Promise<() => void> {
         shoeShop.update(delta, controller.position, !stopped && !launch.busy && !ui?.panelOpen);
         atBin = !!eggRun?.atBin(controller.position) && !launch.busy && !stopped;
         binArmed = atBin ? Math.max(0, binArmed - delta) : 0;
+        // (Egg Run: in the pen with every spot taken, the big button sells: the Animals panel, in sell mode.)
+        const penFull = sanctuary.save.placed.length >= sanctuary.save.pens;
+        const inOwnPen = running && world.inPen(controller.position) && !stopped && !launch.busy;
+        sellHere = inOwnPen && penFull && !eggRun?.carrying;
+        if (inOwnPen && penFull && !penFullTold) { penFullTold = true; ui?.toast('Pen full! Sell animals or buy more room'); }
+        if (!inOwnPen) penFullTold = false;
         const stand: StandLabel | undefined = atBin
             ? binArmed > 0 ? { icon: 'Icon_Check03_l', text: 'SURE?', color: 'Red' } : { icon: 'PictoIcon_Delete', text: 'THROW EGG', color: 'Red' }
-            : standLabel();
+            : sellHere ? { icon: 'Economy_Coin', text: 'SELL', color: 'Red' } : standLabel();
         if (stand) action = 'stand';
         else if (running) action = launch.busy || (eggRun && eggRun.jumpScale <= 0) ? undefined : 'jump';
         else action = launch.busy || onPad ? 'throw' : atBar || repping ? 'train' : 'jump';
@@ -1057,10 +1232,10 @@ async function start(): Promise<() => void> {
         // (The JUMP button is for touch screens only: on a keyboard, Space jumps.)
         ui?.setAction(action === 'jump' && !usesTouchControls() ? undefined : action, launch.busy && launch.phase !== 'aim', stand);
         ui?.setMeter(launch.phase === 'aim' ? launch.meter : undefined);
-        // (The shop opens when the player stops at the counter, never on the way past it.)
+        // (The shop opens after a moment in its green circle, walking or not; once per visit to the circle.)
         const nearShop = world.nearShop(controller.position);
-        const standing = Math.hypot(controller.velocity.x, controller.velocity.z) < 0.5;
-        shopDwell = nearShop && standing && !stopped ? shopDwell + delta : 0;
+        shopDwell = nearShop && !stopped ? shopDwell + delta : 0;
+        world.setShopRing(nearShop, delta);
         if (!nearShop) shopOpened = false;
         if (shopDwell >= SHOP_DWELL && !shopOpened && !launch.busy) { shopOpened = true; ui?.openShop(); }
 
@@ -1105,6 +1280,8 @@ async function start(): Promise<() => void> {
             character.root.position.copy(renderPosition);
             character.root.position.y += lift;
             character.root.rotation.y = heading;
+            aura.root.visible = EGGS_FX.playerAura;
+            if (!stopped) aura.follow(delta, character, treading || controller.movement > 0.05);
             if (!stopped) {
                 if (treading) character.update(delta * pace, MOVEMENT_INPUT.run, true, 0);
                 else character.update(delta, controller.movement, controller.grounded, controller.verticalVelocity);
@@ -1141,9 +1318,9 @@ async function start(): Promise<() => void> {
         }
 
         // (The pens and their animals; the egg on its way stays out until it hatches.)
-        if (sanctuary.save.pens !== pensShown) {
-            pensShown = sanctuary.save.pens;
-            world.setPens(sanctuary.save.pens, sanctuary.balance.pens.max, sanctuary.penCost);
+        if (`${sanctuary.save.placed.length}/${sanctuary.save.pens}` !== pensShown) {
+            pensShown = `${sanctuary.save.placed.length}/${sanctuary.save.pens}`;
+            world.setPens(sanctuary.save.placed.length, sanctuary.save.pens);
         }
         world.setStandTreat(sanctuary.save.gearTier);
         world.setOpen(sanctuary.save.unlocked);
@@ -1156,7 +1333,7 @@ async function start(): Promise<() => void> {
             penAnimals.sync(sanctuary.save.placed.map(id => {
                 if (id === incoming) return undefined;
                 const c = sanctuary.creature(id)!;
-                return { id, species: sanctuary.species(c.species)!, look: c.appearance, size: c.size };
+                return { id, species: sanctuary.species(c.species)!, look: c.appearance, size: c.size, variant: c.variant };
             }).filter(<T>(x: T | undefined): x is T => !!x));
         }
         guide(delta, onPad, atBar, nearShop, stopped || !!ui?.panelOpen);
@@ -1172,14 +1349,24 @@ async function start(): Promise<() => void> {
             petsKey = followKey;
             pets.sync(following.map(id => {
                 const c = sanctuary.creature(id)!;
-                return { id, species: sanctuary.species(c.species)!, look: c.appearance, size: c.size };
+                return { id, species: sanctuary.species(c.species)!, look: c.appearance, size: c.size, variant: c.variant };
             }), renderPosition);
         }
         pets.group.visible = EGGS_FX.pets;
         // (On the ground behind the player: a jump doesn't lift them.)
         if (!stopped && EGGS_FX.pets) pets.update(delta, petOwner.copy(renderPosition).setY(0), heading);
         if (!stopped) fakePlayers?.update(delta, renderPosition, EGGS_FX.fakePlayers);
-        if (!stopped) { penAnimals.update(delta); world.update(delta); updateLooks(delta); updateBagShows(delta); }
+        // (The scoreboard, twice a second; a toast when the player climbs a place.)
+        if (rivalCount && (boardIn -= delta) <= 0) {
+            boardIn = 0.5;
+            const rows = EGGS_FX.fakePlayers ? fakePlayers?.standings() : undefined;
+            ui?.setStandings(rows);
+            if (rows) world.setBoard(rows);
+            const place = rows?.findIndex(r => r.you) ?? -1;
+            if (place >= 0 && lastPlace >= 0 && place < lastPlace && rows!.length > 1) ui?.toast(place === 0 ? "You're the fastest!" : `You're #${place + 1}!`);
+            if (rows && rows.length > 1) lastPlace = place;
+        }
+        if (!stopped) { penAnimals.update(delta); world.update(delta); updateLooks(delta); updateBagShows(delta); updateHatchTags(delta); }
 
         // (The camera: on the treat and the egg while they fly, else on the player.)
         sun.position.set(renderPosition.x + 8, renderPosition.y + 15, renderPosition.z - 4);
@@ -1249,17 +1436,12 @@ async function start(): Promise<() => void> {
     /** The bottom bar: power towards the next biome. */
     const progressBar = () => {
         const next = sanctuary.nextBiome;
-        if (!next) return { value: 1, max: 1, label: 'ALL OPEN', visible: true };
+        if (!next) return { value: 1, max: 1, label: 'All open!', visible: true };
         const biomes = sanctuary.balance.biomes;
         const previous = biomes[biomes.indexOf(next) - 1]?.power ?? 0;
-        return { value: Math.max(0, sanctuary.power - previous), max: next.power - previous, label: `${running ? 'SPEED' : 'POWER'} FOR ${next.name.toUpperCase()}`, visible: true };
+        return { value: Math.max(0, sanctuary.power - previous), max: next.power - previous, label: `${running ? 'Speed' : 'Power'} for ${next.name}`, visible: true };
     };
-    if (bodyChoiceReady) {
-        bodyChoice = await bodyChoiceReady;
-        hud.app.stage.addChild(bodyChoice.view);
-        bodyChoice.update();
-        syncModals();
-    }
+    if (!SaveStorage.getItem(BODY_KEY)) void showBodyChoice().catch(reportError);
     frame = requestAnimationFrame(tick);
 
     /**
@@ -1302,7 +1484,10 @@ async function start(): Promise<() => void> {
     }
 
     // ---- dev panels (?dev): the game type switch, grants, effects ----
-    function devPanels(): void {
+    async function devPanels(): Promise<void> {
+        // (Its own chunk: only ?dev fetches the overlay.)
+        const { DebugOverlay } = await import('core/debug/DebugOverlay');
+        if (disposed) return;
         DebugOverlay.instance.initialize(true, NAMESPACE);
         const game = DebugOverlay.instance.panel('Game', { id: 'eggs.game' });
         for (const v of VARIANTS) {
@@ -1370,6 +1555,7 @@ async function start(): Promise<() => void> {
         vendor?.dispose();
         flash.remove();
         penAnimals.dispose();
+        aura.dispose();
         pets.dispose();
         fakePlayers?.dispose();
         portraits.dispose();
@@ -1392,7 +1578,7 @@ window.addEventListener('pagehide', (event) => { if (!event.persisted) dispose()
 void start().then((cleanup) => {
     if (stopped) cleanup();
     else stop = cleanup;
-}).catch((error: unknown) => reportError(error, true));
+}).catch((error: unknown) => { loader.hide(); reportError(error, true); });
 
 /** Hands on the edge while hanging and pulling up, feet against the wall (the lava game's pose, as there). */
 function climbPose(metrics: CharacterMetrics, ledge: NonNullable<FreeController['ledge']>, controller: FreeController): HoldPose {

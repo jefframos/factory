@@ -11,7 +11,7 @@ import { BALANCE, type Balance } from '../simulator/config/balance';
 import { Sanctuary, newSave } from '../simulator/domain/Sanctuary';
 import { PlaytimeGifts } from '../simulator/domain/Gifts';
 import { RUN_PRESETS, carryFor, deliveryPower, eggRunBalance, treadmillBonus, type RunPreset } from '../simulator/variants/eggrunPresets';
-import { HUB, LAUNCH, RUN, SHOES, runSpeed } from '../game/EggsConfig';
+import { HUB, LAUNCH, RUN, SHOES, laneSpans, planFor, runSpeed } from '../game/EggsConfig';
 
 const MINUTES = Number(process.argv[2] ?? 40);
 const SEEDS = Number(process.argv[3] ?? 100);
@@ -57,9 +57,10 @@ const LANE: P = [0, HUB.bounds.front];
 const SHOP: P = [HUB.shop.x - HUB.shop.front, HUB.shop.z];
 const TREAD: P = [HUB.training.x, HUB.training.z];
 const SPAWN: P = [0, 1.5];
-const nestAt = (biome: number, level: number): P => {
-    const n = RUN.nests[level];
-    return [n.x, RUN.lane.start + biome * RUN.lane.length + n.share * RUN.lane.length];
+/** A nest of `level` in biome `index` of `ids` (each biome its own length and layout: BIOME_PLANS). */
+const nestAt = (ids: readonly string[], index: number, level: number): P => {
+    const span = laneSpans(ids)[index], n = planFor(span.id).nests[level];
+    return [n.x, span.start + n.share * span.length];
 };
 /** From a hub spot to a nest (through the lane's gate) and the nest back to the pen. */
 const outbound = (from: P, nest: P) => dist(from, LANE) + dist(LANE, nest);
@@ -162,11 +163,11 @@ function play(preset: RunPreset, balance: Balance, policy: Policy, seed: number)
         const biome = balance.biomes[biomeIndex].id;
         const intro = !!preset.tutorialChase && !save.run?.chaseIntro && save.catches >= preset.wakeAfter && biomeIndex === 0;
         const level = save.catches === 0 ? 0 : intro && policy.guided ? 1 : policy.level;
-        const nest = nestAt(biomeIndex, level);
+        const nest = nestAt(balance.biomes.map(b => b.id), biomeIndex, level);
         spend(policy.dither + outbound(at, nest) / speed() + (level === 2 ? ASSUME.climb : 0));
         const fresh = !save.discovered.some(id => s.species(id)?.biome === biome);
         const bonus = (RUN.levelBoost[level] ?? 0) + (fresh ? RUN.newBiomeBoost : 0);
-        let rolled = s.previewCatch(biome, RUN.nests[level].share, ++catches * 977 + level * 131, save.catches === 0, bonus);
+        let rolled = s.previewCatch(biome, planFor(biome).nests[level].share, ++catches * 977 + level * 131, save.catches === 0, bonus);
         if (intro && level === 1 && (rolled.size === 'giant' || rolled.size === 'colossal')) rolled = { ...rolled, size: 'normal' };
         const heavy = rolled.size === 'giant' || rolled.size === 'colossal';
         const carry = speed(carryFor(preset, rolled.size, RUN.carry).speed);
@@ -194,7 +195,7 @@ function play(preset: RunPreset, balance: Balance, policy: Policy, seed: number)
         if (!begun.ok) break;
         const known = new Set(s.save.discovered);
         const firstEscape = chased && !!preset.tutorialChase && !s.save.run?.chaseIntro;
-        const made = s.settleCatch(begun.value, biome, RUN.nests[level].share, true, rolled);
+        const made = s.settleCatch(begun.value, biome, planFor(biome).nests[level].share, true, rolled);
         if (!made.ok) break;
         const isNew = !known.has(made.value.species);
         s.earnPower(deliveryPower(preset, { heavy, escaped: chased, isNew, firstEscape }));

@@ -226,6 +226,7 @@ export default class WallScene extends ThreeScene {
         this.threeScene.add(this.tunnel.group, this.mark.group, this.debris.group, this.crew.group, this.fight.enemies.group, this.marks.group, this.weak.group);
         // (What was behind it isn't any more: switched off since.)
         if (WallProgress.fighting && !fightAt(WallProgress.wall)) WallProgress.nextWall();
+        Gameplay.report();
         this.buildWall();
         this.game.uiLayer.addChild(this.tapZone);
         this.tapZone.eventMode = 'static';
@@ -352,6 +353,7 @@ export default class WallScene extends ThreeScene {
         // Something behind it: it's still this wall till that's beaten.
         const fight = fightAt(number);
         const bricks = fight ? 0 : WallProgress.nextWall();
+        Gameplay.report();
         if (fight) WallProgress.startFight();
         WallAnalytics.wallDown(number);
         this.hud.tray.won(this.toHud(0, 0.1));
@@ -444,7 +446,7 @@ export default class WallScene extends ThreeScene {
             WallAudio.play('win');
             gsap.delayedCall(0.35, () => WallAudio.play('applause'));
             // (The platform's told it's a moment of joy: CrazyGames may celebrate it. Only for bosses, so it stays rare.)
-            void PlatformHandler.instance.platform?.happyTime?.();
+            void PlatformHandler.instance.platformIfReady?.happyTime?.();
             this.shake = 0.8;
             this.vibrate(60);
         } else {
@@ -454,6 +456,7 @@ export default class WallScene extends ThreeScene {
             WallAudio.play('clear');
         }
         WallProgress.nextWall();
+        Gameplay.report();
         WallAudio.play('coins');
         this.hud.announce(boss ? `${bossKind(number, WallProgress.rewinds).name} BEATEN!` : 'CLEAR!', words, boss ? 1.4 : 0.6);
         this.between = gsap.delayedCall(boss ? 1 : 0.35, () => {
@@ -1077,6 +1080,7 @@ export default class WallScene extends ThreeScene {
         this.hud.rewindShow.play(wall, runMedals, medalMult, WallProgress.multAfterRewind, () => {
             // (Out of sight; the wall holds while the show's on.)
             if (!WallProgress.rewind()) return;
+            Gameplay.report();
             // (A fight left for it.)
             if (this.phase === 'fighting' && this.fight.kind && !this.fight.farming) WallAnalytics.fight(this.fight.kind, wall, 'fail');
             WallAnalytics.rewind(WallProgress.rewinds);

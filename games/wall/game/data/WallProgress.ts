@@ -764,7 +764,7 @@ export const WallProgress = {
         ready = false;
         window.clearTimeout(timer);
         try {
-            await PlatformHandler.instance.platform?.removeItem(KEY);
+            await PlatformHandler.instance.platformIfReady?.removeItem(KEY);
         } catch (error) {
             console.warn('[WallProgress] wipe failed', error);
         }

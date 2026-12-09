@@ -7,7 +7,7 @@
 export type RunMilestone =
     | 'first-delivery' | 'first-chase' | 'first-escape' | 'first-fail' | 'first-upgrade' | 'first-heavy'
     | 'forest' | 'jungle' | 'first-forest-egg' | 'first-jungle-egg' | 'first-shoes' | 'pen-full'
-    | 'first-super-pickup' | 'first-super';
+    | 'first-super-pickup' | 'first-super' | 'first-hatch';
 
 export interface RunEvent { at: number; name: string; detail?: string }
 
@@ -18,7 +18,7 @@ export class RunMetrics {
     public training = 0;
     public readonly firsts = new Map<RunMilestone, number>();
     public readonly counts = { pickups: 0, deliveries: 0, chases: 0, escapes: 0, fails: 0, heavyPickups: 0, heavyFails: 0, gateBumps: 0,
-        superPickups: 0, superDeliveries: 0, superFails: 0, abilities: 0, discards: 0, lava: 0 };
+        superPickups: 0, superDeliveries: 0, superFails: 0, abilities: 0, discards: 0, lava: 0, hatches: 0 };
     /** Every event, in order (capped: a long session keeps its first 500). */
     public readonly events: RunEvent[] = [];
 

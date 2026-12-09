@@ -64,9 +64,9 @@ class LocalizationService {
      *  4. English.
      */
     async load(): Promise<void> {
-        const platform = PlatformHandler.instance.platform;
+        const platform = PlatformHandler.instance.platformIfReady;
         try {
-            const tag = await platform.getLanguage?.();
+            const tag = await platform?.getLanguage?.();
             const fromPlatform = tag ? this.match(tag) : undefined;
             if (fromPlatform) {
                 this.platformLanguage = true;
@@ -77,7 +77,7 @@ class LocalizationService {
             console.warn('Localization: platform language unavailable', error);
         }
         try {
-            const saved = await platform.getItem(STORAGE_KEY);
+            const saved = await platform?.getItem(STORAGE_KEY);
             this.locale = saved && isSupportedLocale(saved) && this.hasTranslation(saved) ? saved : this.browserLocale();
         } catch (error) {
             console.error('Localization: failed to load saved locale', error);

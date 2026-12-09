@@ -59,7 +59,7 @@ export class GameplayTracker {
      * length, as the platform requires. Never throws; resolves once the game may continue.
      */
     static async commercialBreak(): Promise<void> {
-        const platform = PlatformHandler.instance.platform;
+        const platform = PlatformHandler.instance.platformIfReady;
         if (!platform) {
             return;
         }
@@ -96,7 +96,7 @@ export class GameplayTracker {
             return;
         }
         this.active = shouldBeActive;
-        const platform = PlatformHandler.instance.platform;
+        const platform = PlatformHandler.instance.platformIfReady;
         if (!platform) {
             return;
         }

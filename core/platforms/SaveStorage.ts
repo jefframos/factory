@@ -27,7 +27,7 @@ export const SaveStorage = {
         await Promise.all(keys.map(async (key) => {
             let value: string | null = null;
             try {
-                value = (await PlatformHandler.instance.platform?.getItem(key)) ?? null;
+                value = (await PlatformHandler.instance.platformIfReady?.getItem(key)) ?? null;
             } catch (error) {
                 console.warn('[SaveStorage] could not read', key, error);
             }
@@ -44,7 +44,7 @@ export const SaveStorage = {
     setItem(key: string, value: string): void {
         cache.set(key, value);
         try {
-            const written = PlatformHandler.instance.platform?.setItem(key, value) as Promise<void> | undefined;
+            const written = PlatformHandler.instance.platformIfReady?.setItem(key, value) as Promise<void> | undefined;
             written?.catch?.((error: unknown) => console.warn('[SaveStorage] could not save', key, error));
         } catch (error) {
             console.warn('[SaveStorage] could not save', key, error);
@@ -54,7 +54,7 @@ export const SaveStorage = {
     removeItem(key: string): void {
         cache.delete(key);
         try {
-            const removed = PlatformHandler.instance.platform?.removeItem(key) as Promise<void> | undefined;
+            const removed = PlatformHandler.instance.platformIfReady?.removeItem(key) as Promise<void> | undefined;
             removed?.catch?.(() => undefined);
         } catch {
             // Nothing to remove it from.

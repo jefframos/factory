@@ -27,11 +27,11 @@ const HEADER = { width: 600, height: 44 };
 const COLORS = { panel: 0x2b3f8f, inner: 0x203070, card: 0x3f8cff, cardInner: 0x93c2ff, offer: 0xffb52e, offerInner: 0xffd66b, owned: 0x2fbf5b, ownedInner: 0x8ee6a8, header: 0x0f1736 };
 
 /** Purchases can be made here, now. */
-export const shopOpen = (): boolean => !!PlatformHandler.instance.platform?.canBuy?.();
+export const shopOpen = (): boolean => !!PlatformHandler.instance.platformIfReady?.canBuy?.();
 
 /** One-time products the store says are had (a reinstall, another device): marked had. Once, at the start. */
 export async function restoreShop(): Promise<void> {
-    const platform = PlatformHandler.instance.platform;
+    const platform = PlatformHandler.instance.platformIfReady;
     if (!platform?.canBuy?.() || !platform.restorePurchases) return;
     try {
         WallProgress.restore(await platform.restorePurchases());
@@ -125,7 +125,7 @@ export class ShopPanel extends PIXI.Container {
 
     /** The store's prices (in the player's currency), once it says. */
     private async askPrices(): Promise<void> {
-        const platform = PlatformHandler.instance.platform;
+        const platform = PlatformHandler.instance.platformIfReady;
         if (!platform?.productPrices) return;
         try {
             this.prices = { ...this.prices, ...(await platform.productPrices(PRODUCTS.map(({ id }) => id))) };
@@ -255,7 +255,7 @@ export class ShopPanel extends PIXI.Container {
     }
 
     private async buy(def: ProductDef, button: PIXI.Container): Promise<void> {
-        const platform = PlatformHandler.instance.platform;
+        const platform = PlatformHandler.instance.platformIfReady;
         if (this.buying || !platform?.purchase) return;
         this.buying = true;
         gsap.fromTo(button.scale, { x: 0.9, y: 0.9 }, { x: 1, y: 1, duration: 0.3, ease: 'back.out(3)' });

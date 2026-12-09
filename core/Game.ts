@@ -184,7 +184,7 @@ export class Game {
         // Skipped when the active platform opts out (e.g. YouTube Playables,
         // which requires pause/resume to come exclusively from
         // ytgame.system.onPause/onResume — see IPlatformConnection.usesPageVisibilityApi).
-        if (PlatformHandler.instance.platform?.usesPageVisibilityApi !== false) {
+        if (PlatformHandler.instance.platformIfReady?.usesPageVisibilityApi !== false) {
             document.addEventListener('visibilitychange', () => {
                 this.tabHidden = document.hidden;
                 this.updateTickerState();

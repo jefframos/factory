@@ -57,6 +57,7 @@ export class WallWheel extends PIXI.Container {
                 WallProgress.useWheelFree(WHEEL.freeEvery);
                 WallAnalytics.wheel('free');
             },
+            videos: () => Gameplay.videos !== 'off',
             watch: async () => {
                 const watched = await Gameplay.watchVideo();
                 WallAnalytics.wheel(watched ? 'video' : 'no-video');

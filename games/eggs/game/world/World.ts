@@ -9,7 +9,7 @@ import { gltfLoader } from './gltf';
 import natureUrl from '../../assets/models/nature.glb?url';
 import foodsUrl from '../../assets/models/foods.glb?url';
 import type { Biome } from '../../simulator/config/balance';
-import { GROUND, HUB, RUN, SHOES, TREATS } from '../EggsConfig';
+import { GROUND, HUB, RIVALS, RUN, SHOES, TREATS, laneSpans, planFor, stepsFor } from '../EggsConfig';
 import { bendSegments, bendUniforms } from './Bend';
 import { createLava } from '../../../lava/game/LavaSurface';
 import { detour, type Rect } from './Detour';
@@ -267,9 +267,11 @@ export class World {
     public readonly walls: { min: THREE.Vector3; max: THREE.Vector3; ledge?: boolean }[] = [];
     /** Egg Run's lava pools (RUN.layout): stepping in sends the player back. */
     public readonly lava: { x0: number; x1: number; z0: number; z1: number }[] = [];
+    /** Egg Run's lava strips between biomes (RUN.gap): jumped, not walked round (kept out of `obstacles`). */
+    public readonly gaps: { x0: number; x1: number; z0: number; z1: number }[] = [];
     private readonly lavaMeshes: THREE.Mesh[] = [];
     private readonly penGroup = new THREE.Group();
-    private penCount = -1;
+    private penCount = '';
     private readonly marker: THREE.Mesh;
     /** The one treat on the stand's counter. */
     private readonly standTreat = new THREE.Group();
@@ -293,7 +295,9 @@ export class World {
         private readonly foods: Map<string, THREE.Object3D>, private readonly icon: (name: string) => SignIcon,
         public readonly mode: WorldMode = 'launch',
         /** Egg Run: each biome's climb tower and lava pools (RUN.layout; a preset with extraNests). */
-        private readonly layout = false) {
+        private readonly layout = false,
+        /** Egg Run: this many rival pens (RIVALS; a preset with `rivals`). */
+        private readonly rivals = 0) {
         this.group.name = 'World';
         const ground = new THREE.Mesh(new THREE.PlaneGeometry(GROUND.half * 2, GROUND.half * 2, bendSegments(GROUND.half * 2), bendSegments(GROUND.half * 2)).rotateX(-Math.PI / 2), matte(GROUND.color));
         ground.receiveShadow = true;
@@ -306,9 +310,12 @@ export class World {
         this.buildBorder();
         this.buildBounds();
         this.buildPenWalls();
+        for (let i = 0; i < rivals; i++) this.buildRivalPen(i);
         // (The shoe stands' sign, over the back row.)
         const shoeSign = makeSign(signTexture([{ text: 'SHOES', size: 100 }], '#7c3aed', this.icon('ItemIcon_Gear_Boots')), 3.4);
-        shoeSign.position.set(SHOES.sign.x, SHOES.sign.y, SHOES.sign.z);
+        const shoeAt = rivals ? RIVALS.shoes.sign : SHOES.sign;
+        shoeSign.position.set(shoeAt.x, shoeAt.y, shoeAt.z);
+        if (rivals) this.buildBoard();
         this.group.add(shoeSign);
         // (The guide's marker: a bobbing arrow over where to go next.)
         const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.9, 4).rotateX(Math.PI), matte('#ffd23f', { emissive: '#6b4a00' }));
@@ -378,16 +385,173 @@ export class World {
     public get penGate(): THREE.Vector3 { return new THREE.Vector3(HUB.pens.x + HUB.pens.width / 2 - 1.5, 0, HUB.pens.z); }
 
     /** The pen's fence is solid (knee high: the way in is the gate, facing the hub). */
-    private buildPenWalls(): void {
-        const { x, z, width, depth, gate } = HUB.pens;
+    private buildPenWalls(): void { this.penWalls(HUB.pens.x, HUB.pens.z, 1); }
+
+    /** A pen's solid fence (the player's and the rivals', all alike): knee high, the gate's gap on its `side` (+x or -x). */
+    private penWalls(x: number, z: number, side: 1 | -1): void {
+        const { width, depth, gate } = HUB.pens;
         const x0 = x - width / 2, x1 = x + width / 2, z0 = z - depth / 2, z1 = z + depth / 2, t = 0.15, h = 0.8;
         const wall = (ax: number, az: number, bx: number, bz: number) =>
             this.walls.push({ min: new THREE.Vector3(ax, 0, az), max: new THREE.Vector3(bx, h, bz) });
+        const gx = side > 0 ? x1 : x0, back = side > 0 ? x0 : x1;
         wall(x0 - t, z0 - t, x1 + t, z0 + t);
         wall(x0 - t, z1 - t, x1 + t, z1 + t);
-        wall(x0 - t, z0, x0 + t, z1);
-        wall(x1 - t, z0, x1 + t, z - gate / 2);
-        wall(x1 - t, z + gate / 2, x1 + t, z1);
+        wall(back - t, z0, back + t, z1);
+        wall(gx - t, z0, gx + t, z - gate / 2);
+        wall(gx - t, z + gate / 2, gx + t, z1);
+    }
+
+    /**
+     * A pen's look (the player's and the rivals', all alike): its floor, a fence all round with the gate open on `side`,
+     * and a sign over the gate (`lines`, the paw icon).
+     */
+    private penLook(parent: THREE.Group, x: number, z: number, side: 1 | -1, lines: { text: string; color?: string; size?: number }[]): THREE.Sprite {
+        const { width, depth, gate } = HUB.pens;
+        const floor = new THREE.Mesh(new THREE.PlaneGeometry(width, depth, bendSegments(width), bendSegments(depth)).rotateX(-Math.PI / 2), matte('#a8d97a'));
+        floor.position.set(x, 0.01, z);
+        floor.receiveShadow = true;
+        parent.add(floor);
+        const scatter = new Scatter();
+        const x0 = x - width / 2, x1 = x + width / 2, z0 = z - depth / 2, z1 = z + depth / 2;
+        fenceSide(scatter, x0, z0, x1, z0, 0);
+        fenceSide(scatter, x0, z1, x1, z1, 0);
+        fenceSide(scatter, x0, z0, x0, z1, side < 0 ? gate : 0);
+        fenceSide(scatter, x1, z0, x1, z1, side > 0 ? gate : 0);
+        scatter.build(parent);
+        const sign = makeSign(signTexture(lines, '#1d2b45', this.icon('PictoIcon_Paw')), 2.4);
+        sign.position.set((side > 0 ? x1 : x0) + side * 0.3, 2.2, z);
+        parent.add(sign);
+        return sign;
+    }
+
+    /** The sign lines of a pen with an owner (rivals mode): the name over the count. */
+    private static ownedLines(owner: string, count: string): { text: string; color?: string; size?: number }[] {
+        return [{ text: owner, size: owner.length > 9 ? 52 : 64 }, { text: count, color: '#ffd23f', size: 96 }];
+    }
+
+    // ---- the giant scoreboard (RIVALS.board) ----
+
+    private board?: { canvas: HTMLCanvasElement; texture: THREE.CanvasTexture; key: string };
+
+    /** At the back of the aisle, facing the lane (seen coming home): a big screen on two posts, framed. */
+    private buildBoard(): void {
+        const { x, z, width, height, bottom } = RIVALS.board;
+        const canvas = document.createElement('canvas');
+        canvas.width = 1024;
+        canvas.height = Math.round(1024 * height / width);
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.anisotropy = 4;
+        const screen = new THREE.Mesh(new THREE.PlaneGeometry(width, height, bendSegments(width), bendSegments(height)),
+            new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }));
+        screen.position.set(x, bottom + height / 2, z);
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(width + 0.8, height + 0.8, 0.5, bendSegments(width), bendSegments(height)), matte('#1d2b45'));
+        frame.position.set(x, bottom + height / 2, z - 0.3);
+        frame.castShadow = true;
+        const post = new THREE.BoxGeometry(0.7, bottom + height / 2, 0.7);
+        const posts = [-1, 1].map(side => {
+            const mesh = new THREE.Mesh(post, matte('#3b4a66'));
+            mesh.position.set(x + side * width * 0.35, (bottom + height / 2) / 2, z - 0.6);
+            mesh.castShadow = true;
+            return mesh;
+        });
+        this.group.add(frame, screen, ...posts);
+        this.walls.push({ min: new THREE.Vector3(x - width / 2 - 0.4, 0, z - 1), max: new THREE.Vector3(x + width / 2 + 0.4, 4, z + 0.1) });
+        this.board = { canvas, texture, key: '' };
+        this.setBoard([]);
+    }
+
+    /** The giant scoreboard's rows: everyone by speed (the HUD's TOP SPEED, big), the player's row green. */
+    public setBoard(rows: readonly { name: string; power: number; you: boolean; aura?: string }[]): void {
+        const board = this.board;
+        if (!board) return;
+        const key = rows.map(r => `${r.name}|${r.power}|${r.aura ?? ''}`).join(',');
+        if (key === board.key) return;
+        board.key = key;
+        const { canvas } = board;
+        const g = canvas.getContext('2d')!;
+        const W = canvas.width, H = canvas.height;
+        const sky = g.createLinearGradient(0, 0, 0, H);
+        sky.addColorStop(0, '#24306b');
+        sky.addColorStop(1, '#141a3d');
+        g.fillStyle = sky;
+        g.fillRect(0, 0, W, H);
+        const font = (size: number) => `${size}px CharacterWardrobe, system-ui, sans-serif`;
+        const words = (text: string, x: number, y: number, size: number, color: string, align: CanvasTextAlign = 'left') => {
+            g.font = font(size);
+            g.textAlign = align;
+            g.textBaseline = 'middle';
+            g.lineWidth = size / 5;
+            g.strokeStyle = '#0d0a08';
+            g.lineJoin = 'round';
+            g.strokeText(text, x, y);
+            g.fillStyle = color;
+            g.fillText(text, x, y);
+        };
+        const icon = this.icon('ItemIcon_Energy_Blue');
+        const iconH = 96;
+        g.drawImage(icon.image, icon.x, icon.y, icon.w, icon.h, W / 2 - 250, 24, iconH * icon.w / icon.h, iconH);
+        words('TOP SPEED', W / 2 + 40, 72, 92, '#ffd23f', 'center');
+        const top = 150, rowH = Math.min(100, (H - top - 20) / Math.max(5, rows.length));
+        rows.slice(0, 6).forEach((row, i) => {
+            const y = top + i * rowH + rowH / 2;
+            g.globalAlpha = row.you ? 0.95 : 0.35;
+            g.fillStyle = row.you ? '#3fa34d' : '#000000';
+            g.beginPath();
+            g.roundRect(30, y - rowH / 2 + 6, W - 60, rowH - 12, 24);
+            g.fill();
+            g.globalAlpha = 1;
+            if (row.aura) {
+                g.fillStyle = row.aura;
+                g.beginPath();
+                g.arc(78, y, 22, 0, Math.PI * 2);
+                g.fill();
+            }
+            const medal = ['#ffd23f', '#d6dde8', '#e08a4a'][i] ?? '#ffffff';
+            words(`${i + 1}`, 150, y, 64, medal, 'center');
+            words(row.name, 210, y, row.name.length > 12 ? 50 : 60, '#ffffff');
+            words(formatSpeed(row.power), W - 60, y, 64, '#7fd3ff', 'right');
+        });
+        board.texture.needsUpdate = true;
+    }
+
+    // ---- the rivals' pens (RIVALS) ----
+
+    /** Rival pen `index`: its middle, the gate's spot outside (in the aisle) and just inside, and its floor (`margin` m in). */
+    public rivalPen(index: number, margin = 0.8) {
+        const [x, z, side] = RIVALS.pens[index];
+        const { width, depth } = HUB.pens;
+        const gx = x + side * width / 2;
+        return {
+            middle: new THREE.Vector3(x, 0, z),
+            outside: new THREE.Vector3(gx + side * 1.6, 0, z),
+            inside: new THREE.Vector3(gx - side * 1.2, 0, z),
+            area: { minX: x - width / 2 + margin, maxX: x + width / 2 - margin, minZ: z - depth / 2 + margin, maxZ: z + depth / 2 - margin },
+        };
+    }
+
+    private readonly rivalPens: { group: THREE.Group; sign?: THREE.Sprite; key: string }[] = [];
+
+    /** Rival pen `index`, as the player's: floor, fence, the gate facing the aisle; its sign once it has an owner. */
+    private buildRivalPen(index: number): void {
+        const [x, z, side] = RIVALS.pens[index];
+        const group = new THREE.Group();
+        this.group.add(group);
+        this.penLook(group, x, z, side, [{ text: '...', size: 90 }]).name = 'sign';
+        this.penWalls(x, z, side);
+        this.rivalPens[index] = { group, sign: group.getObjectByName('sign') as THREE.Sprite, key: '' };
+    }
+
+    /** Rival pen `index`'s sign: its owner's name over how many animals they have (as the player's pen's sign). */
+    public nameRivalPen(index: number, name: string, count: number): void {
+        const pen = this.rivalPens[index];
+        const key = `${name}|${count}`;
+        if (!pen?.sign || pen.key === key) return;
+        pen.key = key;
+        const material = pen.sign.material;
+        material.map?.dispose();
+        material.map = signTexture(World.ownedLines(name, String(count)), '#1d2b45', this.icon('PictoIcon_Paw'));
+        material.needsUpdate = true;
     }
 
     /** The big pen's floor (the animals wander anywhere in it, `margin` m in from the fence). */
@@ -398,7 +562,9 @@ export class World {
 
     /** The strip at this distance down the lane (or the last one). */
     public stripAt(z: number): BiomeStrip {
-        return this.strips.find(s => z >= s.start && z < s.end) ?? this.strips[this.strips.length - 1];
+        // (In a lava gap between two: the next one.)
+        return this.strips.find(s => z >= s.start && z < s.end)
+            ?? (z >= this.strips[0].start ? this.strips.find(s => z < s.end) : undefined) ?? this.strips[this.strips.length - 1];
     }
 
     /** The guide's arrow over a spot (undefined: hidden). */
@@ -426,42 +592,15 @@ export class World {
      * The one big pen: its floor, a fence all round with a gate gap facing the hub, and a sign over the gate with how many
      * spots it has (`owned` of `max`; more in the shop). `_nextCost`: kept for callers, the shop shows it.
      */
-    public setPens(owned: number, max: number, _nextCost?: number): void {
-        if (owned === this.penCount) return;
-        this.penCount = owned;
+    /** The player's pen and its sign: the animals in it out of the room there is (bought in the shop). */
+    public setPens(animals: number, room: number): void {
+        const key = `${animals}/${room}`;
+        if (key === this.penCount) return;
+        this.penCount = key;
         this.penGroup.children.slice().forEach(child => { this.penGroup.remove(child); disposeTree(child); });
-        const { x, z, width, depth, gate } = HUB.pens;
-        const floor = new THREE.Mesh(new THREE.PlaneGeometry(width, depth, bendSegments(width), bendSegments(depth)).rotateX(-Math.PI / 2), matte('#a8d97a'));
-        floor.position.set(x, 0.01, z);
-        floor.receiveShadow = true;
-        this.penGroup.add(floor);
-        const scatter = new Scatter();
-        const wood = matte('#b9824f');
-        const post = new THREE.BoxGeometry(0.16, 0.8, 0.16);
-        const rail = new THREE.BoxGeometry(1, 0.1, 0.08);
-        const x0 = x - width / 2, x1 = x + width / 2, z0 = z - depth / 2, z1 = z + depth / 2;
-        // (One side: posts about every 1.5 m, two rails between; the +x side leaves the gate open in its middle.)
-        const side = (ax: number, az: number, bx: number, bz: number, gap: number) => {
-            const length = Math.hypot(bx - ax, bz - az), steps = Math.max(1, Math.round(length / 1.5)), yaw = Math.atan2(bz - az, bx - ax);
-            const mid = length / 2;
-            for (let i = 0; i <= steps; i++) {
-                const d = (i / steps) * length;
-                if (gap && Math.abs(d - mid) < gap / 2 - 0.01) continue;
-                scatter.add('pen-post', post, wood, place(ax + (bx - ax) * d / length, 0.4, az + (bz - az) * d / length, 1));
-                const next = ((i + 1) / steps) * length;
-                if (i === steps || (gap && Math.abs((d + next) / 2 - mid) < gap / 2)) continue;
-                const cx = ax + (bx - ax) * (d + next) / 2 / length, cz = az + (bz - az) * (d + next) / 2 / length;
-                for (const y of [0.35, 0.65]) scatter.add('pen-rail', rail, wood, place(cx, y, cz, next - d, 1, 1, -yaw));
-            }
-        };
-        side(x0, z0, x1, z0, 0);
-        side(x0, z1, x1, z1, 0);
-        side(x0, z0, x0, z1, 0);
-        side(x1, z0, x1, z1, gate);
-        scatter.build(this.penGroup);
-        const sign = makeSign(signTexture([{ text: `${owned}/${max}`, color: '#ffd23f', size: 100 }], '#1d2b45', this.icon('PictoIcon_Paw')), 2.4);
-        sign.position.set(x1 + 0.3, 2.2, z);
-        this.penGroup.add(sign);
+        // (With rivals, every pen's sign has its owner's name: this one is the player's.)
+        const count = key;
+        this.penLook(this.penGroup, HUB.pens.x, HUB.pens.z, 1, this.rivals ? World.ownedLines('YOU', count) : [{ text: count, color: '#ffd23f', size: 100 }]);
     }
 
     /** The guide's path on the grass, from the player to a spot (undefined: none). */
@@ -544,11 +683,12 @@ export class World {
     }
 
     private buildLane(biomes: readonly Biome[]): void {
-        const { start, length, width } = this.lane;
+        const { width } = this.lane;
+        const spans = this.spans(biomes);
         const scatter = new Scatter();
         const rnd = random(7);
         biomes.forEach((biome, i) => {
-            const z0 = start + i * length, z1 = z0 + length;
+            const { start: z0, length } = spans[i], z1 = z0 + length;
             const apron = this.mode === 'run' ? 90 : 40;
             const ground = new THREE.Mesh(new THREE.PlaneGeometry(width + apron, length, bendSegments(width + apron), bendSegments(length)).rotateX(-Math.PI / 2), matte(biome.color));
             ground.position.set(0, 0, (z0 + z1) / 2);
@@ -559,28 +699,33 @@ export class World {
             stripe.position.set(0, 0.02, z0 + 0.2);
             this.group.add(stripe);
             const gate = new THREE.Group();
+            // (Egg Run: at the near edge of the lava gap before the biome, so a locked one stops you before the lava.)
+            const gateZ = this.mode === 'run' && i > 0 ? z0 - RUN.gap.depth : z0;
             const glass = new THREE.Mesh(new THREE.PlaneGeometry(width + 6, 4, bendSegments(width + 6)), new THREE.MeshBasicMaterial({
                 color: '#ffffff', transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide,
             }));
-            glass.position.set(0, 2, z0);
+            glass.position.set(0, 2, gateZ);
             const sign = makeSign(signTexture([{ text: biome.name.toUpperCase(), size: 66 }, { text: `${biome.power}`, color: '#ffd23f', size: 100 }], '#1d2b45', this.icon('ItemIcon_Energy_Blue')), 6);
-            sign.position.set(0, 4.6, z0);
+            sign.position.set(0, 4.6, gateZ);
             gate.add(glass, sign);
             gate.visible = false;
             this.group.add(gate);
             if (i > 0) {
                 const name = makeSign(signTexture([{ text: biome.name.toUpperCase(), size: 80 }]), 4);
-                name.position.set(-width / 2 - 2.5, 2.4, z0 + 1);
+                // (Egg Run: over the lane, the ravine's walls are where a sign beside it would stand.)
+                if (this.mode === 'run') name.position.set(0, 6.4, z0 + 0.2);
+                else name.position.set(-width / 2 - 2.5, 2.4, z0 + 1);
                 this.group.add(name);
+                if (this.mode === 'run') this.buildGap(z0);
             }
-            const block = { min: new THREE.Vector3(-width / 2, 0, z0 - 0.3), max: new THREE.Vector3(width / 2, 4, z0 + 0.3) };
+            const block = { min: new THREE.Vector3(-width / 2, 0, gateZ - 0.3), max: new THREE.Vector3(width / 2, 4, gateZ + 0.3) };
             this.strips.push({ biome, start: z0, end: z1, ground, gate, open: true, block });
             this.dress(scatter, biome.id, z0, z1, rnd);
         });
         if (this.mode === 'run') {
             // (Egg Run: a fence down both sides of the lane, and its end, solid behind.)
             if (this.layout) this.buildLayout(biomes);
-            const end = start + biomes.length * length, front = HUB.bounds.front;
+            const last = spans[spans.length - 1], end = last.start + last.length, front = HUB.bounds.front;
             // (A ravine, not a fence: terraced earth walls both sides and across the end (buildRavine).)
             this.buildRavine(scatter, biomes, end);
             for (const x of [-width / 2, width / 2]) {
@@ -588,11 +733,11 @@ export class World {
             }
             this.walls.push({ min: new THREE.Vector3(-width / 2 - 3, 0, end), max: new THREE.Vector3(width / 2 + 3, 4, end + 3) });
             // (Each biome's steps up to its top nest: stone with a grass top, solid.)
-            const top = RUN.nests.find(n => n.raised)!;
             biomes.forEach((biome, i) => {
-                const zc = start + i * length + top.share * length, half = RUN.stepDepth / 2;
+                const plan = planFor(biome.id), top = plan.nests.find(n => n.raised)!;
+                const zc = spans[i].start + top.share * spans[i].length, half = RUN.stepDepth / 2;
                 const stone = matte('#9aa3ad'), turf = matte(biome.color);
-                for (const [x0, x1, h] of RUN.steps) {
+                for (const [x0, x1, h] of stepsFor(plan.side)) {
                     const block = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, h - 0.12, RUN.stepDepth), stone);
                     block.position.set((x0 + x1) / 2, (h - 0.12) / 2, zc);
                     const grass = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0 + 0.06, 0.12, RUN.stepDepth + 0.06), turf);
@@ -611,11 +756,11 @@ export class World {
      * their edges grabbable, a grass top) and its lava pools (the lava game's lava, bent with the world, a stone rim).
      */
     private buildLayout(biomes: readonly Biome[]): void {
-        const { start, length } = this.lane;
+        const spans = this.spans(biomes);
         biomes.forEach((biome, i) => {
             const spec = RUN.layout[biome.id];
             if (!spec) return;
-            const z0 = start + i * length;
+            const { start: z0, length } = spans[i];
             for (const t of spec.blocks) {
                 const tz = z0 + t.share * length;
                 const block = stoneBlock(t.w, t.h, t.d, biome.color);
@@ -630,7 +775,7 @@ export class World {
                 const cz = z0 + pool.share * length;
                 const px0 = pool.x - pool.w / 2, px1 = pool.x + pool.w / 2, pz0 = cz - pool.d / 2, pz1 = cz + pool.d / 2;
                 const lava = createLava(pool.w, pool.d, pool.x, cz, (x, z) => Math.max(0, Math.min(x - px0, px1 - x, z - pz0, pz1 - z)));
-                bendLava(lava);
+                bendLava(lava, pool.w, pool.d);
                 lava.position.y = 0.03;
                 lava.name = 'LavaPool';
                 this.group.add(lava);
@@ -649,13 +794,45 @@ export class World {
         });
     }
 
+    /** Where each biome starts down the lane and how long it is: Egg Run's each its own (BIOME_PLANS), Launch's all alike. */
+    private spans(biomes: readonly Biome[]): { id: string; start: number; length: number }[] {
+        if (this.mode === 'run') return laneSpans(biomes.map(b => b.id));
+        const { start, length } = this.lane;
+        return biomes.map((b, i) => ({ id: b.id, start: start + i * length, length }));
+    }
+
     /** The lane's size: Egg Run's own (RUN.lane, wide open), Launch's (HUB.lane). */
     public get lane(): { start: number; length: number; width: number } { return this.mode === 'run' ? RUN.lane : HUB.lane; }
 
-    /** In a lava pool (on the ground, `margin` m in from its rim). */
+    /** In a lava pool or a gap's lava (on the ground, `margin` m in from its rim). */
     public inLava(p: THREE.Vector3, margin = 0.15): boolean {
         if (p.y > 0.35) return false;
-        return this.lava.some(l => p.x > l.x0 + margin && p.x < l.x1 - margin && p.z > l.z0 + margin && p.z < l.z1 - margin);
+        return [...this.lava, ...this.gaps].some(l => p.x > l.x0 + margin && p.x < l.x1 - margin && p.z > l.z0 + margin && p.z < l.z1 - margin);
+    }
+
+    /** The gap before the biome starting at `z0` (RUN.gap): lava across the lane, a stone bridge along the right wall, stone edges. */
+    private buildGap(z0: number): void {
+        const { width } = this.lane;
+        const { depth, bridge } = RUN.gap;
+        const x0 = -width / 2, x1 = width / 2 - bridge, gz0 = z0 - depth, gz1 = z0;
+        const w = x1 - x0, cx = (x0 + x1) / 2, cz = (gz0 + gz1) / 2;
+        const lava = createLava(w, depth, cx, cz, (x, z) => Math.max(0, Math.min(x - x0 + 2, x1 - x, z - gz0, gz1 - z)));
+        bendLava(lava, w, depth);
+        lava.position.y = 0.03;
+        lava.name = 'LavaGap';
+        this.group.add(lava);
+        this.lavaMeshes.push(lava);
+        this.gaps.push({ x0, x1, z0: gz0, z1: gz1 });
+        const stone = matte('#6f6a66');
+        const rim = 0.25;
+        // (Its two long edges and the bridge side: low stones, as a pool's rim; the bridge: a stone slab, walkable.)
+        for (const [bw, bh, bd, x, z] of [[w, 0.14, rim, cx, gz0 - rim / 2], [w, 0.14, rim, cx, gz1 + rim / 2], [rim, 0.14, depth, x1 + rim / 2, cz],
+            [bridge - rim, 0.08, depth + rim * 2, x1 + rim + (bridge - rim) / 2, cz]]) {
+            const box = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd, bendSegments(bw)), bw === bridge - rim ? matte('#9aa3ad') : stone);
+            box.position.set(x, bh / 2, z);
+            box.receiveShadow = true;
+            this.group.add(box);
+        }
     }
 
     /** The top of the tower or steps under (x, z), 0 on the ground. */
@@ -671,13 +848,14 @@ export class World {
      * side scenery stands on the terraces (ravineTop).
      */
     private buildRavine(scatter: Scatter, biomes: readonly Biome[], end: number): void {
-        const { width, start, length } = this.lane;
+        const { width } = this.lane;
         const front = HUB.bounds.front, unit = new THREE.BoxGeometry(1, 1, 1);
         const materials = new Map<string, THREE.Material>();
         const mat = (color: string) => { let m = materials.get(color); if (!m) materials.set(color, m = matte(color)); return m; };
         const box = (color: string, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) =>
             scatter.add(`ravine${color}`, unit, mat(color), place((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, x1 - x0, y1 - y0, z1 - z0));
-        const earth = (z: number) => RAVINE.earth[biomes[Math.max(0, Math.min(biomes.length - 1, Math.floor((z - start) / length)))]?.id] ?? RAVINE.earth.meadow;
+        const spans = this.spans(biomes);
+        const earth = (z: number) => RAVINE.earth[(spans.find(sp => z < sp.start + sp.length) ?? spans[spans.length - 1])?.id] ?? RAVINE.earth.meadow;
         const deep = RAVINE.reach;
         for (let seg = 0, z = front; z < end; seg++, z += RAVINE.segment) {
             // (Each box only its own strip: overlapping boxes share faces that flicker (z-fighting).)
@@ -793,6 +971,33 @@ export class World {
         stand.position.set(x, 0, z);
         stand.rotation.y = -Math.PI / 2;
         this.group.add(stand);
+        // (Solid: the counter and the poles under the awning (turned, it runs along z).)
+        this.walls.push({ min: new THREE.Vector3(x - 0.75, 0, z - 1.6), max: new THREE.Vector3(x + 0.65, 2.4, z + 1.6) });
+        // (Where to stand: a green circle on the grass in front of it, as these games mark a place to step into.)
+        const { front, reach } = HUB.shop;
+        const spot = new THREE.Group();
+        const fill = new THREE.Mesh(new THREE.CircleGeometry(reach, 40).rotateX(-Math.PI / 2),
+            new THREE.MeshBasicMaterial({ color: '#5dff7a', transparent: true, opacity: 0.22, depthWrite: false }));
+        const edge = new THREE.Mesh(new THREE.RingGeometry(reach - 0.14, reach, 48).rotateX(-Math.PI / 2),
+            new THREE.MeshBasicMaterial({ color: '#7dff8f', transparent: true, opacity: 0.85, depthWrite: false }));
+        fill.position.y = 0.03;
+        edge.position.y = 0.035;
+        spot.add(fill, edge);
+        spot.position.set(x - front, 0, z);
+        this.shopRing = spot;
+        this.group.add(spot);
+    }
+
+    private shopRing?: THREE.Group;
+    private shopPulse = 0;
+    /** The shop's circle: brighter and pulsing while the player stands in it. */
+    public setShopRing(inside: boolean, delta: number): void {
+        const ring = this.shopRing;
+        if (!ring) return;
+        this.shopPulse += delta;
+        const s = inside ? 1.04 + Math.sin(this.shopPulse * 8) * 0.03 : 1 + Math.sin(this.shopPulse * 2.5) * 0.02;
+        ring.scale.set(s, 1, s);
+        ((ring.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = inside ? 0.4 : 0.22;
     }
 
     private buildTraining(): void {
@@ -831,8 +1036,11 @@ export class World {
      * The hub's edge: a mountain line of big library rocks behind the bushes on the left, right and back, a low wooden
      * fence across the front (the lane stays in view over it). Invisible boxes, taller than a jump, behind each.
      */
+    /** Where the player can walk: the hub's bounds, bigger with rivals (their pens and the giant scoreboard). */
+    public get bounds(): { left: number; right: number; back: number; front: number } { return this.rivals ? RIVALS.bounds : HUB.bounds; }
+
     private buildBounds(): void {
-        const { left, right, back, front } = HUB.bounds;
+        const { left, right, back, front } = this.bounds;
         const scatter = new Scatter();
         const rnd = random(23);
         const rock = () => this.nature.get(['Rock_1_A', 'Rock_2_A', 'Rock_3_A'][Math.floor(rnd() * 3)]);
@@ -875,14 +1083,18 @@ export class World {
         const rnd = random(11);
         const bush = () => this.nature.get(['Bush_1_A', 'Bush_2_A', 'Bush_3_A', 'Bush_4_A'][Math.floor(rnd() * 4)]);
         const tree = () => this.nature.get(['Tree_1_A', 'Tree_4_A', 'Tree_4_B', 'Tree_1_B'][Math.floor(rnd() * 4)]);
-        for (let xx = -26; xx <= 14; xx += 1.4) scatter.model(bush(), xx, -22 + (rnd() - 0.5), 1 + rnd() * 0.5, rnd() * 6);
-        for (let zz = -22; zz <= 10; zz += 1.4) {
-            scatter.model(bush(), -26 + (rnd() - 0.5), zz, 1 + rnd() * 0.5, rnd() * 6);
-            scatter.model(bush(), 14 + (rnd() - 0.5), zz, 1 + rnd() * 0.5, rnd() * 6);
+        // (A hedge inside the hub's edge, and trees past it: as many as fit its size.)
+        const { left, right, back, front } = this.bounds;
+        const deep = front - back, wide = right - left;
+        for (let xx = left + 2; xx <= right - 2.5; xx += 1.4) scatter.model(bush(), xx, back + 2.5 + (rnd() - 0.5), 1 + rnd() * 0.5, rnd() * 6);
+        for (let zz = back + 2.5; zz <= front - 1.2; zz += 1.4) {
+            scatter.model(bush(), left + 2 + (rnd() - 0.5), zz, 1 + rnd() * 0.5, rnd() * 6);
+            scatter.model(bush(), right - 2.5 + (rnd() - 0.5), zz, 1 + rnd() * 0.5, rnd() * 6);
         }
-        for (let i = 0; i < 14; i++) scatter.model(tree(), -30 - rnd() * 14, -26 + rnd() * 40, 4.5 + rnd() * 2, rnd() * 6);
-        for (let i = 0; i < 10; i++) scatter.model(tree(), 18 + rnd() * 14, -26 + rnd() * 40, 4.5 + rnd() * 2, rnd() * 6);
-        for (let i = 0; i < 12; i++) scatter.model(tree(), -30 + rnd() * 60, -26 - rnd() * 14, 4.5 + rnd() * 2, rnd() * 6);
+        const sideTrees = Math.round(deep / 2.55), backTrees = Math.round(wide / 3.7);
+        for (let i = 0; i < sideTrees; i++) scatter.model(tree(), left - 2 - rnd() * 14, back - 1.5 + rnd() * (deep + 4.3), 4.5 + rnd() * 2, rnd() * 6);
+        for (let i = 0; i < Math.round(sideTrees * 0.7); i++) scatter.model(tree(), right + 1.5 + rnd() * 14, back - 1.5 + rnd() * (deep + 4.3), 4.5 + rnd() * 2, rnd() * 6);
+        for (let i = 0; i < backTrees; i++) scatter.model(tree(), left - 2 + rnd() * (wide + 4), back - 1.5 - rnd() * 14, 4.5 + rnd() * 2, rnd() * 6);
         scatter.build(this.group);
     }
 }
@@ -922,7 +1134,11 @@ function stoneBlock(w: number, h: number, d: number, grass: string): THREE.Group
 }
 
 /** The lava game's lava, bent with the world (its own shader: the bend is put into it here). */
-function bendLava(mesh: THREE.Mesh): void {
+function bendLava(mesh: THREE.Mesh, width: number, depth: number): void {
+    // (The lava's one quad bends only at its corners: a long strip's middle would sink under the curved ground. As the
+    // ground, a vertex every few metres; same size and UVs.)
+    mesh.geometry.dispose();
+    mesh.geometry = new THREE.PlaneGeometry(width, depth, bendSegments(width), bendSegments(depth)).rotateX(-Math.PI / 2);
     const material = mesh.material as THREE.ShaderMaterial;
     material.uniforms.uBendOrigin = bendUniforms.uBendOrigin;
     material.uniforms.uBendStrength = bendUniforms.uBendStrength;
@@ -936,6 +1152,30 @@ function bendLava(mesh: THREE.Mesh): void {
 
 /** Egg Run's ravine (World.buildRavine): terraces `step` m deep, `segment` m long, reaching `reach` m out; each
  *  biome's earth (one colour a terrace) and grass. */
+/** A speed for the board: whole numbers, thousands as 1.2K. */
+function formatSpeed(value: number): string {
+    return value >= 1e6 ? `${(value / 1e6).toFixed(1)}M` : value >= 1e4 ? `${Math.round(value / 1e3)}K` : value >= 1e3 ? `${(value / 1e3).toFixed(1)}K` : `${Math.floor(value)}`;
+}
+
+const fenceWood = matte('#b9824f');
+const fencePost = new THREE.BoxGeometry(0.16, 0.8, 0.16);
+const fenceRail = new THREE.BoxGeometry(1, 0.1, 0.08);
+
+/** One side of a pen's fence from (ax, az) to (bx, bz): posts about every 1.5 m, two rails between; `gap` m left open in its middle (a gate). */
+function fenceSide(scatter: Scatter, ax: number, az: number, bx: number, bz: number, gap: number): void {
+    const length = Math.hypot(bx - ax, bz - az), steps = Math.max(1, Math.round(length / 1.5)), yaw = Math.atan2(bz - az, bx - ax);
+    const mid = length / 2;
+    for (let i = 0; i <= steps; i++) {
+        const d = (i / steps) * length;
+        if (gap && Math.abs(d - mid) < gap / 2 - 0.01) continue;
+        scatter.add('pen-post', fencePost, fenceWood, place(ax + (bx - ax) * d / length, 0.4, az + (bz - az) * d / length, 1));
+        const next = ((i + 1) / steps) * length;
+        if (i === steps || (gap && Math.abs((d + next) / 2 - mid) < gap / 2)) continue;
+        const cx = ax + (bx - ax) * (d + next) / 2 / length, cz = az + (bz - az) * (d + next) / 2 / length;
+        for (const y of [0.35, 0.65]) scatter.add('pen-rail', fenceRail, fenceWood, place(cx, y, cz, next - d, 1, 1, -yaw));
+    }
+}
+
 const RAVINE = {
     step: 1.6, segment: 4, reach: 45, grass: 0.3,
     earth: {

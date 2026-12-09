@@ -72,7 +72,7 @@ function syncMusic(): void {
 let platformPaused = false;
 
 /** Paused: by the platform, or the tab is hidden (unless the platform does its own pausing, as YouTube Playables). */
-const isPaused = (): boolean => platformPaused || (PlatformHandler.instance.platform?.usesPageVisibilityApi !== false && document.hidden);
+const isPaused = (): boolean => platformPaused || (PlatformHandler.instance.platformIfReady?.usesPageVisibilityApi !== false && document.hidden);
 
 /** Silent while paused (the game's updates stop with a hidden tab too: core/Game.ts), back to full when not. */
 function syncPause(): void {

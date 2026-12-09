@@ -7,7 +7,6 @@
 import * as PIXI from 'pixi.js';
 import { bakedIcon } from 'core/ui/BakedIcon';
 import gsap from 'gsap';
-import PlatformHandler from 'core/platforms/PlatformHandler';
 import { Game } from 'core/Game';
 import { Gameplay } from '../ads/Gameplay';
 import { WallAnalytics } from '../analytics/WallAnalytics';
@@ -93,7 +92,11 @@ export class Floater extends PIXI.Container {
             if (!playing || !open || fx('floaters') <= 0) return;
             if (!this.next && WallProgress.wall < FLOATING.fromWall) return;
             this.timer -= delta;
-            if (this.timer <= 0) this.appear(this.next ?? this.pick());
+            // (No videos to be had: one that's only for a video comes as plain cash.)
+            if (this.timer <= 0) {
+                const wanted = this.next ?? this.pick();
+                this.appear(LOOKS[wanted].video && Gameplay.videos === 'off' ? 'cash' : wanted);
+            }
             return;
         }
         this.visible = open;
@@ -151,7 +154,7 @@ export class Floater extends PIXI.Container {
         this.glow.tint = color;
         this.label.style.fill = words;
         // (Where there are no videos it's for nothing.)
-        this.video.visible = !!video && PlatformHandler.ENABLE_VIDEO_ADS;
+        this.video.visible = !!video && Gameplay.videos === 'on';
         this.label.x = this.video.visible ? 14 : 0;
     }
 

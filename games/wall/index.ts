@@ -2,7 +2,7 @@
 
 import { Game } from 'core/Game';
 import HtmlLoader from 'core/loader/HtmlLoader';
-import PlatformHandler, { type AdMobConfig, type IapConfig } from 'core/platforms/PlatformHandler';
+import PlatformHandler, { type AdMobConfig, type ByteBrewConfig, type IapConfig } from 'core/platforms/PlatformHandler';
 import { SaveStorage } from 'core/platforms/SaveStorage';
 import { restoreShop } from './game/ui/Shop';
 import { getPlatformInstance } from 'core/platforms/PlatformFactory';
@@ -16,11 +16,12 @@ import * as PIXI from 'pixi.js';
 import loaderConfig from './loader.config';
 import platformConfig from './platforms.config.json';
 import { WallAnalytics } from './game/analytics/WallAnalytics';
+import { Gameplay } from './game/ads/Gameplay';
 import { WallAudio } from './game/audio/WallAudio';
 import { WallProgress } from './game/data/WallProgress';
 import WallScene from './game/scenes/WallScene';
 
-type PlatformConfigEntry = { gameId?: string; enableAds?: boolean; folderPath?: string; admob?: AdMobConfig; iap?: IapConfig };
+type PlatformConfigEntry = { gameId?: string; enableAds?: boolean; folderPath?: string; admob?: AdMobConfig; iap?: IapConfig; bytebrew?: ByteBrewConfig };
 
 const FONTS = ['Baloo2-ExtraBold'];
 /** The longest the loading screen waits for the hands (the wall's there without them). */
@@ -49,6 +50,7 @@ export default class WallGame extends Game {
             PlatformHandler.ENABLE_VIDEO_ADS = config?.enableAds ?? true;
             PlatformHandler.ADMOB = config?.admob;
             PlatformHandler.IAP = config?.iap;
+            PlatformHandler.BYTEBREW = config?.bytebrew;
             await PlatformHandler.instance.initialize(await getPlatformInstance(platformName));
             await SaveStorage.load([...WallProgress.saveKeys, ...WallAudio.saveKeys]);
             WallProgress.begin();
@@ -78,6 +80,9 @@ export default class WallGame extends Game {
             this.sceneManager.resize();
             await Promise.race([scene.ready, new Promise((resolve) => window.setTimeout(resolve, MAX_SCENE_WAIT_MS))]);
             PlatformHandler.instance.platform.loadFinished();
+            // (The platform's told how far the player is and what's on; an ad blocker found means no video offers.)
+            Gameplay.report();
+            void Gameplay.checkAds();
             this.loaderScene.hide();
             WallAnalytics.loaded(performance.now() / 1000);
             // The sounds, behind it.

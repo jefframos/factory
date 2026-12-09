@@ -11,14 +11,24 @@
         "importPath": "core/platforms/CrazyGamesPlatform",
         "gameId": "cg-456",
         "enableAds": true,
-        "folderPath": "wall"
+        "folderPath": "wall",
+        "bytebrew": {
+            "appId": "",
+            "sdkKey": "",
+            "version": "1.0.0"
+        }
     },
     "crazygames-no-ads": {
         "className": "CrazyGamesPlatform",
         "importPath": "core/platforms/CrazyGamesPlatform",
         "gameId": "cg-456",
         "enableAds": false,
-        "folderPath": "wall"
+        "folderPath": "wall",
+        "bytebrew": {
+            "appId": "",
+            "sdkKey": "",
+            "version": "1.0.0"
+        }
     },
     "android": {
         "className": "CapacitorPlatform",

@@ -7,7 +7,6 @@
 
 import * as PIXI from 'pixi.js';
 import gsap from 'gsap';
-import PlatformHandler from 'core/platforms/PlatformHandler';
 import { bakedIcon } from 'core/ui/BakedIcon';
 import { Gameplay } from '../ads/Gameplay';
 import { WallAnalytics } from '../analytics/WallAnalytics';
@@ -68,7 +67,8 @@ export class SwordButton extends PIXI.Container {
 
     /** `open`: nothing's over the wall. */
     public update(delta: number, open: boolean): void {
-        this.visible = open && SUPER_SWORD.on && WallProgress.best >= SUPER_SWORD.fromWall;
+        // (Not while it cools: it comes back as a new offer, a minute on.)
+        this.visible = open && SUPER_SWORD.on && WallProgress.best >= SUPER_SWORD.fromWall && SuperSword.phase !== 'cooling';
         if (!this.visible) return;
         if (!this.seen) {
             this.seen = true;
@@ -89,7 +89,7 @@ export class SwordButton extends PIXI.Container {
         this.blade.rotation = -0.12 + (ready ? Math.sin(this.clock * 6) * 0.12 : phase === 'active' ? Math.sin(this.clock * 22) * 0.05 : 0);
         this.body.scale.set(ready ? 1 + 0.04 * Math.sin(this.clock * 5) : 1);
         this.back.alpha = this.blade.alpha = phase === 'cooling' ? 0.55 : 1;
-        const video = ready && SUPER_SWORD.video && PlatformHandler.ENABLE_VIDEO_ADS;
+        const video = ready && SUPER_SWORD.video && Gameplay.videos === 'on';
         this.video.visible = video;
         this.hit.visible = ready;
         if (phase !== this.shownPhase) {
@@ -119,7 +119,7 @@ export class SwordButton extends PIXI.Container {
             return;
         }
         let how: 'used' | 'video' = 'used';
-        if (SUPER_SWORD.video && PlatformHandler.ENABLE_VIDEO_ADS) {
+        if (SUPER_SWORD.video && Gameplay.videos === 'on') {
             this.busy = true;
             const watched = await Gameplay.watchVideo();
             this.busy = false;

@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import type { Collider } from '../../character/game/Physics';
 import type { MovingPlatform, Parkour, PropBox } from '../../character/game/Parkour';
+import { dressDoor } from './DoorLook';
 
 /**
  * How a wing's coins are laid out (WingKit.autoCoins): a grid over each top, `spacing` apart, `inset` from its edges, at
@@ -523,7 +524,10 @@ export class WingKit {
     /** A door (shut till the next wing's built): `width` across x, `depth` along z, `height` up from `base`. */
     public door(x: number, z: number, width: number, depth: number, height: number, base = 0): { mesh: THREE.Object3D; collider: Collider } {
         const collider = this.block(x, z, width, depth, height, COLORS.door, base);
-        return { mesh: this.last(), collider };
+        // (A real door at the bottom (planks, frame, bands), the wall over it: DoorLook.)
+        const mesh = this.last() as THREE.Mesh;
+        dressDoor(mesh, false, COLORS.wall);
+        return { mesh, collider };
     }
 
     /** The way out, shut (until the next wing's built): a door filling it. */

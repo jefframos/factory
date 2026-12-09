@@ -1,5 +1,5 @@
 import * as PIXI from 'pixi.js';
-import fontUrl from './assets/fonts/Baloo2-ExtraBold.ttf?url';
+import fontUrl from './assets/fonts/Baloo2-ExtraBold.woff2?url';
 
 const atlasUrls = import.meta.glob<string>('./assets/images/**/*.webp.json', { eager: true, query: '?url', import: 'default' });
 const imageUrls = import.meta.glob<string>('./assets/images/**/*.webp', { eager: true, query: '?url', import: 'default' });

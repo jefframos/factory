@@ -30,6 +30,15 @@ function readSave(raw: string | null, variant: string): SaveData | undefined {
     // (Egg Run's one-time steps: an unknown value is dropped, never guessed.)
     if (data.run !== undefined && (typeof data.run !== 'object' || data.run === null)) data.run = undefined;
     if (data.run && data.run.chaseIntro !== undefined && data.run.chaseIntro !== 'done' && data.run.chaseIntro !== 'skipped') data.run = { ...data.run, chaseIntro: undefined };
+    // (Eggs waiting to hatch: a malformed one is dropped.)
+    if (data.incubating !== undefined) {
+        data.incubating = Array.isArray(data.incubating) ? data.incubating.filter(e => e && typeof e.id === 'string' && Number.isFinite(e.readyAt)
+            && Number.isSafeInteger(e.caught) && typeof e.biome === 'string' && !!e.rolled && typeof e.rolled.species === 'string') : undefined;
+    }
+    // (A creature's colour: anything but a whole number ≥ 0 is its species' own.)
+    for (const c of data.creatures) if (c.variant !== undefined && !(Number.isSafeInteger(c.variant) && c.variant >= 0)) c.variant = 0;
+    // (Faster eggs and coin boost: anything but a whole number ≥ 0 is none.)
+    for (const key of ['hatchTier', 'coinTier'] as const) if (data[key] !== undefined && !(Number.isSafeInteger(data[key]) && data[key]! >= 0)) data[key] = 0;
     return data;
 }
 

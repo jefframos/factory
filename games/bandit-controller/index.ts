@@ -191,7 +191,7 @@ export default class MyGame extends Game {
 
         // The main menu is not gameplay (platform event); the next touch in a level starts it again.
         pathLevel.onHome.add(() => {
-            void PlatformHandler.instance.platform?.gameplayStop();
+            void PlatformHandler.instance.platformIfReady?.gameplayStop();
             this.requestSceneChange('home', true);
         });
         const home = this.sceneManager.register<HomeScene>('home', HomeScene, this, this.moneyHud);

@@ -1,4 +1,6 @@
 import SoundManager from "core/audio/SoundManager";
+import { ByteBrewAnalytics } from "core/analytics/ByteBrewAnalytics";
+import PlatformHandler from "./PlatformHandler";
 import { IPlatformConnection } from "./IPlatformConnection";
 
 /** How long the SDK's script and its init() may take before the game goes on without it (ms). */
@@ -51,6 +53,9 @@ function within<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
 export default class CrazyGamesPlatform implements IPlatformConnection {
     public isGameplayActive = false;
     private crazygamesSDK: any = null;
+    /** Set by the game; called on the ad's adStarted (mute then, not at the request: CrazyGames' ad rules). */
+    public onAdStarted?: () => void;
+    public readonly reportsAdStart = true;
 
     constructor() {
     }
@@ -141,18 +146,64 @@ export default class CrazyGamesPlatform implements IPlatformConnection {
         return Promise.resolve();
     }
 
+    /** (SDK v3 has no plain show: banners go into a page element, requestBanner / requestResponsiveBanner. None here yet.) */
     public showBanner(): Promise<void> {
-        if (this.crazygamesSDK) {
-            this.crazygamesSDK.banner.show();
-        }
         return Promise.resolve();
     }
 
     public hideBanner(): Promise<void> {
-        if (this.crazygamesSDK) {
-            this.crazygamesSDK.banner.hide();
+        try {
+            this.crazygamesSDK?.banner?.clearAllBanners?.();
+        } catch (error) {
+            console.warn("CrazyGames Platform: clearAllBanners failed", error);
         }
         return Promise.resolve();
+    }
+
+    /** A game event (PlatformHandler.measure: Poki's category, what, action): to ByteBrew, when it's set up (CrazyGames' SDK has none). */
+    public measure(category: string, what: string, action: string): void {
+        ByteBrewAnalytics.measure(category, what, action);
+    }
+
+    /** An ad blocker in the way (false without the SDK: nothing's known). */
+    public async hasAdblock(): Promise<boolean> {
+        const ad = this.crazygamesSDK?.ad;
+        if (!ad?.hasAdblock) return false;
+        return within(Promise.resolve(ad.hasAdblock()).then(Boolean), 3000, false);
+    }
+
+    /** How far through the game, 0-100 (whole numbers; the same twice is sent once). */
+    private lastProgress = -1;
+    public reportProgress(percent: number): void {
+        const value = Math.max(0, Math.min(100, Math.floor(percent)));
+        if (value === this.lastProgress) return;
+        this.lastProgress = value;
+        try {
+            this.crazygamesSDK?.game?.reportGameCompletedPercentage?.(value);
+        } catch (error) {
+            console.warn("CrazyGames Platform: reportGameCompletedPercentage failed", error);
+        }
+    }
+
+    /** The game's state, for player feedback reports; undefined clears it. */
+    public setGameContext(context: Record<string, string | number | boolean> | undefined): void {
+        const game = this.crazygamesSDK?.game;
+        try {
+            if (context) game?.setGameContext?.(context);
+            else game?.clearGameContext?.();
+        } catch (error) {
+            console.warn("CrazyGames Platform: game context failed", error);
+        }
+    }
+
+    /** The ad's really on: the game's told (it mutes now), and the core's sounds go quiet. */
+    private adStarted(): void {
+        SoundManager.instance.muteAllSounds();
+        try {
+            this.onAdStarted?.();
+        } catch (error) {
+            console.warn("CrazyGames Platform: onAdStarted failed", error);
+        }
     }
 
     public async startLoadSDK(): Promise<void> {
@@ -175,19 +226,31 @@ export default class CrazyGamesPlatform implements IPlatformConnection {
         });
     }
 
+    /** The game's loading starts (loadingStop follows from loadFinished: the two always as a pair). */
     public async startLoad(): Promise<void> {
         console.debug("CrazyGames Platform: Starting load...");
-        await Promise.resolve();
+        try {
+            this.crazygamesSDK?.game?.loadingStart?.();
+            this.loadingStarted = !!this.crazygamesSDK;
+        } catch (error) {
+            console.warn("CrazyGames Platform: loadingStart failed", error);
+        }
     }
+    private loadingStarted = false;
 
     /** (Nothing to tell CrazyGames here: loadingStop is sent from loadFinished.) */
     public async firstFrameReady(): Promise<void> {}
 
     public async loadFinished(): Promise<void> {
-        if (this.crazygamesSDK) {
-            this.crazygamesSDK.game.loadingStop();
+        // (Only after a loadingStart: CrazyGames wants both or neither.)
+        if (this.crazygamesSDK && this.loadingStarted) {
+            this.loadingStarted = false;
+            try {
+                this.crazygamesSDK.game.loadingStop();
+            } catch (error) {
+                console.warn("CrazyGames Platform: loadingStop failed", error);
+            }
         }
-        await Promise.resolve();
     }
 
     /**
@@ -196,6 +259,8 @@ export default class CrazyGamesPlatform implements IPlatformConnection {
      */
     public async initialize(): Promise<void> {
         console.debug("CrazyGames Platform: Initializing...");
+        // (Analytics: ByteBrew, if the game's config has its keys; on its own, so it runs even if the SDK doesn't.)
+        ByteBrewAnalytics.start(PlatformHandler.BYTEBREW);
 
         const loaded = await within(this.startLoadSDK().then(() => true), SDK_WAIT.load, false);
         // (A moment for the SDK to be on window.)
@@ -218,23 +283,19 @@ export default class CrazyGamesPlatform implements IPlatformConnection {
         console.debug("CrazyGames Platform: Showing commercial break...");
 
         if (this.crazygamesSDK) {
-            SoundManager.instance.muteAllSounds();
-
+            // (Muted only once it's really on: adStarted. A cooldown or no fill comes back as adError, the sound untouched.)
             return new Promise((resolve) => {
                 this.crazygamesSDK.ad.requestAd("midgame", {
                     adFinished: () => {
-                        console.log("Ad finished");
                         SoundManager.instance.restoreSound();
                         resolve();
                     },
                     adError: (error: any) => {
-                        console.error("Ad error:", error);
+                        console.warn("Midgame ad not shown:", error?.code ?? error);
                         SoundManager.instance.restoreSound();
                         resolve();
                     },
-                    adStarted: () => {
-                        console.log("Ad started");
-                    }
+                    adStarted: () => this.adStarted(),
                 });
             });
         } else {
@@ -246,22 +307,17 @@ export default class CrazyGamesPlatform implements IPlatformConnection {
         console.debug("CrazyGames Platform: Showing rewarded video...");
 
         if (this.crazygamesSDK) {
-            SoundManager.instance.muteAllSounds();
-
+            // (Muted only once it's really on. adError always given: without it the SDK calls adFinished, a reward for nothing.
+            // The error (its code: adsDisabled, adblock, unfilled, adCooldown...) is passed on, never rewarded.)
             try {
                 return await new Promise<boolean>((resolve, reject) => {
                     this.crazygamesSDK.ad.requestAd("rewarded", {
-                        adFinished: () => {
-                            console.log("Rewarded ad finished - granting reward");
-                            resolve(true);
-                        },
+                        adFinished: () => resolve(true),
                         adError: (error: unknown) => {
-                            console.error("Rewarded ad error:", error);
+                            console.warn("Rewarded ad not shown:", (error as any)?.code ?? error);
                             reject(error);
                         },
-                        adStarted: () => {
-                            console.log("Rewarded ad started");
-                        }
+                        adStarted: () => this.adStarted(),
                     });
                 });
             } finally {

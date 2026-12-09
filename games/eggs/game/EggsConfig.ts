@@ -2,6 +2,8 @@
 // Every EGGS_FX key shows as an on/off switch in the dev panel (?dev).
 
 import type { HudLandscape } from '../../character/game/PlayHud';
+import type { AuraId } from '../../character/customization/catalog';
+import type { Rarity } from '../simulator/config/balance';
 
 /**
  * Wide screens (landscape): the shared HUD's wide layout (the top bar and the bottom bars smaller, the stick placed by
@@ -34,8 +36,9 @@ export const HUB = {
     /** The one big pen every placed animal shares (its middle, size), its spots `spacing` apart (each bought spot one more
      *  animal; they wander the whole pen together), and the gate's width on the side facing the hub (+x). */
     pens: { x: -12, z: -0.5, width: 15, depth: 18, spacing: 3, gate: 3 },
-    /** The stand faces the pad (-x); you shop standing `front` m in front of it, within `reach`. */
-    shop: { x: 10.5, z: 2.5, front: 1.3, reach: 1.3 },
+    /** The stand faces the pad (-x); you shop stepping into the green circle `front` m in front of it, `reach` m across
+     *  (clear of the counter, which is solid). */
+    shop: { x: 10.5, z: 2.5, front: 1.95, reach: 1.15, vendorSeed: 7 },
     /** Left of the throw (out of the treat's way) and past the stand: the walk from the pad doesn't cross its spot. */
     training: { x: 7.5, z: 8.6, reach: 2.2 },
     /** Where the player can walk: rocky mountains on three sides, a low fence across the front (the lane stays in view). */
@@ -72,7 +75,96 @@ export const TRAINING = { rep: 0.42 };
 export const ANIMALS = {
     height: { tiny: 0.55, normal: 0.8, giant: 1.35, colossal: 1.9 } as Record<string, number>,
     wander: { speed: 0.7, pause: [1.2, 3.5] as [number, number] },
+    /**
+     * Each species' own bright colours (a collectable, not a farm): palette recolours (the package's recolor.ts: faces
+     * moved to other swatches, never a tint), by cell. Never the eyes' cells, 3,2 (white) and 15,3 (dark), shared by
+     * every model (so the panda keeps its look, and the bee's black). A species' own `colors` (the legendaries) win.
+     * Cells per model: `node tools/models/recolor-palette.mjs library3d/files/animals/models/animal-<id>.glb --list`.
+     */
+    colors: {
+        bunny: { '5,2': '#ff9fd6', '7,2': '#ff6f9c', '5,3': '#ffe3f2' },
+        chick: { '15,2': '#ffe14d', '7,3': '#ff8a3c' },
+        cat: { '13,3': '#7fd0ff', '1,2': '#d6f3ff' },
+        dog: { '5,2': '#7fe0c0', '5,3': '#e6fff6' },
+        pig: { '1,3': '#ff7ad9', '5,2': '#c94fa8' },
+        cow: { '5,3': '#c9a3ff', '5,2': '#7a55c9' },
+        caterpillar: { '13,2': '#9be15d', '15,2': '#ff6f9c' },
+        bee: { '15,2': '#ffe14d' },
+        beaver: { '5,2': '#2fb3b0', '7,2': '#1f7f8f', '5,3': '#c8f5ef' },
+        hog: { '5,2': '#ff9a3c', '5,3': '#ffe2c0' },
+        fox: { '7,3': '#ff5a3c', '7,2': '#b8283a', '5,3': '#fff0e0' },
+        deer: { '7,2': '#a77bff', '5,2': '#7a4fe0', '5,3': '#efe0ff' },
+        parrot: { '3,1': '#ff3b5c', '3,3': '#3d7bff', '15,2': '#ffe14d' },
+        monkey: { '5,2': '#ffb02e', '5,3': '#fff0c8', '1,3': '#ff9fd6' },
+        koala: { '13,3': '#c9a3ff', '1,2': '#f0e6ff' },
+        tiger: { '7,3': '#ff4f9a', '5,3': '#ffe0ef' },
+        giraffe: { '15,2': '#9be15d', '5,2': '#2f9e5a', '5,3': '#e8ffd0' },
+        penguin: { '7,3': '#ffb02e' },
+        crab: { '3,1': '#ff4f6d', '9,3': '#b8283a' },
+        polar: { '1,2': '#7fd0ff' },
+        elephant: { '1,2': '#7fb8ff', '13,3': '#3d6fd6' },
+        lion: { '15,2': '#ffc23a', '5,2': '#ff6a2e', '5,3': '#fff0c8' },
+    } as Record<string, Record<string, string>>,
+    /**
+     * Colour variants (Egg Run: Balance.colorVariants rolls 0..3): 0 is the species' own colours (above), 1..3 these
+     * themes, painted on each model's parts (`roles`: its body, accent and belly cells, never the eyes'). The variant's
+     * rarity (and income) rises with its number: the last is the rarest.
+     */
+    themes: {
+        White: { body: '#f4f4f8', accent: '#c9cbd6', belly: '#ffffff' },
+        Pink: { body: '#ff9fd6', accent: '#ff6f9c', belly: '#ffe3f2' },
+        Blue: { body: '#5aa8ff', accent: '#2f6fd6', belly: '#d6ecff' },
+        Mint: { body: '#7fe0c0', accent: '#2fb38a', belly: '#e6fff6' },
+        Purple: { body: '#a77bff', accent: '#6b4fd0', belly: '#efe0ff' },
+        Black: { body: '#3a3c46', accent: '#24252c', belly: '#8a8d99' },
+        Orange: { body: '#ff9a3c', accent: '#d0602a', belly: '#ffe2c0' },
+        Red: { body: '#ff5a5a', accent: '#b8283a', belly: '#ffe0e0' },
+    } as Record<string, { body: string; accent: string; belly: string }>,
+    /** Each model's parts, by palette cell (`node tools/models/recolor-palette.mjs ... --list`); none: it can't be recoloured. */
+    roles: {
+        bunny: { body: '5,2', accent: '7,2', belly: '5,3' }, chick: { body: '15,2' }, cat: { body: '13,3', belly: '1,2' },
+        dog: { body: '5,2', belly: '5,3' }, pig: { body: '1,3', accent: '5,2' }, cow: { body: '5,3', accent: '5,2' },
+        caterpillar: { body: '13,2', accent: '15,2' }, bee: { body: '15,2' }, beaver: { body: '5,2', accent: '7,2', belly: '5,3' },
+        hog: { body: '5,2', belly: '5,3' }, fox: { body: '7,3', accent: '7,2', belly: '5,3' }, deer: { body: '7,2', accent: '5,2', belly: '5,3' },
+        parrot: { body: '3,1', accent: '3,3' }, monkey: { body: '5,2', belly: '5,3' }, koala: { body: '13,3', belly: '1,2' },
+        tiger: { body: '7,3', belly: '5,3' }, giraffe: { body: '15,2', accent: '5,2', belly: '5,3' },
+        crab: { body: '3,1', accent: '9,3' }, elephant: { body: '1,2', accent: '13,3' }, lion: { body: '15,2', accent: '5,2', belly: '5,3' },
+    } as Record<string, { body: string; accent?: string; belly?: string }>,
+    /** Each species' three other colours (variants 1, 2, 3: ever rarer). The panda's only colours are its eyes': none. */
+    variants: {
+        bunny: ['White', 'Blue', 'Black'], chick: ['White', 'Pink', 'Blue'], cat: ['White', 'Black', 'Orange'],
+        dog: ['White', 'Black', 'Purple'], pig: ['White', 'Black', 'Blue'], cow: ['Black', 'Pink', 'Mint'],
+        'royal-bunny': ['White', 'Pink', 'Blue'],
+        caterpillar: ['Pink', 'Blue', 'Purple'], bee: ['Pink', 'Blue', 'Mint'], beaver: ['White', 'Orange', 'Purple'],
+        hog: ['White', 'Pink', 'Black'], fox: ['White', 'Blue', 'Purple'], deer: ['White', 'Pink', 'Mint'],
+        'pirate-hog': ['Red', 'Mint', 'Black'],
+        parrot: ['Mint', 'Purple', 'Orange'], monkey: ['White', 'Pink', 'Blue'], koala: ['White', 'Pink', 'Mint'],
+        tiger: ['White', 'Blue', 'Orange'], giraffe: ['Pink', 'Blue', 'Purple'],
+        crab: ['Blue', 'Purple', 'Mint'], 'ember-fox': ['Pink', 'Purple', 'Black'], 'frost-deer': ['White', 'Purple', 'Black'],
+        'queen-bee': ['Pink', 'Mint', 'Red'], 'sunset-parrot': ['Blue', 'Pink', 'Black'], elephant: ['Pink', 'Purple', 'White'],
+        lion: ['White', 'Purple', 'Black'], 'candy-elephant': ['Blue', 'Orange', 'Black'], 'fire-lion': ['Blue', 'Purple', 'Black'],
+    } as Record<string, string[]>,
+    /** A rim of light round rarer animals (fresnel), by rarity; none for common and uncommon. EGGS_FX.rarityGlow. */
+    rim: { rare: '#4fa8ff', epic: '#c77dff', legendary: '#ffc23a', mythical: '#ff4f6d' } as Record<string, string>,
+    rimStrength: 0.7,
 };
+
+/** A colour variant's name (undefined: 0, the species' own, or one it hasn't). */
+export function variantName(species: { id: string }, variant: number | undefined): string | undefined {
+    return variant ? ANIMALS.variants[species.id]?.[variant - 1] : undefined;
+}
+
+/** The palette recolour for a species in a colour variant (0: its own colours, or none). */
+export function variantColors(species: { id: string; model: string; colors?: Readonly<Record<string, string>> }, variant: number | undefined):
+    Record<string, string> | undefined {
+    const own = species.colors ?? ANIMALS.colors[species.model];
+    const theme = ANIMALS.themes[variantName(species, variant) ?? ''], roles = ANIMALS.roles[species.model];
+    if (!theme || !roles) return own;
+    const map: Record<string, string> = { [roles.body]: theme.body };
+    if (roles.accent) map[roles.accent] = theme.accent;
+    if (roles.belly) map[roles.belly] = theme.belly;
+    return map;
+}
 
 /**
  * Pets following someone (game/world/Followers.ts): their size against the pens' animals, their spots behind the owner
@@ -101,6 +193,11 @@ export const FAKE_PLAYERS = {
     tagRange: 22,
     /** Egg Run: the share of their egg trips caught on the way home (they vanish, back at the hub with nothing). */
     caught: 0.35,
+    /** Seconds walking without getting nearer where it's going (stuck on something): it's sent back to the hub. */
+    stuck: 5,
+    /** Seconds between rivals turning up (each only once its character is loaded), and the most the first waits for
+     *  the player's own loads (the first animal, the guardians) before coming anyway. */
+    rivalEvery: 1, beginBy: 8,
     /** On phones (35% of them under 45 fps): fewer people, fewer pets each. */
     touch: { count: 2, maxPets: 2 },
 };
@@ -114,53 +211,39 @@ export const FAKE_PLAYERS = {
  *  Roblox egg games' fields are (was 18 × 30 m: crowded, nowhere to circle round a guardian). */
 const RUN_LANE = { start: 12, length: 40, width: 30 };
 
-/** Each biome's climbing (m from the biome's start, x across): the jump course's pillars (one a jump higher than the
- *  last, 1 m apart) and the tower with its hop block in front of it. Its two climb nests sit on the tops. */
-const COURSE = { x: -12, size: 1.6, z: [12, 14.6, 17.2, 19.8], tower: { x: 5, size: 2, z: 18.2 }, hop: { size: 1.4, z: 16, h: 1 } };
+/** The climbing's sizes (each biome places its own, BIOME_PLANS): the jump course's four pillars (one a jump higher than
+ *  the last, 1 m apart: `gap` from one's start to the next's), the tower and the hop block `hopBefore` m in front of it. */
+const COURSE = { size: 1.6, gap: 2.6, pillars: 4, tower: 2, hop: { size: 1.4, before: 2.2, h: 1 } };
 
 export const RUN = {
     /** After a full hatch (not a quick repeat), the camera stays on the new animal, and its card stays up, this much longer (s). */
     revealLinger: 1,
+    /**
+     * Eggs waiting to hatch (the preset's `incubate`): their spots in the pen, `in` m in from the gate's side and `dz`
+     * across from the pen's middle (off the way in); walking within `reach` of a ready one hatches it; the egg hops from
+     * the arms to its spot in `hop` s. With every spot taken, an egg hatches at once.
+     */
+    incubator: {
+        spots: [[3.5, 2.7], [3.5, -2.7], [3.5, 5.2], [3.5, -5.2], [6, 2.7], [6, -2.7], [6, 5.2], [6, -5.2]] as [number, number][],
+        reach: 1.3, hop: 0.45,
+    },
     lane: RUN_LANE,
+    /**
+     * Between biomes: a gap `depth` m wide, filled with lava, the next biome moved on past it (laneSpans), to jump over;
+     * the gate stands at its near edge. A stone bridge `bridge` m wide along the right-hand wall for those who can't jump
+     * (a colossal egg in their arms: no jump; a giant: 65%). Stepping in sends you home, as a lava pool. The made-up
+     * players hop it.
+     */
+    gap: { depth: 1.4, bridge: 2.2 },
     /**
      * Nests per biome, at these shares of the way down it (deeper: better eggs), and sideways (m from the middle). The
      * first three are the original ones, in this order (the economy sim reads RUN.nests[level]); `more`: added with a
      * preset's extraNests (phase2b); `super`: the super egg's (a preset's superEgg). All off the lane's middle line (x 0,
      * the way through to the next biome): walking past doesn't pick an egg up (reach 1.7 m).
      */
-    nests: [
-        /** By the biome's start, on the grass: the plain one. */
-        { share: 0.18, x: -5.5, level: 0 },
-        /** Halfway, off to the side: better; the gentle first chase's (the meadow's). */
-        { share: 0.5, x: -8, level: 1, intro: true },
-        /** At the far end, on top of the steps (jump up): the best, and the guardian can't reach up there. */
-        { share: 0.8, x: 10, level: 2, raised: true },
-        { share: 0.3, x: 9, level: 0, more: true },
-        { share: 0.64, x: 9, level: 1, more: true },
-        { share: 0.7, x: -11, level: 0, more: true },
-        /** On top of the biome's jump course (RUN.layout: stone pillars, each a jump higher) and of its stone tower (hop
-         *  onto the block beside it, jump, grab the edge, pull up). A top nest's luck; seen from the hub. */
-        { share: COURSE.z[COURSE.z.length - 1] / RUN_LANE.length, x: COURSE.x, level: 2, more: true, climb: true },
-        { share: COURSE.tower.z / RUN_LANE.length, x: COURSE.tower.x, level: 2, more: true, climb: true },
-        /** The very end, on the ground, beside the guardian's bed: the super egg (huge, glowing, a beam over it). Well off
-         *  the straight way on to the next biome's first nest (x -3.5): not picked up by walking past. */
-        { share: 0.94, x: -11, level: 3, super: true },
-    ] as { share: number; x: number; level: number; intro?: boolean; raised?: boolean; more?: boolean; super?: boolean; climb?: boolean }[],
-    /**
-     * Each biome's layout in the lane (a preset's extraNests: phase2b), in the biome's own terms: `x` across (m from the
-     * middle), `share` of the way down it (the middle of the thing), `w` wide (x), `d` deep (z), `h` tall. Always a way
-     * round on foot (a heavy egg can't jump): nothing spans the lane.
-     * - `blocks`: stone, solid, their top edges grabbable (jump, hang, pull up: the lava game's climbing). The jump course
-     *   (pillars a jump apart, each up to 0.95 m higher: a jump reaches 1.22 m) and the tower with its hop block (too
-     *   tall to jump onto: from the block, jump and grab its edge). A climb nest (RUN.nests) on each top.
-     * - `lava`: small pools of the lava game's lava near the biome's far end, a stone rim (lava is mostly for a later
-     *   Inferno biome). Stepping in: back to the start, as caught (the egg back in its nest). Narrow enough to jump.
-     */
-    layout: {
-        meadow: { blocks: climbCourse(0), lava: [] },
-        forest: { blocks: climbCourse(0.15), lava: [{ x: -4, share: 0.9, w: 2.6, d: 1.8 }] },
-        jungle: { blocks: climbCourse(0.3), lava: [{ x: -4, share: 0.9, w: 2.6, d: 1.8 }, { x: 6, share: 0.935, w: 2.4, d: 1.6 }] },
-    } as Record<string, { blocks: LayoutBlock[]; lava: { x: number; share: number; w: number; d: number }[] }>,
+    nests: [] as NestSpec[],
+    /** Each biome's blocks and lava pools (BIOME_PLANS: filled in below). */
+    layout: {} as Record<string, { blocks: LayoutBlock[]; lava: LavaPool[] }>,
     /** Luck added at each nest level (on top of the gear's), and for every nest of a biome none of whose animals the
      *  player has yet (the first eggs of a new biome: a welcome). The nest's colour shows its level. */
     levelBoost: [0, 0.4, 1, 0], newBiomeBoost: 0.6,
@@ -211,20 +294,105 @@ export const RUN = {
     } as Record<string, GuardianAbility>,
 };
 
-/** A solid stone block in a biome's lane (RUN.layout). */
-export interface LayoutBlock { x: number; share: number; w: number; d: number; h: number }
+/** A solid stone block in a biome's lane: a jump-course pillar, the tower's hop block, the tower. */
+export interface LayoutBlock { x: number; share: number; w: number; d: number; h: number; kind: 'pillar' | 'hop' | 'tower' }
+/** A small lava pool in a biome (stepping in: home, as caught). */
+export interface LavaPool { x: number; share: number; w: number; d: number }
+/**
+ * A nest, at a `share` of the way down its biome (deeper: better eggs) and `x` m across from the middle. The first three
+ * of a biome are levels 0, 1, 2 in order (the economy sim reads them); `intro`: the gentle first chase's (the meadow's);
+ * `raised`: on top of the steps; `more`: added with a preset's extraNests (phase2b); `climb`: on top of the jump course
+ * or the tower; `super`: the super egg's (a preset's superEgg). All off the middle line (x 0, the way through).
+ */
+export interface NestSpec { share: number; x: number; level: number; intro?: boolean; raised?: boolean; more?: boolean; super?: boolean; climb?: boolean }
 
 /**
- * A biome's climbing, `extra` m taller each biome: the jump course down the left side (four pillars, 1 m apart, each a
- * jump higher than the last), and on the right the tower with the hop block in front of it.
+ * Each biome's own ground: each one longer than the last, and laid out differently, so a new biome is a new place.
+ * `length` m; `side`: where its steps up to the top nest stand (+1 right, -1 left, from the hub looking down the lane);
+ * its jump course (`course`: the first pillar's x and z, m from the biome's start) and its tower (x, z); `extra` m
+ * taller climbing; the nests (the climb nests are added on the course's last pillar and the tower); its lava pools.
  */
-function climbCourse(extra: number): LayoutBlock[] {
-    const step = 0.9 + extra / 3, L = RUN_LANE.length, c = COURSE;
-    return [
-        ...c.z.map((z, i) => ({ x: c.x, share: z / L, w: c.size, d: c.size, h: step * (i + 1) })),
-        { x: c.tower.x, share: c.hop.z / L, w: c.hop.size, d: c.hop.size, h: c.hop.h },
-        { x: c.tower.x, share: c.tower.z / L, w: c.tower.size, d: c.tower.size, h: 3.4 + extra },
+export interface BiomePlan { length: number; side: 1 | -1; nests: NestSpec[]; blocks: LayoutBlock[]; lava: LavaPool[] }
+
+function biomePlan(p: {
+    length: number; side: 1 | -1; extra: number; course: { x: number; z: number }; tower: { x: number; z: number };
+    nests: NestSpec[]; lava: LavaPool[];
+}): BiomePlan {
+    const L = p.length, c = COURSE, step = 0.9 + p.extra / 3;
+    const pillarZ = (i: number) => p.course.z + i * c.gap;
+    const last = pillarZ(c.pillars - 1);
+    const blocks: LayoutBlock[] = [
+        ...Array.from({ length: c.pillars }, (_, i) => ({ x: p.course.x, share: pillarZ(i) / L, w: c.size, d: c.size, h: step * (i + 1), kind: 'pillar' as const })),
+        { x: p.tower.x, share: (p.tower.z - c.hop.before) / L, w: c.hop.size, d: c.hop.size, h: c.hop.h, kind: 'hop' },
+        { x: p.tower.x, share: p.tower.z / L, w: c.tower, d: c.tower, h: 3.4 + p.extra, kind: 'tower' },
     ];
+    // (The climb nests go in after the first three and the others, before the super egg: the sim reads the first three.)
+    const plain = p.nests.filter(n => !n.super), sup = p.nests.filter(n => n.super);
+    const nests = [...plain,
+        { share: last / L, x: p.course.x, level: 2, more: true, climb: true },
+        { share: p.tower.z / L, x: p.tower.x, level: 2, more: true, climb: true },
+        ...sup];
+    return { length: L, side: p.side, nests, blocks, lava: p.lava };
+}
+
+export const BIOME_PLANS: Record<string, BiomePlan> = {
+    // (The first: the jump course down the left, the tower right, the steps on the right at the far end.)
+    meadow: biomePlan({
+        length: 40, side: 1, extra: 0, course: { x: -12, z: 12 }, tower: { x: 5, z: 18.2 },
+        nests: [
+            { share: 0.18, x: -5.5, level: 0 },
+            { share: 0.5, x: -8, level: 1, intro: true },
+            { share: 0.8, x: 10, level: 2, raised: true },
+            { share: 0.3, x: 9, level: 0, more: true },
+            { share: 0.64, x: 9, level: 1, more: true },
+            { share: 0.7, x: -11, level: 0, more: true },
+            { share: 0.94, x: -11, level: 3, super: true },
+        ],
+        lava: [],
+    }),
+    // (Longer, the other way round: the steps and the top nest on the left, the jump course on the right and further in,
+    // the tower on the left behind it.)
+    forest: biomePlan({
+        length: 48, side: -1, extra: 0.15, course: { x: 12, z: 18 }, tower: { x: -5, z: 27 },
+        nests: [
+            { share: 0.16, x: 6, level: 0 },
+            { share: 0.46, x: 8.5, level: 1, intro: true },
+            { share: 0.82, x: -10, level: 2, raised: true },
+            { share: 0.3, x: -9, level: 0, more: true },
+            { share: 0.66, x: -11.5, level: 1, more: true },
+            { share: 0.72, x: 11, level: 0, more: true },
+            { share: 0.94, x: 11, level: 3, super: true },
+        ],
+        lava: [{ x: 4, share: 0.9, w: 2.6, d: 1.8 }],
+    }),
+    // (Longest: the tower early on the right, the jump course deep in, left of the middle; the steps right at the far end.)
+    jungle: biomePlan({
+        length: 56, side: 1, extra: 0.3, course: { x: -6, z: 30 }, tower: { x: 11, z: 22 },
+        nests: [
+            { share: 0.14, x: 5, level: 0 },
+            { share: 0.4, x: -10, level: 1, intro: true },
+            { share: 0.85, x: 10, level: 2, raised: true },
+            { share: 0.26, x: -6, level: 0, more: true },
+            { share: 0.56, x: 7, level: 1, more: true },
+            { share: 0.66, x: -12, level: 0, more: true },
+            { share: 0.95, x: -11, level: 3, super: true },
+        ],
+        lava: [{ x: -3, share: 0.88, w: 2.6, d: 1.8 }, { x: 6, share: 0.93, w: 2.4, d: 1.6 }],
+    }),
+};
+RUN.nests = BIOME_PLANS.meadow.nests;
+for (const [id, plan] of Object.entries(BIOME_PLANS)) RUN.layout[id] = { blocks: plan.blocks, lava: plan.lava };
+
+/** A biome's plan (an unknown one: the meadow's). */
+export const planFor = (biome: string): BiomePlan => BIOME_PLANS[biome] ?? BIOME_PLANS.meadow;
+/** The steps up to a biome's top nest, on its side: [x from, x to, height]. */
+export const stepsFor = (side: 1 | -1): [number, number, number][] =>
+    RUN.steps.map(([x0, x1, h]) => (side > 0 ? [x0, x1, h] : [-x1, -x0, h]) as [number, number, number]);
+/** Where each biome of `ids` starts down Egg Run's lane and how long it is (each its plan's length, a lava gap between). */
+export function laneSpans(ids: readonly string[]): { id: string; start: number; length: number }[] {
+    let z = RUN.lane.start;
+    // (A lava gap, RUN.gap, between one biome and the next.)
+    return ids.map(id => { const length = planFor(id).length; const span = { id, start: z, length }; z += length + RUN.gap.depth; return span; });
 }
 
 /** One guardian ability (RUN.abilities). */
@@ -250,6 +418,41 @@ export const SHOES = {
     prices: [300, 600, 1200, 2500, 5000, 10000, 20000, 40000, 80000],
     speed: 0.03,
     sign: { x: 6, z: -20.5, y: 6.2 },
+};
+
+/**
+ * Egg Run's rivals (a preset with `rivals`): four made-up players who stay the whole visit, each with a pen of their own
+ * in a row along the hub's back-left (their names over the gates), filling it with big animals from their egg trips.
+ * Each has a speed score as the player has (power): it grows with every egg home and on the treadmill, and they run
+ * faster with it (runSpeed, as the player). The scoreboard ranks everyone by it; the top rivals wear an aura.
+ */
+export const RIVALS = {
+    /** The bigger hub with the rivals: the pens down both sides, the shop, treadmill and shoes in the middle (`aisle`, x),
+     *  the giant scoreboard at the back. The front (the lane's fence) stays. */
+    bounds: { left: -28, right: 30, back: -56, front: 11.2 },
+    aisle: 1,
+    /** The rivals' pens, each the size and look of the player's (HUB.pens): their middles [x, z] and the gate's side
+     *  (+1: on +x, like the player's; -1: on -x), facing the aisle. Two behind the player's pen, two behind the shop. */
+    pens: [[-12, -20.5, 1], [-12, -40.5, 1], [14, -20.5, -1], [14, -40.5, -1]] as [number, number, 1 | -1][],
+    /** The shoe stands: the open field beside the shop and the treadmill (screen left from the start, +x), 4 a row,
+     *  in front of the rivals' pens on that side; their sign behind them. */
+    shoes: { rows: [-6, -1.5, 3], x: 14.5, gap: 3.5, perRow: 4, sign: { x: 19.75, z: -9, y: 6.2 } },
+    /** The giant scoreboard: its middle across (x) and back (z), size, and how high its bottom edge is (m). */
+    board: { x: 1, z: -52, width: 14, height: 9, bottom: 2.5 },
+    /** Each rival's skill (pens left to right): their speed starts at the player's × skill (+ `startPower`), and they earn
+     *  `perEgg` × skill for an egg home, `training` × skill a second on the treadmill. Caught `caught` ÷ skill of trips. */
+    skills: [0.7, 1, 1.35, 1.8],
+    startPower: 15,
+    perEgg: 6,
+    training: 1.2,
+    caught: 0.4,
+    /** Their run: the player's base 4.5 m/s × runSpeed(their speed) × `pace`. */
+    pace: 0.75,
+    /** Big animals only: colossal at `colossal` × skill odds, else giant. Each pen shows `max` (`touchMax` on phones; the
+     *  biggest kept) and starts with `start` × skill (rounded). An egg home hatches there after `hatch` s. */
+    animals: { colossal: 0.2, max: 6, touchMax: 3, start: 2, hatch: 4 },
+    /** Auras by rank among everyone, the player too (1st, 2nd, 3rd): only rivals wear them. */
+    auras: ['#ffd23f', '#c77dff', '#5ad1ff'],
 };
 
 /** Ads: only at natural breaks (a biome opening), never in the tutorial, a throw or a reveal. */
@@ -286,7 +489,37 @@ export const EGGS_FX = {
     guardianAbilities: true,
     /** Egg Run: the super egg's beam of light (seen from the hub) and its sparkles. */
     superBeam: true,
+    /** A new animal's rarity, name and coins a second, floating up over it after its hatch. */
+    hatchTag: true,
+    /** The top rivals' auras (RIVALS.auras). */
+    rivalAuras: true,
+    /** The aura (the character package's) the player wears. */
+    playerAura: true,
+    /** The rim of light round rarer animals (ANIMALS.rim). */
+    rarityGlow: true,
 };
+
+/**
+ * Egg Run's auras: the character package's own (its wardrobe's aura items, AURA_STYLES: trails, sparkles, embers,
+ * confetti...), sold in the shop's Auras tab for coins, each a little speed when worn (× (1 + speed)), dearer and faster
+ * down the list. Bought through the wardrobe (owned and worn there, kept through rebirth). In the shop's order.
+ */
+export const AURA_SHOP: { id: AuraId; speed: number; price: number; rarity: Rarity }[] = [
+    { id: 'sunset-trail', speed: 0.03, price: 500, rarity: 'common' },
+    { id: 'ocean-trail', speed: 0.05, price: 1500, rarity: 'uncommon' },
+    { id: 'sparkles', speed: 0.07, price: 5000, rarity: 'uncommon' },
+    { id: 'embers', speed: 0.1, price: 15000, rarity: 'rare' },
+    { id: 'candy-trail', speed: 0.13, price: 40000, rarity: 'rare' },
+    { id: 'aurora-trail', speed: 0.16, price: 100000, rarity: 'epic' },
+    { id: 'confetti', speed: 0.2, price: 250000, rarity: 'epic' },
+    { id: 'galaxy', speed: 0.25, price: 600000, rarity: 'legendary' },
+    { id: 'rainbow-trail', speed: 0.3, price: 1500000, rarity: 'mythical' },
+];
+
+/** The speed the worn aura gives (× this). */
+export function auraSpeed(aura: string | undefined): number {
+    return 1 + (AURA_SHOP.find(a => a.id === aura)?.speed ?? 0);
+}
 
 /**
  * The treats, one per treat tier (BALANCE.gearCosts): the pizza game's food models, merged into assets/models/foods.glb

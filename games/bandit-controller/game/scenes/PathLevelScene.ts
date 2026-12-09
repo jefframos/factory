@@ -1596,7 +1596,7 @@ export default class PathLevelScene extends ThreeScene {
     /** Tutorial levels hand out the end bonus for free; rewarded videos start once the player graduates. */
     /** Platform gameplay event (Poki etc.): runs from the player's first touch until an ad or the main menu. The platform ignores repeats. */
     private startGameplay(): void {
-        void PlatformHandler.instance.platform?.gameplayStart()
+        void PlatformHandler.instance.platformIfReady?.gameplayStart()
             .catch((error) => console.warn('[PathLevelScene] gameplayStart failed', error));
     }
 
@@ -1607,8 +1607,8 @@ export default class PathLevelScene extends ThreeScene {
         }
         this.adBreakRunning = true;
         try {
-            await PlatformHandler.instance.platform?.gameplayStop();
-            await PlatformHandler.instance.platform?.showCommercialBreak();
+            await PlatformHandler.instance.platformIfReady?.gameplayStop();
+            await PlatformHandler.instance.platformIfReady?.showCommercialBreak();
         } catch (error) {
             console.warn('[PathLevelScene] Ad break failed', error);
         }
@@ -1645,7 +1645,7 @@ export default class PathLevelScene extends ThreeScene {
         if (PlatformHandler.ENABLE_VIDEO_ADS && !this.isTutorialLevel()) {
             try {
                 // Ads are never gameplay; the player's next touch in a level starts it again.
-                await PlatformHandler.instance.platform?.gameplayStop();
+                await PlatformHandler.instance.platformIfReady?.gameplayStop();
                 watched = (await PlatformHandler.instance.platform.showRewardedVideo()) !== false;
             } catch (error) {
                 console.warn('[PathLevelScene] Rewarded video failed', error);

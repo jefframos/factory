@@ -26,7 +26,7 @@ export const AntAds = {
         sinceBreak = 0;
         AntEvents.playing(false);
         try {
-            await PlatformHandler.instance.platform?.showCommercialBreak();
+            await PlatformHandler.instance.platformIfReady?.showCommercialBreak();
         } catch {
             // No ad: on we go.
         }
@@ -40,7 +40,7 @@ export const AntAds = {
         sinceBreak = 0;
         AntEvents.playing(false);
         try {
-            await PlatformHandler.instance.platform?.showCommercialBreak();
+            await PlatformHandler.instance.platformIfReady?.showCommercialBreak();
         } catch {
             // No ad: on we go.
         }
@@ -50,7 +50,7 @@ export const AntAds = {
     async rewarded(reward: string): Promise<boolean> {
         AntEvents.playing(false);
         try {
-            return (await PlatformHandler.instance.platform?.showRewardedVideo(reward)) === true;
+            return (await PlatformHandler.instance.platformIfReady?.showRewardedVideo(reward)) === true;
         } catch {
             return false;
         }

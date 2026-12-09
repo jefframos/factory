@@ -15,7 +15,22 @@ type Block = 'wardrobe' | 'rewind' | 'relics' | 'shop' | 'settings' | 'crew' | '
  * it cut into play, which YouTube doesn't allow), and at the natural breaks (a boss beaten, a rewind done). No cooldown of
  * the game's own: the platform decides how often one really plays.
  */
-export const INTERSTITIALS = { onClose: true, onBoss: true };
+/** On CrazyGames (its builds: crazygames, crazygames-no-ads). */
+const CRAZY = String(import.meta.env.VITE_PLATFORM ?? '').startsWith('crazygames');
+
+/** (On CrazyGames never as a window closes: its rules forbid ads on navigation (menu, settings, shop) buttons.) */
+export const INTERSTITIALS = { onClose: !CRAZY, onBoss: true };
+
+/** The walls of the game's content (its last unlock: wall 100): how far through it the best wall is, for the platform. */
+const CONTENT_WALLS = 100;
+
+/**
+ * The videos: 'on' (rewarded ads work), 'free' (a build without ads, e.g. local: the video's offers are given for nothing),
+ * 'off' (no ads to be had where they should be: an ad blocker, ads disabled, CrazyGames' no-ads build): offers that are only
+ * a video aren't made, and those that were free without ads stay free, so no button is there that does nothing.
+ */
+export type Videos = 'on' | 'free' | 'off';
+let blocked = false;
 
 const blocks = new Set<Block>();
 let begun = false;
@@ -36,15 +51,22 @@ async function ad<T>(show: () => Promise<T>, failed: T): Promise<T> {
     ads++;
     blocks.add('ad');
     refresh();
-    WallAudio.hush(true);
+    // (The world holds still from the request; it's quiet only once the ad's really on, where the platform says so.)
+    const platform = PlatformHandler.instance.platform;
+    if (platform.reportsAdStart) platform.onAdStarted = () => WallAudio.hush(true);
+    else WallAudio.hush(true);
     try {
         return await show();
     } catch (error) {
         console.warn('[Gameplay] an ad failed', error);
+        // (Ads won't come at all here: the video offers go, not left to do nothing.)
+        const code = (error as { code?: string } | undefined)?.code;
+        if (code === 'adsDisabled' || code === 'adblock') blocked = true;
         return failed;
     } finally {
         ads--;
         if (ads === 0) {
+            platform.onAdStarted = undefined;
             blocks.delete('ad');
             WallAudio.hush(false);
             refresh();
@@ -85,10 +107,35 @@ export const Gameplay = {
         await ad(() => PlatformHandler.instance.platform.showCommercialBreak(), undefined);
     },
 
-    /** A rewarded video; whether it was watched. (Without video ads, a local build, it counts as watched.) */
+    /** The videos now: on, free (no ads in this build) or off (none to be had). */
+    get videos(): Videos {
+        if (blocked) return 'off';
+        if (!PlatformHandler.ENABLE_VIDEO_ADS) return CRAZY ? 'off' : 'free';
+        return 'on';
+    },
+
+    /** Once at the start: an ad blocker in the way means no video offers (CrazyGames: not to leave buttons doing nothing). */
+    async checkAds(): Promise<void> {
+        try {
+            if (await PlatformHandler.instance.platformIfReady?.hasAdblock?.()) blocked = true;
+        } catch {
+            // (Unknown: the videos stay; a failed one says so then.)
+        }
+    },
+
+    /** How far through the game (the best wall of the content's 100) and what's on now, for the platform's reports. */
+    report(): void {
+        const platform = PlatformHandler.instance.platformIfReady;
+        if (!platform) return;
+        platform.reportProgress?.(Math.min(CONTENT_WALLS, WallProgress.best) / CONTENT_WALLS * 100);
+        platform.setGameContext?.({ wall: WallProgress.wall, best: WallProgress.best, rewinds: WallProgress.rewinds, gems: WallProgress.gems });
+    },
+
+    /** A rewarded video; whether it was watched. (A build without ads: it counts as watched; no ads to be had: never.) */
     async watchVideo(): Promise<boolean> {
-        if (!PlatformHandler.ENABLE_VIDEO_ADS) return true;
-        if (ads > 0) return false;
+        const videos = Gameplay.videos;
+        if (videos === 'free') return true;
+        if (videos === 'off' || ads > 0) return false;
         return ad(async () => (await PlatformHandler.instance.platform.showRewardedVideo()) !== false, false);
     },
 };

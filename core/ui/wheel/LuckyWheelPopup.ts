@@ -27,6 +27,8 @@ export interface LuckyWheelPopupOptions {
     nextFree(): number;
     /** A rewarded video for a spin: true once it's been watched. */
     watch(): Promise<boolean>;
+    /** Whether a video can be offered now (false: an ad blocker, ads off): the button only shows for a free spin. Default: yes. */
+    videos?(): boolean;
     /** The wheel's stopped on `prize` (its pocket `index`): the game gives it now. */
     onPrize(prize: WheelPrize, index: number, from: PIXI.Point): void;
     /** Sounds (all optional): a divider passing, the spin's start, the win, a tap, the window opening. */
@@ -187,6 +189,8 @@ export class LuckyWheelPopup extends PIXI.Container {
             const time = `${Math.floor(wait / 60)}:${String(wait % 60).padStart(2, '0')}`;
             this.waitWords.text = this.options.words.next.replace('{time}', time);
         }
+        // (No videos to be had: no button that would do nothing; the wait for the free spin still shows.)
+        this.button.visible = free || (this.options.videos?.() ?? true);
         this.button.alpha = this.busy ? 0.6 : 1;
         this.close.alpha = this.busy ? 0.4 : 1;
     }

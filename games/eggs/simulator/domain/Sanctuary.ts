@@ -10,6 +10,8 @@ export interface Creature {
     species: string;
     appearance: Appearance;
     size: Size;
+    /** Its colour (Balance.colorVariants: 0 or absent, the species' own). */
+    variant?: number;
     protected: boolean;
     /** Catch number (1 = the first). */
     caught: number;
@@ -41,7 +43,19 @@ export interface SaveData {
     daily?: { day: string; streak: number };
     /** Egg Run's own one-time steps (older saves: none). */
     run?: RunProgress;
+    /** Egg Run: eggs home and waiting to hatch (older saves: none). */
+    incubating?: Incubating[];
+    /** Egg Run's faster eggs and coin boost tiers (0 or absent: none bought). Back to 0 on rebirth, as luck and the treadmill. */
+    hatchTier?: number;
+    coinTier?: number;
 }
+
+/**
+ * An egg brought home, waiting to hatch (Egg Run, with the preset's `incubate`): its catch is counted (its number and
+ * id taken) but it's an animal only once hatched, after `readyAt` (ms, real time: it keeps going while away) and the
+ * player comes back to it.
+ */
+export interface Incubating { id: string; caught: number; rolled: Resolved; biome: string; readyAt: number; super?: boolean }
 
 /**
  * Egg Run's one-time steps, by meaning (never a step number): `chaseIntro` the gentle first chase, 'done' once escaped
@@ -57,7 +71,7 @@ export type SanctuaryEvent =
     | { type: 'caught'; creature: Creature; isNew: boolean; placed: boolean }
     | { type: 'placed' | 'stored'; creature: Creature }
     | { type: 'sold'; creature: Creature; coins: number }
-    | { type: 'bought'; what: 'gear' | 'training' | 'pen'; tier: number }
+    | { type: 'bought'; what: 'gear' | 'training' | 'pen' | 'hatch' | 'coins'; tier: number }
     | { type: 'rep'; power: number }
     | { type: 'unlocked'; biome: Biome }
     | { type: 'milestone'; id: string; coins: number }
@@ -111,13 +125,16 @@ export class Sanctuary {
     /** Coins per second this creature makes when in a pen. */
     public incomeOf(c: Creature): number {
         const s = this.species(c.species);
-        return s ? s.income * this.balance.appearanceIncome[c.appearance] * this.balance.sizeIncome[c.size] : 0;
+        return s ? s.income * this.balance.appearanceIncome[c.appearance] * this.balance.sizeIncome[c.size] * this.variantIncome(c) : 0;
     }
 
     public sellValueOf(c: Creature): number {
         const s = this.species(c.species);
-        return s ? Math.round(s.sell * this.balance.appearanceIncome[c.appearance] * this.balance.sizeIncome[c.size]) : 0;
+        return s ? Math.round(s.sell * this.balance.appearanceIncome[c.appearance] * this.balance.sizeIncome[c.size] * this.variantIncome(c)) : 0;
     }
+
+    /** Its colour's multiplier (Balance.colorVariants; 1: the species' own colour, or none). */
+    public variantIncome(c: { variant?: number }): number { return this.balance.colorVariants?.income[c.variant ?? 0] ?? 1; }
 
     /** All coin income, the pens' animals together, times the pets' bonus and the rebirths'. */
     public get incomePerSecond(): number {
@@ -148,7 +165,11 @@ export class Sanctuary {
     public get rebirthIncome(): number { return 1 + this.state.rebirths * this.balance.rebirth.income; }
     public get rebirthPower(): number { return 1 + this.state.rebirths * this.balance.rebirth.power; }
     /** Everything multiplying coin income: rebirths × (1 + the pets' bonus). */
-    public get incomeMultiplier(): number { return this.rebirthIncome * (1 + this.followBonus); }
+    public get incomeMultiplier(): number { return this.rebirthIncome * (1 + this.followBonus) * this.coinBoost; }
+    /** The coin boost's multiplier (1: none). */
+    public get coinBoost(): number { return 1 + (this.state.coinTier ?? 0) * (this.balance.coinBoost?.per ?? 0); }
+    /** The hatch wait's multiplier from faster eggs (1: none). */
+    public get hatchScale(): number { return (1 - (this.balance.hatchSpeed?.cut ?? 0)) ** (this.state.hatchTier ?? 0); }
     /** Coins the next rebirth needs. */
     public get rebirthCost(): number {
         return Math.round(this.balance.rebirth.cost * Math.pow(this.balance.rebirth.growth, this.state.rebirths));
@@ -185,7 +206,7 @@ export class Sanctuary {
     }
 
     /**
-     * Starts again, stronger: coins, power, treats, training and biomes back to the start; the animals, pens, pets, book
+     * Starts again, stronger: coins, power, treats, training, faster eggs, coin boost and biomes back to the start; the animals, pens, pets, book
      * and milestones kept. Refused until the last biome is open ('locked') and the coins are there ('coins').
      */
     public rebirth(): Result<number> {
@@ -198,6 +219,8 @@ export class Sanctuary {
         this.state.power = b.startPower;
         this.state.gearTier = 1;
         this.state.trainingTier = 1;
+        this.state.hatchTier = 0;
+        this.state.coinTier = 0;
         this.state.unlocked = b.biomes.filter(x => x.power <= b.startPower).map(x => x.id);
         this.emit({ type: 'rebirth', rebirths: this.state.rebirths });
         this.emit({ type: 'coins', coins: this.coins });
@@ -245,6 +268,8 @@ export class Sanctuary {
     public get gearCost(): number | undefined { return this.balance.gearCosts[this.state.gearTier]; }
     public get trainingCost(): number | undefined { return this.balance.trainingCosts[this.state.trainingTier]; }
     public get penCost(): number | undefined { return this.balance.pens.costs[this.state.pens - this.balance.pens.start]; }
+    public get hatchCost(): number | undefined { return this.balance.hatchSpeed?.costs[this.state.hatchTier ?? 0]; }
+    public get coinBoostCost(): number | undefined { return this.balance.coinBoost?.costs[this.state.coinTier ?? 0]; }
     public get powerPerRep(): number { return this.balance.powerPerRep[this.state.trainingTier - 1]; }
 
     // ---- time ----
@@ -318,7 +343,38 @@ export class Sanctuary {
         const g = this.balance.guarantees;
         let rolled = preset ? { ...preset } : n === 1 ? { ...g.first } : resolveCatch(this.balance, open, boostFor(this.balance, this.state.gearTier, quality), mix(this.state.seed, n));
         if (!preset && n === g.giantOnCatch && (rolled.size === 'tiny' || rolled.size === 'normal')) rolled = { ...rolled, size: 'giant' };
-        const creature: Creature = { id: `c${n}`, ...rolled, protected: false, caught: n };
+        return ok(this.addCreature(`c${n}`, n, rolled, autoPlace));
+    }
+
+    /** The eggs waiting to hatch (Egg Run). */
+    public get incubating(): readonly Incubating[] { return this.state.incubating ?? []; }
+
+    /**
+     * Egg Run: the catch `attempt` reserved comes home as an egg that hatches at `readyAt` (ms, real time). Counted now
+     * (its catch number and id), an animal only when hatched (hatch).
+     */
+    public incubate(attempt: number, biome: string, rolled: Resolved, readyAt: number, isSuper = false): Result<Incubating> {
+        if (this.pending !== attempt) return no('settled');
+        this.pending = undefined;
+        const n = ++this.state.catches;
+        const egg: Incubating = { id: `c${n}`, caught: n, rolled: { ...rolled }, biome, readyAt, ...(isSuper ? { super: true } : {}) };
+        this.state.incubating = [...(this.state.incubating ?? []), egg];
+        this.emit({ type: 'progress' });
+        return ok(egg);
+    }
+
+    /** An egg waiting to hatch, hatched (once ready at `now`, ms): the animal, into a free pen if there is one, else storage. */
+    public hatch(id: string, now: number): Result<Creature> {
+        const egg = this.incubating.find(e => e.id === id);
+        if (!egg) return no('unknown');
+        if (egg.readyAt > now) return no('busy');
+        this.state.incubating = this.incubating.filter(e => e !== egg);
+        return ok(this.addCreature(egg.id, egg.caught, egg.rolled, true));
+    }
+
+    /** A new creature (catch number `n`): discovered, into a free pen when `autoPlace`, the catch's power. */
+    private addCreature(id: string, n: number, rolled: Resolved, autoPlace: boolean): Creature {
+        const creature: Creature = { id, ...rolled, protected: false, caught: n };
         this.state.creatures.push(creature);
         const isNew = !this.state.discovered.includes(creature.species);
         if (isNew) this.state.discovered.push(creature.species);
@@ -327,7 +383,7 @@ export class Sanctuary {
         if (this.balance.powerPerCatch > 0) this.addPower(this.boosted(this.balance.powerPerCatch));
         this.emit({ type: 'caught', creature, isNew, placed });
         this.checkMilestones();
-        return ok(creature);
+        return creature;
     }
 
     // ---- the sanctuary ----
@@ -423,7 +479,30 @@ export class Sanctuary {
         if (!this.spend(cost)) return no('coins');
         this.state.pens++;
         this.emit({ type: 'bought', what: 'pen', tier: this.state.pens });
+        // (The new room is filled at once: the best animal in storage moves in, else it waits for the next hatch.)
+        const stored = this.state.creatures
+            .filter(c => !this.isPlaced(c.id) && !this.isFollowing(c.id))
+            .sort((a, b) => this.incomeOf(b) - this.incomeOf(a) || a.caught - b.caught)[0];
+        if (stored) this.place(stored.id);
         return ok(this.state.pens);
+    }
+
+    public buyHatchSpeed(): Result<number> {
+        const cost = this.hatchCost;
+        if (cost === undefined) return no('max');
+        if (!this.spend(cost)) return no('coins');
+        this.state.hatchTier = (this.state.hatchTier ?? 0) + 1;
+        this.emit({ type: 'bought', what: 'hatch', tier: this.state.hatchTier });
+        return ok(this.state.hatchTier);
+    }
+
+    public buyCoinBoost(): Result<number> {
+        const cost = this.coinBoostCost;
+        if (cost === undefined) return no('max');
+        if (!this.spend(cost)) return no('coins');
+        this.state.coinTier = (this.state.coinTier ?? 0) + 1;
+        this.emit({ type: 'bought', what: 'coins', tier: this.state.coinTier });
+        return ok(this.state.coinTier);
     }
 
     /** One finished training rep (the animation's, never a frame tick); `bonus`: power on top of the tier's. */

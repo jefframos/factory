@@ -24,14 +24,14 @@ export const Gameplay = {
     start(): void {
         if (playing) return;
         playing = true;
-        void PlatformHandler.instance.platform?.gameplayStart()?.catch(() => undefined);
+        void PlatformHandler.instance.platformIfReady?.gameplayStart()?.catch(() => undefined);
     },
 
     /** Gameplay off (a transition covers the screen); the next start waits for a tap (arm()). */
     stop(): void {
         if (!playing) return;
         playing = false;
-        void PlatformHandler.instance.platform?.gameplayStop()?.catch(() => undefined);
+        void PlatformHandler.instance.platformIfReady?.gameplayStop()?.catch(() => undefined);
     },
 
     /** Gameplay starts on the player's next tap (a new screen: it resumes once they're playing it). */

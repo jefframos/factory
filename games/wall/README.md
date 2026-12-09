@@ -11,12 +11,35 @@ Smash through wall after wall with your bare fists, then boxing gloves, hammers,
 - **Power-ups:** tap the buttons on the right, and catch what floats by for cash and chests.
 - **Menus:** tap or click the buttons (wardrobe, rewind); Esc closes them.
 
+## Ads
+
+Every ad is optional except the short breaks, and the game never stops for one mid-punch.
+
+**Break ads (midgame):**
+- After a boss is beaten, before walking on to the next wall.
+- After a rewind, before the run starts again.
+- Other platforms (not CrazyGames) also have one when a window closes (shop, wardrobe, settings).
+- The platform decides how often one really plays (CrazyGames: at most one every 3 minutes).
+
+**Rewarded videos (the player chooses to watch):**
+- **Power-ups (Two Hands, Auto Hit, Crew Rush):** each charges by itself; a video turns it on right away instead of waiting.
+- **Holo Katana:** 30 seconds of triple damage. Offered after a minute of play, then hidden for a minute after each use.
+- **Golden chest:** floats across the wall now and then (from wall 17): a big bundle of cash.
+- **Double earnings:** back after 3+ minutes away, the crew's earnings while away again.
+- **New look:** a new outfit offered now and then (some for cash, some free, some for a video).
+- **Wardrobe:** some outfits unlock with a video.
+- **Lucky Wheel:** a free spin every 5 minutes; a video gives an extra spin (cash, bricks or a frenzy).
+
+**Without ads:** with an ad blocker, or where ads are off, the video-only offers don't appear (the chest comes as plain cash, no extra wheel spin), and the katana and wardrobe outfits are free. Nothing in the game needs an ad, and a failed video never gives its reward.
+
 ---
 
 Punch a voxel wall to pieces, walk through, punch the next. The design: [wallbreak-design-readme.md](wallbreak-design-readme.md)
 (its build order, section 8). Run it: `GAME=wall` in `.env`, `npm run dev`. `?debug=1` adds three panels: **Wall** (cash, bricks,
 skip walls, new game), **Camera** (its settings, in play and in fights; COPY gives them as `camera` in `ui/wall.json`) and **Effects** (a switch and a strength for every effect, kept in the browser; COPY gives them as
 `ui/effects.json` wants them).
+
+**Analytics:** every game event goes through `PlatformHandler.measure` (Poki's category, what, action). On CrazyGames it goes to ByteBrew once its keys are in `platforms.config.json` (`bytebrew`: `appId`, `sdkKey` from ByteBrew's Game Settings > Web app keys; `version`). Empty keys: off, and its SDK isn't even downloaded. Turning it on needs a short privacy notice for new players (CrazyGames' rule).
 
 **Android app**: `npm run android` opens a panel that checks the setup, lists the phones plugged in and runs it on one or builds an APK (mock ads till AdMob is set): [native/README.md](../../native/README.md).
 The plan for the stores (accounts, costs, in-app purchases, every step): [WALLBREAK on Android](https://claude.ai/artifact/TdaLhThEY7Q3vesak4RkDu).

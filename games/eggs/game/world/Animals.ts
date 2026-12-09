@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { createAnimal as createPackAnimal, preloadAnimal as preloadPackAnimal, updateAnimalLooks, type AnimalView } from '../../../character/animals';
 import type { Appearance, Size, Species } from '../../simulator/config/balance';
-import { ANIMALS, EGGS_FX } from '../EggsConfig';
+import { ANIMALS, EGGS_FX, variantColors } from '../EggsConfig';
 import { eggTexture, type EggDesign } from './EggDesign';
 
 export type { AnimalView };
@@ -16,6 +16,8 @@ const rainbowMaterials = new Set<THREE.MeshStandardMaterial>();
 let rainbowTime = 0;
 /** The rainbow look's colour cycle, animals and eggs (once a frame). */
 export function updateLooks(delta: number): void {
+    rimTime += delta;
+    rimUniforms.uRimStrength.value = EGGS_FX.rarityGlow ? ANIMALS.rimStrength * (0.8 + Math.sin(rimTime * 2.4) * 0.2) : 0;
     if (!EGGS_FX.rainbowCycle) return;
     updateAnimalLooks(delta);
     rainbowTime += delta;
@@ -26,9 +28,56 @@ export function updateLooks(delta: number): void {
 /** Fetches a species' model (and hat) ahead, so its first hatch doesn't wait on the download. */
 export function preloadAnimal(species: Species): Promise<void> { return preloadPackAnimal(species.model, species.hat); }
 
-/** A species in a look and size: grounded, `ANIMALS.height[size]` tall, facing +z, in its colours, hat on. */
-export function createAnimal(species: Species, look: Appearance, size: Size): Promise<AnimalView> {
-    return createPackAnimal(species.model, { colors: species.colors, look, height: ANIMALS.height[size] ?? 0.8, hat: species.hat });
+/** A species in a look, size and colour variant: grounded, `ANIMALS.height[size]` tall, facing +z, hat on; rarer ones with a rim. */
+export async function createAnimal(species: Species, look: Appearance, size: Size, variant = 0): Promise<AnimalView> {
+    // (Golden and crystal paint the body and accent their own way (gold, ice); the species' colours would win the same
+    // swatches (the first move of a cell is taken), so they're left out there. A legendary's own colours stay.)
+    const finish = look === 'golden' || look === 'crystal';
+    const colors = finish ? species.colors : variantColors(species, variant);
+    const view = await createPackAnimal(species.model, { colors, look, height: (ANIMALS.height[size] ?? 0.8) * (species.scale ?? 1), hat: species.hat });
+    const rim = ANIMALS.rim[species.rarity];
+    // (Not on a rainbow: its colour already cycles, and a copy of its material wouldn't.)
+    if (rim && look !== 'rainbow') withRim(view.root, rim);
+    return view;
+}
+
+// ---- the rarer animals' rim of light (fresnel) ----
+
+/** Shared by every rim: its strength (EGGS_FX.rarityGlow off: 0) and a slow pulse. */
+const rimUniforms = { uRimStrength: { value: ANIMALS.rimStrength } };
+let rimTime = 0;
+/** Rim copies of the package's materials (shared by every copy of a model), by material and colour. */
+const rimMaterials = new Map<THREE.Material, Map<string, THREE.Material>>();
+
+function rimMaterial(source: THREE.Material, color: string): THREE.Material {
+    let byColor = rimMaterials.get(source);
+    if (!byColor) rimMaterials.set(source, byColor = new Map());
+    let material = byColor.get(color);
+    if (material) return material;
+    material = source.clone();
+    const rim = new THREE.Color(color);
+    const previousKey = material.customProgramCacheKey.bind(material);
+    material.customProgramCacheKey = () => `${previousKey()}|rim`;
+    material.onBeforeCompile = shader => {
+        shader.uniforms.uRimColor = { value: rim };
+        shader.uniforms.uRimStrength = rimUniforms.uRimStrength;
+        shader.fragmentShader = `uniform vec3 uRimColor;\nuniform float uRimStrength;\n${shader.fragmentShader}`.replace('#include <opaque_fragment>', `
+            float _rim = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 2.4);
+            outgoingLight += uRimColor * _rim * uRimStrength;
+            #include <opaque_fragment>`);
+    };
+    byColor.set(color, material);
+    return material;
+}
+
+function withRim(root: THREE.Object3D, color: string): void {
+    root.traverse(o => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        // (Only the animal's own palette-textured materials: its hat stays as it is.)
+        const own = (m: THREE.Material) => (m as THREE.MeshStandardMaterial).isMeshStandardMaterial && (m as THREE.MeshStandardMaterial).map ? rimMaterial(m, color) : m;
+        mesh.material = Array.isArray(mesh.material) ? mesh.material.map(own) : own(mesh.material);
+    });
 }
 
 // ---- the sanctuary's animals ----
@@ -55,7 +104,7 @@ export class PenAnimals {
     }
 
     /** Pen index → creature (undefined: empty). Adds, moves and removes to match. */
-    public sync(placed: readonly { id: string; species: Species; look: Appearance; size: Size }[]): void {
+    public sync(placed: readonly { id: string; species: Species; look: Appearance; size: Size; variant?: number }[]): void {
         const wanted = new Map(placed.map((c, pen) => [c.id, { ...c, pen }]));
         for (const [id, animal] of this.animals) {
             if (!wanted.has(id)) {
@@ -76,7 +125,7 @@ export class PenAnimals {
             }
             if (this.loading.has(id)) continue;
             this.loading.add(id);
-            createAnimal(c.species, c.look, c.size).then(view => {
+            createAnimal(c.species, c.look, c.size, c.variant).then(view => {
                 this.loading.delete(id);
                 if (this.disposed || !this.wanted(id)) return;
                 const pen = this.pendingPens.get(id) ?? c.pen;
@@ -210,9 +259,10 @@ export class Portraits {
         this.scene.add(sun);
     }
 
-    public get(species: Species): Promise<HTMLCanvasElement> {
-        return this.object(`species:${species.id}`, async () => {
-            const view = await createAnimal(species, 'normal', 'normal');
+    /** A species' picture, in a colour variant (0: its own). */
+    public get(species: Species, variant = 0): Promise<HTMLCanvasElement> {
+        return this.object(`species:${species.id}:${variant}`, async () => {
+            const view = await createAnimal(species, 'normal', 'normal', variant);
             view.mixer.update(0.3);
             view.mixer.stopAllAction();
             return view.root;

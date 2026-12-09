@@ -1,4 +1,4 @@
-var t=Object.defineProperty;var n=(a,e,i)=>e in a?t(a,e,{enumerable:!0,configurable:!0,writable:!0,value:i}):a[e]=i;var s=(a,e,i)=>(n(a,typeof e!="symbol"?e+"":e,i),i);import{S as u,B as l,C as r,V as m,a as c,M as h,b as f}from"./index-b24e0bd3.js";const o={zenith:"#3d9df5",horizon:"#cdeaff",cover:.46,softness:.12,scale:1.6,wind:[.012,.004],sun:[.45,.75,-.25],radius:300},d=`
+var t=Object.defineProperty;var n=(a,e,i)=>e in a?t(a,e,{enumerable:!0,configurable:!0,writable:!0,value:i}):a[e]=i;var s=(a,e,i)=>(n(a,typeof e!="symbol"?e+"":e,i),i);import{e as u,B as l,f as r,V as m,g as c,h,i as f}from"./index-7a5fd659.js";const o={zenith:"#3d9df5",horizon:"#cdeaff",cover:.46,softness:.12,scale:1.6,wind:[.012,.004],sun:[.45,.75,-.25],radius:300},d=`
     varying vec3 vDirection;
     void main() {
         vDirection = position;

@@ -13,7 +13,7 @@ export const MobAds = {
     async between(): Promise<void> {
         MobEvents.playing(false);
         try {
-            await PlatformHandler.instance.platform?.showCommercialBreak();
+            await PlatformHandler.instance.platformIfReady?.showCommercialBreak();
         } catch {
             // No ad: on we go.
         }
@@ -23,7 +23,7 @@ export const MobAds = {
     async rewarded(reward: string): Promise<boolean> {
         MobEvents.playing(false);
         try {
-            return (await PlatformHandler.instance.platform?.showRewardedVideo(reward)) === true;
+            return (await PlatformHandler.instance.platformIfReady?.showRewardedVideo(reward)) === true;
         } catch {
             return false;
         }

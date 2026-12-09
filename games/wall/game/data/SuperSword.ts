@@ -3,18 +3,22 @@
 // The HOLO KATANA: claimed from its button over HOLD (for a rewarded video), it's in hand for `seconds`, every hit of the
 // player's `damage` times what their own hit does (it grows with them, so it's a boost, never the game), the blade
 // shimmering through the colours, sparkling, bursting where it lands. Then it cools down for `cooldown` seconds, and can be
-// had again. Its time runs only while there's something to hit (like the power-ups'). Not saved.
+// had again. Its time runs only while there's something to hit (like the power-ups'). Not saved. Its button isn't there
+// while it cools (nor for the first `first` seconds): an offer now and then, not a video button always on the wall
+// (CrazyGames' rewarded-ad rules).
 
 /**
- * on (debug); from this wall on; in hand (s); cooling down after (s); the player's own hit times this; a rewarded video to
- * claim it (off: free); sparkles on the blade and bursts as it lands.
+ * on (debug); from this wall on; in hand (s); cooling down after (s), its button hidden; the first offer after this many
+ * seconds of play (hidden till then); the player's own hit times this; a rewarded video to claim it (off: free); sparkles
+ * on the blade and bursts as it lands.
  */
-export const SUPER_SWORD = { on: true, fromWall: 3, seconds: 30, cooldown: 30, damage: 3, video: true, particles: true };
+export const SUPER_SWORD = { on: true, fromWall: 3, seconds: 30, cooldown: 60, first: 60, damage: 3, video: true, particles: true };
 
 export type SwordPhase = 'ready' | 'active' | 'cooling';
 
-let phase: SwordPhase = 'ready';
-let left = 0;
+// (Cooling from the start: the first offer comes after `first` seconds.)
+let phase: SwordPhase = 'cooling';
+let left = SUPER_SWORD.first;
 
 export const SuperSword = {
     get phase(): SwordPhase {
@@ -31,7 +35,7 @@ export const SuperSword = {
     /** How much of its time is left (in hand), or how near it is to being ready (cooling); 1 when ready. */
     get share(): number {
         if (phase === 'ready') return 1;
-        return phase === 'active' ? left / SUPER_SWORD.seconds : 1 - left / SUPER_SWORD.cooldown;
+        return phase === 'active' ? left / SUPER_SWORD.seconds : 1 - left / Math.max(SUPER_SWORD.cooldown, left);
     },
 
     start(): void {

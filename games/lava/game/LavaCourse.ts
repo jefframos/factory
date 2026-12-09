@@ -284,11 +284,12 @@ export class LavaCourse {
     }
 
     /** The locked doors (by the room before's number): the corridor's door, its key over it. */
-    private readonly gates = new Map<number, { wing: number; key: THREE.Object3D; at: THREE.Vector3 }>();
+    private readonly gates = new Map<number, { wing: number; key: THREE.Object3D; at: THREE.Vector3; centre: THREE.Vector3 }>();
 
     private lockGate(wing: number, room: number, door: { mesh: THREE.Object3D }): void {
         const mesh = door.mesh as THREE.Mesh;
-        mesh.material = new THREE.MeshStandardMaterial({ color: '#e0a526', emissive: '#4a3000', metalness: 0.35, roughness: 0.45 });
+        // (Locked: chains across it and a gold padlock in its middle (DoorLook).)
+        dressDoor(mesh, true, COLORS.wall);
         const centre = new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3());
         // (The key: in front of the door, on the corridor's side, at head height over its landing.)
         const middle = toWorld(FRAMES[wing], 0, SAFE_LENGTH / 2);
@@ -299,7 +300,9 @@ export class LavaCourse {
         key.position.set(at.x, landing + 1.7, at.z);
         key.scale.multiplyScalar(1.6);
         this.view.add(key);
-        this.gates.set(room, { wing, key, at });
+        // (The door's middle, half way up the door itself: where its OPEN button goes on screen.)
+        const doorMiddle = new THREE.Vector3(centre.x, landing + DOOR_HEIGHT / 2, centre.z);
+        this.gates.set(room, { wing, key, at, centre: doorMiddle });
     }
 
     /** The locked door the player's at (within `reach` of it, about its landing's height): its room's number. */
@@ -309,6 +312,9 @@ export class LavaCourse {
         }
         return undefined;
     }
+
+    /** Locked door `room`'s middle (world), for its button on screen. */
+    public gateCentre(room: number): THREE.Vector3 | undefined { return this.gates.get(room)?.centre; }
 
     /** The locked door after room `room` opened (paid for): gone, the way on clear. */
     public openGate(room: number): void {

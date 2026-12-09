@@ -27,6 +27,8 @@ export interface Species {
     colors?: Readonly<Record<string, string>>;
     /** A hat on its head: the character package's (packs/block/assets/hats/<hat>.glb). */
     hat?: string;
+    /** Its size against others of its model (1: as the model is). Rarer recolours stand taller. */
+    scale?: number;
 }
 
 export interface Biome {
@@ -51,6 +53,16 @@ export interface Balance {
     /** Training tiers: cost of each (tier 1 free) and power per finished rep at each. */
     trainingCosts: number[];
     powerPerRep: number[];
+    /** Egg Run's faster eggs (absent: none): each tier the hatch wait × (1 − cut); `costs[i]`: tier i + 1. */
+    hatchSpeed?: { cut: number; costs: number[] };
+    /** Egg Run's coin boost (absent: none): each tier +`per` of all coin income; `costs[i]`: tier i + 1. */
+    coinBoost?: { per: number; costs: number[] };
+    /**
+     * Egg Run's colour variants (absent: none, every animal its species' one colour): variant i rolled with `weights[i]`
+     * (leaning rarer with luck, as rarity does), earning and selling × `income[i]`; 0 is the species' own colour. A
+     * species in `count` has only that many (one that can't be recoloured without its eyes: 1).
+     */
+    colorVariants?: { weights: number[]; income: number[]; count?: Record<string, number> };
     /** Power a catch gives on top (0 = training is the only way). */
     powerPerCatch: number;
     biomes: Biome[];
@@ -91,28 +103,39 @@ export type MilestoneRule =
 
 export interface Milestone { id: string; rule: MilestoneRule; coins: number }
 
-// Species: per biome six from library3d/files/animals/models (animal-<model>.glb: idle, walk, run, eat, dance) and a
-// legendary that reuses one of them in another colour with a crown or such. Rarer ones wear a hat (the character
-// package's hats): the same few models read as progression until more come. Income grows ~6x per biome.
-type Row = [id: string, name: string, rarity: Rarity, income: number, extra?: { model?: string; colors?: Record<string, string>; hat?: string }];
+// Species: per biome a row of four more than the last (meadow 8, then 12: the Index shows four a row) from
+// library3d/files/animals/models (animal-<model>.glb: idle, walk, run, eat, dance), some reused in their own bright
+// colours, taller (`scale`) the rarer they are, with a crown or such. Rarer ones wear a hat (the character package's
+// hats). Income grows ~5x per biome.
+type Row = [id: string, name: string, rarity: Rarity, income: number, extra?: { model?: string; colors?: Record<string, string>; hat?: string; scale?: number }];
 const meadow: Row[] = [
-    ['bunny', 'Bunny', 'common', 1], ['chick', 'Chick', 'common', 1], ['cat', 'Cat', 'uncommon', 1.5],
-    ['dog', 'Dog', 'uncommon', 1.5], ['pig', 'Pig', 'rare', 2.5, { hat: 'Cowboy_Hat' }], ['cow', 'Cow', 'epic', 4, { hat: 'Mexican_Hat' }],
-    ['royal-bunny', 'Royal Bunny', 'legendary', 7, { model: 'bunny', colors: { body: '#b58cff', '7,2': '#7a55c9' }, hat: 'Crown' }],
+    ['bunny', 'Bunny', 'common', 1], ['chick', 'Chick', 'common', 1], ['penguin', 'Penguin', 'common', 1],
+    ['cat', 'Cat', 'uncommon', 1.5], ['dog', 'Dog', 'uncommon', 1.5],
+    ['pig', 'Pig', 'rare', 2.5, { hat: 'Cowboy_Hat' }], ['cow', 'Cow', 'epic', 4, { hat: 'Mexican_Hat' }],
+    ['royal-bunny', 'Royal Bunny', 'legendary', 7, { model: 'bunny', colors: { body: '#b58cff', '7,2': '#7a55c9' }, hat: 'Crown', scale: 1.2 }],
 ];
 const forest: Row[] = [
-    ['caterpillar', 'Caterpillar', 'common', 5], ['bee', 'Bee', 'common', 5], ['beaver', 'Beaver', 'uncommon', 7.5],
-    ['hog', 'Hog', 'uncommon', 7.5], ['fox', 'Fox', 'rare', 12, { hat: 'Green_Hat' }], ['deer', 'Deer', 'epic', 20, { hat: 'Viking_Hat' }],
-    ['pirate-hog', 'Pirate Hog', 'legendary', 35, { model: 'hog', colors: { body: '#6fc3ff' }, hat: 'Pirate_Hat' }],
+    ['caterpillar', 'Caterpillar', 'common', 5], ['bee', 'Bee', 'common', 5], ['crab', 'Crab', 'common', 5],
+    ['beaver', 'Beaver', 'uncommon', 7.5], ['hog', 'Hog', 'uncommon', 7.5], ['polar', 'Polar Bear', 'uncommon', 7.5],
+    ['fox', 'Fox', 'rare', 12, { hat: 'Green_Hat' }],
+    ['ember-fox', 'Ember Fox', 'rare', 14, { model: 'fox', colors: { '7,3': '#ff3b2e', '7,2': '#ffb02e', '5,3': '#ffe14d' }, scale: 1.1 }],
+    ['deer', 'Deer', 'epic', 20, { hat: 'Viking_Hat' }],
+    ['frost-deer', 'Frost Deer', 'epic', 24, { model: 'deer', colors: { '7,2': '#9fe8ff', '5,2': '#4fa8ff', '5,3': '#ffffff' }, hat: 'Armor_Hat', scale: 1.15 }],
+    ['pirate-hog', 'Pirate Hog', 'legendary', 35, { model: 'hog', colors: { body: '#6fc3ff' }, hat: 'Pirate_Hat', scale: 1.2 }],
+    ['queen-bee', 'Queen Bee', 'legendary', 40, { model: 'bee', colors: { '15,2': '#c77dff' }, hat: 'Crown', scale: 1.3 }],
 ];
 const jungle: Row[] = [
-    ['parrot', 'Parrot', 'common', 25], ['monkey', 'Monkey', 'common', 25], ['koala', 'Koala', 'uncommon', 38],
-    ['panda', 'Panda', 'uncommon', 38], ['tiger', 'Tiger', 'rare', 60, { hat: 'Warrior_Hat' }],
+    ['parrot', 'Parrot', 'common', 25], ['monkey', 'Monkey', 'common', 25],
+    ['sunset-parrot', 'Sunset Parrot', 'common', 27, { model: 'parrot', colors: { '3,1': '#ff8a3c', '3,3': '#ff4f9a', '15,2': '#fff36b' } }],
+    ['koala', 'Koala', 'uncommon', 38], ['panda', 'Panda', 'uncommon', 38], ['elephant', 'Elephant', 'uncommon', 40],
+    ['tiger', 'Tiger', 'rare', 60, { hat: 'Warrior_Hat' }], ['lion', 'Lion', 'rare', 65, { hat: 'American_Hat' }],
     ['giraffe', 'Giraffe', 'epic', 100, { hat: 'Jester_Hat' }],
-    ['king-panda', 'King Panda', 'legendary', 175, { model: 'panda', colors: { '3,2': '#ffa3d8' }, hat: 'Crown' }],
+    ['candy-elephant', 'Candy Elephant', 'epic', 110, { model: 'elephant', colors: { '1,2': '#ff9fd6', '13,3': '#7fe0c0' }, hat: 'Chef_Hat', scale: 1.15 }],
+    ['king-panda', 'King Panda', 'legendary', 175, { model: 'panda', colors: { '3,2': '#ffa3d8' }, hat: 'Crown', scale: 1.2 }],
+    ['fire-lion', 'Fire Lion', 'legendary', 190, { model: 'lion', colors: { '15,2': '#ff5a2e', '5,2': '#ffd23a', '5,3': '#ffe0a0' }, hat: 'Viking_Hat', scale: 1.3 }],
 ];
 const species = (biome: string, list: Row[]): Species[] =>
-    list.map(([id, name, rarity, income, extra]) => ({ id, name, biome, rarity, income, sell: income * 5, model: extra?.model ?? id, colors: extra?.colors, hat: extra?.hat }));
+    list.map(([id, name, rarity, income, extra]) => ({ id, name, biome, rarity, income, sell: income * 5, model: extra?.model ?? id, colors: extra?.colors, hat: extra?.hat, scale: extra?.scale }));
 
 export const BALANCE: Balance = {
     startCoins: 0,
@@ -146,7 +169,8 @@ export const BALANCE: Balance = {
         { id: 'forest', rule: { kind: 'biome', biome: 'forest' }, coins: 100 },
         { id: 'species-12', rule: { kind: 'species', count: 12 }, coins: 1500 },
         { id: 'jungle', rule: { kind: 'biome', biome: 'jungle' }, coins: 1000 },
-        { id: 'species-21', rule: { kind: 'species', count: 21 }, coins: 20000 },
+        { id: 'species-24', rule: { kind: 'species', count: 24 }, coins: 20000 },
+        { id: 'species-32', rule: { kind: 'species', count: 32 }, coins: 60000 },
     ],
     follow: {
         slots: 3, maxSlots: 6,
@@ -176,6 +200,8 @@ export function validateBalance(b: Balance): void {
     rising(b.trainingCosts, 'trainingCosts');
     rising(b.powerPerRep, 'powerPerRep');
     rising(b.pens.costs, 'pens.costs');
+    if (b.hatchSpeed) rising(b.hatchSpeed.costs, 'hatchSpeed.costs');
+    if (b.coinBoost) rising(b.coinBoost.costs, 'coinBoost.costs');
     if (b.trainingCosts.length !== b.powerPerRep.length) fail('trainingCosts and powerPerRep need one entry per tier');
     if (b.pens.start + b.pens.costs.length !== b.pens.max) fail('pens.start + pens.costs must reach pens.max');
     if (b.capacity < b.pens.max) fail('capacity must hold at least a full sanctuary');

@@ -62,6 +62,15 @@ export interface RunPreset {
     superEgg?: { after: number; refill: number; scale: number; power: number; rage: { react: number; speed: number; seconds: number } };
     /** The deer's charge and the tiger's pounce (RUN.abilities; egg-plan 2C). */
     guardianAbilities?: boolean;
+    /**
+     * Eggs hatch on a timer: one carried into the pen is set down on a spot inside the gate and hatches after this many
+     * seconds (real time), by its size; the super egg `super`; the very first egg `first` (the tutorial). The player
+     * comes back to it to hatch it. Without: it hatches at once.
+     */
+    incubate?: { first: number; seconds: Record<'tiny' | 'normal' | 'giant' | 'colossal', number>; super: number };
+    /** Four rivals who stay, each with a pen of their own filling with big animals, ranked by speed on a scoreboard
+     *  against the player, the top ones in an aura (RIVALS); instead of passers-by. */
+    rivals?: boolean;
 }
 
 /** Phase 1 plus egg-plan 2A: labels on the eggs before pickup, and the carry and jump by egg size. */
@@ -87,12 +96,21 @@ const PHASE2: RunPreset = {
  */
 const PHASE2B: RunPreset = {
     ...PHASE2,
-    id: 'phase2b', version: 'eggrun-phase2b-1',
+    id: 'phase2b', version: 'eggrun-phase2b-2',
     tutorialChase: { speed: 3, react: 1.2, maxSeconds: 7, keepAway: true },
     extraNests: true,
     superEgg: { after: 3, refill: 90, scale: 1.6, power: 40, rage: { react: 0.25, speed: 1.1, seconds: 8 } },
     guardianAbilities: true,
+    incubate: { first: 3, seconds: { tiny: 6, normal: 8, giant: 15, colossal: 25 }, super: 40 },
+    rivals: true,
 };
+
+/** How long an egg waits to hatch under `preset` (s): 0 when eggs hatch at once. `first`: the save's very first egg. */
+export function incubateSeconds(preset: RunPreset, size: 'tiny' | 'normal' | 'giant' | 'colossal', isSuper: boolean, first: boolean): number {
+    const spec = preset.incubate;
+    if (!spec) return 0;
+    return first ? spec.first : isSuper ? spec.super : spec.seconds[size];
+}
 
 export const RUN_PRESETS: Record<RunPresetId, RunPreset> = {
     baseline: {
@@ -151,6 +169,15 @@ export function chosenRunPreset(search: string, dev: boolean): RunPreset {
 }
 
 /** Egg Run's balance under a preset: a copy of `base`, only the named numbers changed. */
+/** Egg Run's own upgrades past luck, treadmill and pen (the shop's last two rows). */
+export const EGG_RUN_UPGRADES = {
+    hatchSpeed: { cut: 0.12, costs: [250, 800, 2500, 7000, 20000, 60000, 180000, 500000] },
+    coinBoost: { per: 0.1, costs: [400, 1200, 3500, 10000, 28000, 80000, 220000, 600000, 1600000, 4000000] },
+    /** Colour variants (the game's ANIMALS.variants draws them): the species' own, then three rarer colours. The panda's,
+     *  penguin's and polar bear's bodies are their eyes' colours (white, dark): they have just their own. */
+    colorVariants: { weights: [0.6, 0.25, 0.11, 0.04], income: [1, 1.25, 1.6, 2.5], count: { panda: 1, 'king-panda': 1, penguin: 1, polar: 1 } },
+};
+
 export function eggRunBalance(base: Balance, preset: RunPreset): Balance {
     const p = preset.firstPrices;
     return {
@@ -161,6 +188,10 @@ export function eggRunBalance(base: Balance, preset: RunPreset): Balance {
         gearCosts: base.gearCosts.map((c, i) => i === 1 ? p.luck : c),
         trainingCosts: base.trainingCosts.map((c, i) => i === 1 ? p.treadmill : c),
         pens: { ...base.pens, costs: base.pens.costs.map((c, i) => i === 0 ? p.pen : c) },
+        // (Only with a hatch timer: faster eggs mean nothing without one.)
+        ...(preset.incubate ? { hatchSpeed: EGG_RUN_UPGRADES.hatchSpeed } : {}),
+        coinBoost: EGG_RUN_UPGRADES.coinBoost,
+        colorVariants: EGG_RUN_UPGRADES.colorVariants,
         milestones: base.milestones.map(m => m.id === 'first-place' ? { ...m, coins: preset.firstAnimalCoins } : m),
     };
 }
