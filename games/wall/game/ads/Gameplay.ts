@@ -8,7 +8,7 @@ import PlatformHandler from 'core/platforms/PlatformHandler';
 import { WallAudio } from '../audio/WallAudio';
 import { WallProgress } from '../data/WallProgress';
 
-type Block = 'wardrobe' | 'rewind' | 'relics' | 'shop' | 'settings' | 'crew' | 'wheel' | 'ad';
+type Block = 'wardrobe' | 'rewind' | 'relics' | 'shop' | 'settings' | 'crew' | 'wheel' | 'ad' | 'purchase';
 
 /**
  * The interstitials: as a window over the wall is closed (its OK, its X; never as one opens: an ad over a window looks like
@@ -35,11 +35,14 @@ let blocked = false;
 const blocks = new Set<Block>();
 let begun = false;
 let active = false;
+let interstitialsReady = true;
+let videoLoading = false;
+let videoNoticeUntil = 0;
 /** Ads on now. */
 let ads = 0;
 
 function refresh(): void {
-    const on = begun && blocks.size === 0;
+    const on = begun && [...blocks].every((block) => block === 'purchase');
     if (on === active) return;
     active = on;
     PlatformHandler.instance.isGameplayActive = on;
@@ -75,6 +78,12 @@ async function ad<T>(show: () => Promise<T>, failed: T): Promise<T> {
 }
 
 export const Gameplay = {
+    get videoStatus(): 'loading' | 'unavailable' | 'idle' {
+        return videoLoading ? 'loading' : Date.now() < videoNoticeUntil ? 'unavailable' : 'idle';
+    },
+    setInterstitialsReady(ready: boolean): void {
+        interstitialsReady = ready;
+    },
     /** Told to the platform as on. */
     get active(): boolean {
         return active;
@@ -93,7 +102,7 @@ export const Gameplay = {
     /** Something's open over the wall, or not any more. */
     setBlocked(what: Block, on: boolean): void {
         // (A window closed: a break, asked before it's let go, so play isn't started only to be stopped.)
-        if (!on && what !== 'ad' && blocks.has(what) && INTERSTITIALS.onClose) void Gameplay.commercialBreak();
+        if (!on && what !== 'ad' && what !== 'purchase' && blocks.has(what) && INTERSTITIALS.onClose) void Gameplay.commercialBreak();
         if (on) blocks.add(what);
         else blocks.delete(what);
         refresh();
@@ -103,7 +112,7 @@ export const Gameplay = {
     async commercialBreak(): Promise<void> {
         // (A build without ads, e.g. crazygames-no-ads: never one.)
         // (NO ADS, bought: never one either.)
-        if (!PlatformHandler.ENABLE_VIDEO_ADS || WallProgress.noAds || ads > 0) return;
+        if (!PlatformHandler.ENABLE_VIDEO_ADS || !interstitialsReady || WallProgress.noAds || blocks.has('purchase') || ads > 0) return;
         await ad(() => PlatformHandler.instance.platform.showCommercialBreak(), undefined);
     },
 
@@ -135,7 +144,18 @@ export const Gameplay = {
     async watchVideo(): Promise<boolean> {
         const videos = Gameplay.videos;
         if (videos === 'free') return true;
-        if (videos === 'off' || ads > 0) return false;
-        return ad(async () => (await PlatformHandler.instance.platform.showRewardedVideo()) !== false, false);
+        if (videos === 'off' || blocks.has('purchase') || ads > 0) {
+            videoNoticeUntil = Date.now() + 2500;
+            return false;
+        }
+        videoLoading = true;
+        videoNoticeUntil = 0;
+        try {
+            const watched = await ad(async () => (await PlatformHandler.instance.platform.showRewardedVideo()) !== false, false);
+            if (!watched) videoNoticeUntil = Date.now() + 2500;
+            return watched;
+        } finally {
+            videoLoading = false;
+        }
     },
 };

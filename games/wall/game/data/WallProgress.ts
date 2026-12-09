@@ -5,9 +5,9 @@
 // follows from them (the damage of a hit, the crew's a second). Kept in the platform's storage (SaveStorage, as YouTube throws
 // the browser's away), shortly after any change and as the game's left.
 
-import { SaveStorage } from 'core/platforms/SaveStorage';
 import PlatformHandler from 'core/platforms/PlatformHandler';
-import { AUTO, AWAY, BOOSTS, BoostDef, CREW, CREW_PER_RUN, CrewDef, HOLD, MAX_RANK, PRODUCTS, ProductDef, RANKS, RELICS, hatOf, rankCost, rankMult, gemsAt, ENEMIES, REWIND, RelicDef, RelicId, SHOWS, WEAK, bricksOf, relicCost, relicValue, crewCost, givenLevel, ToolDef, punchCost, punchDamage, toolAt, toolsUpTo, medalsOf, wallAt } from './WallConfig';
+import { SaveStorage } from 'core/platforms/SaveStorage';
+import { AUTO, AWAY, BOOSTS, BoostDef, CREW, CREW_PER_RUN, CrewDef, ENEMIES, HOLD, MAX_RANK, PRODUCTS, ProductDef, RANKS, RELICS, REWIND, RelicDef, RelicId, SHOWS, ToolDef, WEAK, bricksOf, crewCost, gemsAt, givenLevel, hatOf, medalsOf, punchCost, punchDamage, rankCost, rankMult, relicCost, relicValue, toolAt, toolsUpTo, wallAt } from './WallConfig';
 
 const KEY = 'wall.save';
 const VERSION = 1;
@@ -58,6 +58,7 @@ interface SaveData {
     relics: Record<string, number>;
     /** The shop's one-time products had (bought, or restored from the store). */
     bought: string[];
+    starterGranted?: boolean;
     /** Gems (bosses drop them), and each crew kind's rank (bought with them): both for good. */
     gems: number;
     ranks: Record<string, number>;
@@ -69,10 +70,12 @@ interface SaveData {
     rankLevels: boolean;
     /** When the wheel of fortune's next free spin comes (ms since 1970); none: one's there now. */
     wheelFreeAt?: number;
+    chestAt?: Partial<Record<ShopChest, number>>;
 }
 
 /** How many of the crew a tap hires: 1, 10, or 0 for MAX (as many as the cash buys). */
 export type BuyMode = 1 | 10 | 0;
+export type ShopChest = 'hourly' | 'threeHour' | 'daily';
 /** The modes, in the order the toggle goes round. */
 export const BUY_MODES: BuyMode[] = [1, 10, 0];
 
@@ -85,6 +88,7 @@ function read(): SaveData {
         // (Medals were trophies at first.)
         const { trophies, runTrophies } = saved as { trophies?: number; runTrophies?: number };
         const state = { ...fresh(), medals: trophies ?? 0, runMedals: runTrophies ?? 0, ...saved };
+        state.starterGranted ??= state.bought.includes('starter');
         // (A save from before gems: those of the bosses already passed on the way to its best wall, once.)
         if (!state.gemsBackPaid) {
             for (let n = ENEMIES.boss.from; n < state.best; n += ENEMIES.boss.every) state.gems += gemsAt(n);
@@ -311,6 +315,20 @@ export const WallProgress = {
         changed();
     },
 
+    applyStoreOwnership(ids: string[]): boolean {
+        const starter = ids.includes('starter') && !state.starterGranted;
+        if (starter) {
+            state.starterGranted = true;
+            state.bought = state.bought.filter((id) => id !== 'starter');
+            const product = PRODUCTS.find((def) => def.id === 'starter');
+            if (product) this.grant(product);
+        }
+        const permanent = PRODUCTS.filter((def) => def.kind === 'once').map((def) => def.id);
+        state.bought = [...state.bought.filter((id) => !permanent.includes(id)), ...ids.filter((id) => permanent.includes(id))];
+        changed();
+        return starter;
+    },
+
     // ---------------------------------------------------------------- relics
 
     relicLevel(id: RelicId): number {
@@ -488,7 +506,7 @@ export const WallProgress = {
     affordable(def: CrewDef): number {
         let count = 0;
         let sum = 0;
-        for (;;) {
+        for (; ;) {
             sum += crewCost(def, this.owned(def.id) + count);
             if (sum > state.cash || count >= 1000) return count;
             count++;
@@ -703,6 +721,18 @@ export const WallProgress = {
     useWheelFree(wait: number): void {
         state.wheelFreeAt = Date.now() + wait * 1000;
         changed();
+    },
+    shopChestIn(id: ShopChest): number {
+        return Math.max(0, ((state.chestAt?.[id] ?? 0) - Date.now()) / 1000);
+    },
+    claimShopChest(id: ShopChest, wait: number, medals: number): boolean {
+        if (this.shopChestIn(id) > 0 || !Number.isFinite(wait) || wait <= 0 || !Number.isFinite(medals) || medals <= 0) return false;
+        state.chestAt ??= {};
+        state.chestAt[id] = Date.now() + wait * 1000;
+        state.medals += medals;
+        changed();
+        this.saveNow();
+        return true;
     },
     /** Gems got (a fight beaten): kept for good. */
     addGems(gems: number): void {

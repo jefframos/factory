@@ -5,18 +5,19 @@
 // LuckyWheelPopup (onTap). The game places it, hides it under its own windows, and calls tick() each frame with the
 // seconds to the next free spin.
 
-import * as PIXI from 'pixi.js';
 import gsap from 'gsap';
-import { LuckyWheel, wheelArt, type WheelPrize } from './LuckyWheel';
-import { smoothPill, greenPill } from '../SmoothPill';
+import * as PIXI from 'pixi.js';
 import { bakedIcon } from '../BakedIcon';
+import { greenPill, smoothPill } from '../SmoothPill';
+import { LuckyWheel, wheelArt, type WheelPrize } from './LuckyWheel';
 
 /** The little wheel shows the prizes' icons only (their words don't read that small). */
 const iconsOnly = (prizes: WheelPrize[]): WheelPrize[] => prizes.map((prize) => ({ ...prize, label: '' }));
 
 export class LuckyWheelButton extends PIXI.Container {
     public onTap: (() => void) | null = null;
-    private readonly mini: LuckyWheel;
+    private readonly mini: LuckyWheel | PIXI.Container;
+    private readonly bakedDisc?: PIXI.Sprite;
     private readonly alert = new PIXI.Container();
     private readonly waitWords: PIXI.Text;
     /** Under it: the green FREE button while a spin's free, else a dark pill with the time. */
@@ -24,11 +25,23 @@ export class LuckyWheelButton extends PIXI.Container {
     private readonly waitPill: PIXI.Sprite;
 
     /** `size`: across (px); `font`: the words'; `freeText`: on the green button while a spin's free. */
-    constructor(prizes: WheelPrize[], private readonly size: number, font: string, freeText = 'FREE') {
+    constructor(prizes: WheelPrize[], private readonly size: number, font: string, freeText = 'FREE', miniArt?: { rim: string; disc: string; overlay: string }) {
         super();
-        this.mini = new LuckyWheel(iconsOnly(prizes), undefined, size / 940);
-        this.mini.scale.set(size / 940);
-        this.mini.setButton(false, '');
+        if (miniArt) {
+            this.mini = new PIXI.Container();
+            const layer = (url: string): PIXI.Sprite => {
+                const sprite = new PIXI.Sprite(PIXI.Texture.from(url));
+                sprite.anchor.set(0.5);
+                sprite.width = sprite.height = size;
+                return sprite;
+            };
+            this.bakedDisc = layer(miniArt.disc);
+            this.mini.addChild(layer(miniArt.rim), this.bakedDisc, layer(miniArt.overlay));
+        } else {
+            this.mini = new LuckyWheel(iconsOnly(prizes), undefined, size / 940);
+            this.mini.scale.set(size / 940);
+            this.mini.setButton(false, '');
+        }
         this.mini.eventMode = 'none';
         const badge = new PIXI.Sprite(wheelArt('Button_Round06_Red'));
         badge.anchor.set(0.5);
@@ -66,7 +79,7 @@ export class LuckyWheelButton extends PIXI.Container {
 
     /** New prizes on its little wheel. */
     public setPrizes(prizes: WheelPrize[]): void {
-        this.mini.setPrizes(iconsOnly(prizes));
+        if (this.mini instanceof LuckyWheel) this.mini.setPrizes(iconsOnly(prizes));
     }
 
     /** Shown (popping in), or hidden. */
@@ -79,7 +92,8 @@ export class LuckyWheelButton extends PIXI.Container {
     public tick(delta: number, freeIn: number): void {
         const free = freeIn <= 0;
         this.alert.visible = free;
-        this.mini.idle(delta, free ? 1.6 : 0.4);
+        if (this.mini instanceof LuckyWheel) this.mini.idle(delta, free ? 1.6 : 0.4);
+        else if (this.bakedDisc) this.bakedDisc.rotation += delta * (free ? 1.6 : 0.4);
         this.freePill.visible = free;
         this.freePill.scale.set(free ? 1 + Math.sin(performance.now() / 160) * 0.04 : 1);
         this.waitPill.visible = this.waitWords.visible = !free;

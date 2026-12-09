@@ -94,7 +94,8 @@ if (flags.has('--run')) {
         // A phone (or a running emulator): built, installed and started over adb.
         gradle('assembleDebug');
         const gradleFile = fs.readFileSync(resolve(app, 'android/app/build.gradle'), 'utf8');
-        const applicationId = gradleFile.match(/applicationId\s+"([^"]+)"/)?.[1];
+        const metadata = JSON.parse(fs.readFileSync(resolve(app, 'android/app/build/outputs/apk/debug/output-metadata.json'), 'utf8'));
+        const applicationId = metadata.applicationId;
         const namespace = gradleFile.match(/namespace\s*=?\s*"([^"]+)"/)?.[1] ?? applicationId;
         run(`"${tools.adb}" -s ${target} install -r "${apkPath}"`);
         run(`"${tools.adb}" -s ${target} shell am start -n ${applicationId}/${namespace}.MainActivity`);

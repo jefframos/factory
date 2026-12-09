@@ -13,11 +13,11 @@
 // - Pause / resume: the app going to the background and back. The Android back button: PlatformHandler.backButton (the
 //   game closes what's open), else the app goes to the background.
 
-import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
-import { App } from '@capacitor/app';
-import { Preferences } from '@capacitor/preferences';
 import { AdMob, AdmobConsentStatus, InterstitialAdPluginEvents, RewardAdPluginEvents } from '@capacitor-community/admob';
-import { LOG_LEVEL, PRODUCT_CATEGORY, PURCHASES_ERROR_CODE, Purchases, type PurchasesError, type PurchasesStoreProduct } from '@revenuecat/purchases-capacitor';
+import { App } from '@capacitor/app';
+import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
+import { Preferences } from '@capacitor/preferences';
+import { LOG_LEVEL, PURCHASES_ERROR_CODE, Purchases, type CustomerInfo, type PurchasesError, type PurchasesPackage } from '@revenuecat/purchases-capacitor';
 import SoundManager from '../audio/SoundManager';
 import { IPlatformConnection } from './IPlatformConnection';
 import { fakePurchase, fakeRewardedVideo } from './MockPlatform';
@@ -108,7 +108,7 @@ export default class CapacitorPlatform implements IPlatformConnection {
 
     // ---------------------------------------------------------------- start
 
-    public async startLoadSDK(): Promise<void> {}
+    public async startLoadSDK(): Promise<void> { }
 
     public async initialize(): Promise<void> {
         note(this.native ? `in the app (${Capacitor.getPlatform()})` : 'in a browser: ads mocked, saves in localStorage');
@@ -118,6 +118,7 @@ export default class CapacitorPlatform implements IPlatformConnection {
             const handled = PlatformHandler.backButton?.() ?? false;
             if (!handled) void App.minimizeApp();
         });
+        void this.startStore();
         await this.startAds();
     }
 
@@ -176,18 +177,26 @@ export default class CapacitorPlatform implements IPlatformConnection {
         }
     }
 
-    private async loadRewarded(): Promise<boolean> {
+    private rewardedLoading: Promise<boolean> | null = null;
+
+    private loadRewarded(): Promise<boolean> {
+        if (this.rewardedLoading) return this.rewardedLoading;
         const adId = PlatformHandler.ADMOB?.rewarded;
-        if (!this.realRewarded || !adId) return false;
+        if (!this.realRewarded || !adId) return Promise.resolve(false);
         this.rewardedLoaded = false;
-        try {
-            await AdMob.prepareRewardVideoAd({ adId, isTesting: !!PlatformHandler.ADMOB?.test });
-            this.rewardedLoaded = true;
-            note('rewarded video loaded');
-        } catch (error) {
-            note('rewarded video failed to load', true, error);
-        }
-        return this.rewardedLoaded;
+        const loading = (async () => {
+            try {
+                await AdMob.prepareRewardVideoAd({ adId, isTesting: !!PlatformHandler.ADMOB?.test });
+                this.rewardedLoaded = true;
+                note('rewarded video loaded');
+            } catch (error) {
+                note('rewarded video failed to load', true, error);
+            }
+            return this.rewardedLoaded;
+        })();
+        this.rewardedLoading = loading;
+        void loading.finally(() => { if (this.rewardedLoading === loading) this.rewardedLoading = null; });
+        return loading;
     }
 
     /** What's happened with the ads (and the rest), the last lines first last: the settings' console. */
@@ -208,9 +217,59 @@ export default class CapacitorPlatform implements IPlatformConnection {
         note(mocked ? 'ads: mocked (settings)' : `ads: ${this.admob ? 'AdMob' : 'AdMob not up, still mocked'} (settings)`);
     }
 
-    public async startLoad(): Promise<void> {}
-    public async firstFrameReady(): Promise<void> {}
-    public async loadFinished(): Promise<void> {}
+    public canTestMonetization(): boolean {
+        return this.native && !!import.meta.env.VITE_IAP_TEST && this.storeKey.startsWith('test_');
+    }
+
+    private testingAd = false;
+
+    public async testAd(kind: 'interstitial' | 'rewarded'): Promise<boolean> {
+        const config = PlatformHandler.ADMOB;
+        const adId = config?.[kind];
+        if (!this.canTestMonetization() || !config?.test || !this.admob || !adId || this.testingAd) {
+            note('test ad unavailable: use a debug build with AdMob test ads enabled', true);
+            return false;
+        }
+        this.testingAd = true;
+        const handles: PluginListenerHandle[] = [];
+        let muted = false;
+        try {
+            note(`loading ${kind} test ad`);
+            if (kind === 'interstitial') await AdMob.prepareInterstitial({ adId, isTesting: true });
+            else await AdMob.prepareRewardVideoAd({ adId, isTesting: true });
+            let finish = (_success: boolean): void => { };
+            let rewarded = false;
+            const closed = new Promise<boolean>((resolve) => { finish = resolve; });
+            if (kind === 'interstitial') {
+                handles.push(await AdMob.addListener(InterstitialAdPluginEvents.Dismissed, () => finish(true)));
+                handles.push(await AdMob.addListener(InterstitialAdPluginEvents.FailedToShow, () => finish(false)));
+            } else {
+                handles.push(await AdMob.addListener(RewardAdPluginEvents.Dismissed, () => finish(rewarded)));
+                handles.push(await AdMob.addListener(RewardAdPluginEvents.FailedToShow, () => finish(false)));
+                handles.push(await AdMob.addListener(RewardAdPluginEvents.Rewarded, () => { rewarded = true; }));
+            }
+            SoundManager.instance.muteAllSounds();
+            muted = true;
+            if (kind === 'interstitial') await AdMob.showInterstitial();
+            else await AdMob.showRewardVideoAd();
+            const success = await within(closed, WAIT.show, false);
+            note(`${kind} test ad ${success ? 'completed' : 'failed or not rewarded'}`, !success);
+            return success;
+        } catch (error) {
+            note(`${kind} test ad failed`, true, error);
+            return false;
+        } finally {
+            for (const handle of handles) void handle.remove();
+            if (muted) SoundManager.instance.restoreSound();
+            this.testingAd = false;
+            if (kind === 'interstitial') void this.loadInterstitial();
+            else void this.loadRewarded();
+        }
+    }
+
+    public async startLoad(): Promise<void> { }
+    public async firstFrameReady(): Promise<void> { }
+    public async loadFinished(): Promise<void> { }
 
     // ---------------------------------------------------------------- ads
 
@@ -233,7 +292,7 @@ export default class CapacitorPlatform implements IPlatformConnection {
         const handles: PluginListenerHandle[] = [];
         try {
             // (Listening before it's shown, so its end isn't missed.)
-            let done = (): void => {};
+            let done = (): void => { };
             const closed = new Promise<void>((resolve) => { done = resolve; });
             handles.push(await AdMob.addListener(InterstitialAdPluginEvents.Dismissed, () => done()));
             handles.push(await AdMob.addListener(InterstitialAdPluginEvents.FailedToShow, () => done()));
@@ -260,13 +319,16 @@ export default class CapacitorPlatform implements IPlatformConnection {
             }
             return true;
         }
-        if (!this.rewardedLoaded && !(await within(this.loadRewarded(), WAIT.load, false))) return false;
+        if (!this.rewardedLoaded && !(await within(this.loadRewarded(), WAIT.load, false))) {
+            note('rewarded video not ready; try again', true);
+            return false;
+        }
         this.rewardedLoaded = false;
         SoundManager.instance.muteAllSounds();
         const handles: PluginListenerHandle[] = [];
         let rewarded = false;
         try {
-            let done = (): void => {};
+            let done = (): void => { };
             const closed = new Promise<void>((resolve) => { done = resolve; });
             handles.push(await AdMob.addListener(RewardAdPluginEvents.Rewarded, () => { rewarded = true; }));
             handles.push(await AdMob.addListener(RewardAdPluginEvents.Dismissed, () => done()));
@@ -283,10 +345,10 @@ export default class CapacitorPlatform implements IPlatformConnection {
         return rewarded;
     }
 
-    public async showBanner(): Promise<void> {}
-    public async hideBanner(): Promise<void> {}
-    public async happyTime(): Promise<void> {}
-    public async setPlayerScore(): Promise<void> {}
+    public async showBanner(): Promise<void> { }
+    public async hideBanner(): Promise<void> { }
+    public async happyTime(): Promise<void> { }
+    public async setPlayerScore(): Promise<void> { }
 
     // ---------------------------------------------------------------- purchases
 
@@ -299,7 +361,7 @@ export default class CapacitorPlatform implements IPlatformConnection {
      * good kept in the app's storage. The store's product ids are the game's (shop.products ids), one-time products.
      */
     public canBuy(): boolean {
-        return true;
+        return !this.native || !!this.storeKey;
     }
 
     /** The key this build uses (empty: mocked). */
@@ -311,8 +373,9 @@ export default class CapacitorPlatform implements IPlatformConnection {
 
     /** RevenueCat configured (once, at the first need): false and the purchases are mocked. */
     private store: Promise<boolean> | null = null;
+    private entitlementListener?: (ids: string[]) => void;
     /** The store's products, by id, as fetched. */
-    private readonly products = new Map<string, PurchasesStoreProduct>();
+    private readonly products = new Map<string, PurchasesPackage>();
 
     private startStore(): Promise<boolean> {
         this.store ??= (async () => {
@@ -324,10 +387,16 @@ export default class CapacitorPlatform implements IPlatformConnection {
             try {
                 if (import.meta.env.VITE_IAP_TEST) await Purchases.setLogLevel({ level: LOG_LEVEL.DEBUG });
                 await Purchases.configure({ apiKey: key });
+                try {
+                    await Purchases.addCustomerInfoUpdateListener((info) => this.tellEntitlements(info));
+                } catch (error) {
+                    note('RevenueCat listener unavailable', true, error);
+                }
+                void this.readCurrency();
                 note(`RevenueCat up: ${key.startsWith('test_') ? 'Test Store (simulated purchases)' : 'Google Play'}`);
                 return true;
             } catch (error) {
-                note('RevenueCat failed to start: purchases mocked', true, error);
+                note('RevenueCat failed to start: purchases unavailable', true, error);
                 return false;
             }
         })();
@@ -336,11 +405,12 @@ export default class CapacitorPlatform implements IPlatformConnection {
 
     /** The store's products for these ids (those it knows), kept for the purchase. */
     private async fetchProducts(ids: string[]): Promise<void> {
-        const missing = ids.filter((id) => !this.products.has(id));
-        if (!missing.length) return;
-        const { products } = await Purchases.getProducts({ productIdentifiers: missing, type: PRODUCT_CATEGORY.NON_SUBSCRIPTION });
-        for (const product of products) this.products.set(product.identifier, product);
-        const unknown = missing.filter((id) => !this.products.has(id));
+        const { current } = await Purchases.getOfferings();
+        this.products.clear();
+        if (current?.identifier === 'shop') {
+            for (const product of current.availablePackages) this.products.set(product.identifier, product);
+        }
+        const unknown = ids.filter((id) => !this.products.has(id));
         if (unknown.length) note(`not in the store (RevenueCat › Products): ${unknown.join(', ')}`, true);
     }
 
@@ -349,18 +419,20 @@ export default class CapacitorPlatform implements IPlatformConnection {
         try {
             await this.fetchProducts(ids);
         } catch (error) {
+            this.products.clear();
             note('store prices failed', true, error);
         }
         const prices: Record<string, string> = {};
         for (const id of ids) {
             const product = this.products.get(id);
-            if (product) prices[id] = product.priceString;
+            if (product) prices[id] = product.product.priceString;
         }
         return prices;
     }
 
     public async purchase(id: string): Promise<boolean> {
         if (await this.startStore()) return this.storePurchase(id);
+        if (this.native) throw new Error('Store unavailable');
         log(`purchase "${id}" (mocked)`);
         SoundManager.instance.muteAllSounds();
         try {
@@ -383,15 +455,20 @@ export default class CapacitorPlatform implements IPlatformConnection {
             const product = this.products.get(id);
             if (!product) {
                 note(`purchase "${id}": not in the store`, true);
-                return false;
+                throw new Error('Product unavailable');
             }
-            await Purchases.purchaseStoreProduct({ product });
+            const { customerInfo } = await Purchases.purchasePackage({ aPackage: product });
+            this.tellEntitlements(customerInfo);
+            void this.readCurrency(true);
             note(`purchase "${id}": bought`);
             return true;
         } catch (error) {
             const e = error as Partial<PurchasesError> | undefined;
             if (e?.userCancelled || String(e?.code) === PURCHASES_ERROR_CODE.PURCHASE_CANCELLED_ERROR) note(`purchase "${id}": cancelled`);
-            else note(`purchase "${id}" failed`, true, error);
+            else {
+                note(`purchase "${id}" failed`, true, error);
+                throw error;
+            }
             return false;
         } finally {
             SoundManager.instance.restoreSound();
@@ -404,21 +481,40 @@ export default class CapacitorPlatform implements IPlatformConnection {
      */
     public async restorePurchases(): Promise<string[]> {
         if (await this.startStore()) {
-            try {
-                const { customerInfo } = Capacitor.getPlatform() === 'android' ? await Purchases.restorePurchases() : await Purchases.getCustomerInfo();
-                const owned = [...new Set(customerInfo.nonSubscriptionTransactions.map((t) => t.productIdentifier))];
-                note(`owned: ${owned.length ? owned.join(', ') : 'nothing'}`);
-                return owned;
-            } catch (error) {
-                note('restore failed', true, error);
-                return [];
-            }
+            const { customerInfo } = await Purchases.restorePurchases();
+            this.tellEntitlements(customerInfo);
+            return Object.keys(customerInfo.entitlements.active);
         }
+        if (this.native) throw new Error('Store unavailable');
         try {
             return JSON.parse((await this.getItem(MOCK_OWNED)) ?? '[]') as string[];
         } catch {
             return [];
         }
+    }
+
+    private tellEntitlements(info: CustomerInfo): void {
+        this.entitlementListener?.(Object.keys(info.entitlements.active));
+    }
+
+    private async readCurrency(refresh = false): Promise<void> {
+        try {
+            if (refresh) await Purchases.invalidateVirtualCurrenciesCache();
+            const { virtualCurrencies } = await Purchases.getVirtualCurrencies();
+            note(`RevenueCat MEDALS balance: ${virtualCurrencies.all.MEDALS?.balance ?? 0}`);
+        } catch (error) {
+            note('could not refresh RevenueCat currency', true, error);
+        }
+    }
+
+    public onEntitlementsChanged(callback: (ids: string[]) => void): void {
+        this.entitlementListener = callback;
+    }
+
+    public async getEntitlements(): Promise<string[]> {
+        if (!(await this.startStore())) throw new Error('Store unavailable');
+        const { customerInfo } = await Purchases.getCustomerInfo();
+        return Object.keys(customerInfo.entitlements.active);
     }
 
     // ---------------------------------------------------------------- saves

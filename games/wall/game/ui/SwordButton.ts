@@ -5,9 +5,9 @@
 // In hand: gold, its time running out on the bar. Cooling down: grey, the bar filling back up with the seconds on it
 // (tapped then, a shake: it's just 30 seconds).
 
-import * as PIXI from 'pixi.js';
-import gsap from 'gsap';
 import { bakedIcon } from 'core/ui/BakedIcon';
+import gsap from 'gsap';
+import * as PIXI from 'pixi.js';
 import { Gameplay } from '../ads/Gameplay';
 import { WallAnalytics } from '../analytics/WallAnalytics';
 import { WallAudio } from '../audio/WallAudio';
@@ -25,7 +25,7 @@ export class SwordButton extends PIXI.Container {
     private readonly rays = sprite('Image_Effect_Rotate', SWORD_BUTTON.rays);
     private readonly back = frame('ItemFrame02_Single_Hologram1', [25, 28, 25, 27], SWORD_BUTTON.size, SWORD_BUTTON.size);
     private readonly blade = new PIXI.Container();
-    private readonly metal = sprite('Wall_sword_metal', SWORD_BUTTON.icon);
+    private readonly metal = bakedIcon('Wall_sword_metal', SWORD_BUTTON.icon);
     /** The picture's hue turning (holographic), and brighter. */
     private readonly shimmer = new PIXI.ColorMatrixFilter();
     private readonly bar = new FillButton(SWORD_BUTTON.bar.width, SWORD_BUTTON.bar.height, 'Green');
@@ -42,8 +42,9 @@ export class SwordButton extends PIXI.Container {
     public constructor(private readonly said: (words: string, sub: string) => void) {
         super();
         this.rays.alpha = 0.55;
-        this.blade.addChild(sprite('Wall_sword', SWORD_BUTTON.icon), this.metal);
+        this.blade.addChild(bakedIcon('Wall_sword', SWORD_BUTTON.icon), this.metal);
         this.metal.blendMode = PIXI.BLEND_MODES.ADD;
+        this.shimmer.resolution = 2;
         this.blade.filters = [this.shimmer];
         this.blade.rotation = -0.12;
         const under = new PIXI.Container();

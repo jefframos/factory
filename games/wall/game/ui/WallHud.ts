@@ -4,33 +4,34 @@
 // float off a hit, the combo, the flash, the big words when a wall comes down, and the ring that says TAP until the first
 // punch. Everything but the tray and the sound button lets taps through to the wall.
 
-import * as PIXI from 'pixi.js';
-import gsap from 'gsap';
 import { Game } from 'core/Game';
+import gsap from 'gsap';
+import * as PIXI from 'pixi.js';
+import { Gameplay } from '../ads/Gameplay';
 import { WallAnalytics } from '../analytics/WallAnalytics';
+import { WallAudio } from '../audio/WallAudio';
 import { fx } from '../config/Effects';
+import { newLooks } from '../data/Looks';
+import { Powers } from '../data/Powers';
+import { SHOWS, short } from '../data/WallConfig';
+import { WallProgress } from '../data/WallProgress';
+import { CREW_BUTTON, CrewButton, CrewPanel } from './CrewRanks';
 import { Floater, FloaterActions, FloaterKind } from './Floater';
 import { Frenzy } from './Frenzy';
 import { HIT_PILL, HitPill } from './HitPill';
+import { HOLD_BUTTON, HoldButton } from './HoldButton';
 import { HudBar } from './HudBar';
 import { LookOffer, OFFER_REACH } from './LookOffer';
-import { HOLD, SHOWS, short } from '../data/WallConfig';
-import { HoldButton, HOLD_BUTTON } from './HoldButton';
-import { SWORD_BUTTON, SwordButton } from './SwordButton';
-import { RelicButton, RelicPanel, relicsKnown } from './Relics';
-import { ShopButton, ShopPanel, shopOpen } from './Shop';
-import { SettingsButton, SettingsPanel } from './Settings';
-import { CREW_BUTTON, CrewButton, CrewPanel } from './CrewRanks';
-import { BRICK_FLY, GEM_FLY, MedalFly, RewindButton, RewindPopup, RewindShow, rewindKnown } from './Rewind';
-import { POWER, POWER_REACH, PowerButton } from './PowerButton';
-import { Powers } from '../data/Powers';
-import { TRAY_TOP, Tray, TrayActions } from './Tray';
-import { WallAudio } from '../audio/WallAudio';
-import { WallProgress } from '../data/WallProgress';
-import { newLooks } from '../data/Looks';
-import { Wardrobe, WardrobeActions, dot } from './Wardrobe';
 import { fit, frame, ringSprite, sprite, text, write } from './parts';
+import { POWER, POWER_REACH, PowerButton } from './PowerButton';
+import { RelicButton, RelicPanel, relicsKnown } from './Relics';
+import { BRICK_FLY, GEM_FLY, MedalFly, RewindButton, RewindPopup, RewindShow, rewindKnown } from './Rewind';
+import { SettingsButton, SettingsPanel } from './Settings';
+import { ShopButton, ShopPanel, shopOpen } from './Shop';
+import { SWORD_BUTTON, SwordButton } from './SwordButton';
+import { TRAY_TOP, Tray, TrayActions } from './Tray';
 import { WHEEL, WallWheel } from './WallWheel';
+import { Wardrobe, WardrobeActions, dot } from './Wardrobe';
 
 // (y: low enough that the wall's badge clears the cash pill's note over it.)
 const BAR = { width: 430, height: 42, y: 112, wideY: 44, color: 0xffb52e, low: 0xff5a3d };
@@ -126,6 +127,9 @@ export class WallHud extends PIXI.Container {
     private readonly floats: PIXI.Text[] = [];
     private nextFloat = 0;
     private readonly banner = new PIXI.Container();
+    private readonly videoFeedback = new PIXI.Container();
+    private readonly videoShade = new PIXI.Graphics();
+    private readonly videoMessage = text('', 32, 0xffffff, 0x100e18, 7);
     /** How wide the words in the middle may be (their zone, set by reposition). */
     private bannerWidth = 600;
 
@@ -212,7 +216,7 @@ export class WallHud extends PIXI.Container {
             WallAnalytics.buttonTapped('crew');
             this.crewPanel.setOpen(true);
         });
-        this.shopPanel = new ShopPanel((open) => (this.tray.visible = !open), (def) => this.announce(`${def.name}!`, '', 1.2));
+        this.shopPanel = new ShopPanel((open) => (this.tray.visible = !open), (def, medals) => this.announce(medals ? `+${short(medals)} MEDALS` : `${def.name}!`, medals ? `TOTAL ${short(WallProgress.medals)}` : '', 1.8));
         this.shopButton = new ShopButton(() => {
             WallAnalytics.buttonTapped('shop');
             this.shopPanel.setOpen(true);
@@ -270,6 +274,11 @@ export class WallHud extends PIXI.Container {
             frenzy: () => this.startFrenzy(),
         }, 'Baloo2-ExtraBold');
         this.addChild(this.wheel);
+        this.videoFeedback.addChild(this.videoShade, this.videoMessage);
+        this.videoFeedback.visible = false;
+        this.videoFeedback.on('pointerdown', (event: PIXI.FederatedPointerEvent) => event.stopPropagation());
+        this.videoFeedback.on('pointertap', (event: PIXI.FederatedPointerEvent) => event.stopPropagation());
+        this.addChild(this.videoFeedback);
         [this.barBack, this.combo, this.banner, this.tap].forEach((child) => (child.eventMode = 'none'));
         this.reposition();
     }
@@ -343,9 +352,11 @@ export class WallHud extends PIXI.Container {
         label.scale.set(0.5 * size);
         gsap.to(label.scale, { x: size, y: size, duration: 0.12, ease: 'back.out(3)' });
         gsap.to(label, { y: label.y - 90, duration: 0.7, ease: 'power1.out' });
-        gsap.to(label, { alpha: 0, duration: 0.25, delay: 0.45, onComplete: () => {
-            label.visible = false;
-        } });
+        gsap.to(label, {
+            alpha: 0, duration: 0.25, delay: 0.45, onComplete: () => {
+                label.visible = false;
+            }
+        });
     }
 
     public flashScreen(alpha: number, seconds: number): void {
@@ -368,9 +379,11 @@ export class WallHud extends PIXI.Container {
         this.banner.alpha = 1;
         this.banner.scale.set(0.3);
         gsap.to(this.banner.scale, { x: 1, y: 1, duration: 0.35, ease: 'back.out(2.4)' });
-        gsap.to(this.banner, { alpha: 0, duration: 0.25, delay: seconds, onComplete: () => {
-            this.banner.visible = false;
-        } });
+        gsap.to(this.banner, {
+            alpha: 0, duration: 0.25, delay: seconds, onComplete: () => {
+                this.banner.visible = false;
+            }
+        });
     }
 
     /** The ring that says TAP, at (x, y) in the HUD's units; or gone. */
@@ -424,17 +437,19 @@ export class WallHud extends PIXI.Container {
         gsap.to(rays, { alpha: 0, duration: 0.3, delay: GIFT.held });
         gsap.fromTo(big.scale, { x: 0, y: 0 }, { x: size, y: size, duration: 0.5, ease: 'back.out(2.4)' });
         const state = { t: 0 };
-        gsap.to(state, { t: 1, duration: GIFT.flies, delay: GIFT.held, ease: 'power2.in', onUpdate: () => {
-            const { t } = state;
-            const end = to();
-            big.position.set(from.x + (end.x - from.x) * t, from.y + (end.y - from.y) * t - Math.sin(t * Math.PI) * 60);
-            big.scale.set(size * (1 - 0.62 * t));
-        }, onComplete: () => {
-            WallAudio.play('claim');
-            // (The rays turn on past this: on something gone, that throws every frame.)
-            gsap.killTweensOf([rays, big, big.scale]);
-            show.destroy({ children: true });
-        } });
+        gsap.to(state, {
+            t: 1, duration: GIFT.flies, delay: GIFT.held, ease: 'power2.in', onUpdate: () => {
+                const { t } = state;
+                const end = to();
+                big.position.set(from.x + (end.x - from.x) * t, from.y + (end.y - from.y) * t - Math.sin(t * Math.PI) * 60);
+                big.scale.set(size * (1 - 0.62 * t));
+            }, onComplete: () => {
+                WallAudio.play('claim');
+                // (The rays turn on past this: on something gone, that throws every frame.)
+                gsap.killTweensOf([rays, big, big.scale]);
+                show.destroy({ children: true });
+            }
+        });
     }
 
     /** One floats across: now (debug), or in a moment. */
@@ -515,6 +530,15 @@ export class WallHud extends PIXI.Container {
     }
 
     public update(delta: number): void {
+        const videoStatus = Gameplay.videoStatus;
+        this.videoFeedback.visible = videoStatus !== 'idle';
+        this.videoFeedback.eventMode = videoStatus === 'loading' ? 'static' : 'none';
+        this.videoShade.visible = videoStatus === 'loading';
+        if (videoStatus !== 'idle') {
+            this.videoMessage.text = videoStatus === 'loading' ? 'LOADING VIDEO...' : 'VIDEO NOT COMPLETED';
+            const full = Game.overlayScreenData;
+            if (full) fit(this.videoMessage, Math.max(100, Math.min(500, full.width - 30)));
+        }
         this.tray.update(delta);
         // (From the first upgrade on: there's something to see it grow by.)
         this.hitPill.visible = WallProgress.best > 1 && !this.wardrobe.isOpen && !this.rewindPopup.isOpen && !this.relicPanel.isOpen;
@@ -549,6 +573,7 @@ export class WallHud extends PIXI.Container {
         if (this.holdButton.visible) WallAnalytics.buttonShown('hold');
         this.holdButton.latching = WallProgress.autoHold;
         this.settingsPanel.update(delta);
+        this.shopPanel.update();
         this.wheel.update(delta, this.busy);
         this.holdButton.update(delta, WallProgress.holdRate);
         this.sword.update(delta, !this.busy);
@@ -656,6 +681,8 @@ export class WallHud extends PIXI.Container {
         // (The wheel's button: placed with the crew's, placeCrew(); its window over all of it.)
         this.placeCrew();
         this.wheel.reposition({ x: full.topLeft.x, y: full.topLeft.y, width: full.width, height: full.height });
+        this.videoShade.clear().beginFill(0x000000, 0.7).drawRect(full.topLeft.x - 100, full.topLeft.y - 100, full.width + 200, full.height + 200).endFill();
+        this.videoMessage.position.set(full.center.x, full.center.y);
         // (Hold to punch: low on the right, where the thumb is, over the cards.)
         const holdBottom = topLeft.y + screen.height - (wide ? 24 : TRAY_TOP + 16) - HOLD_BUTTON.size / 2;
         this.holdButton.position.set(wide ? screen.center.x + 260 : topLeft.x + screen.width - 18 - HOLD_BUTTON.size / 2, holdBottom);

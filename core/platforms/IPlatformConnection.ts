@@ -87,9 +87,13 @@ export interface IPlatformConnection {
     productPrices?(ids: string[]): Promise<Record<string, string>>;
     /** Buys one: true once it's paid for (false: cancelled or failed). The game grants it. */
     purchase?(id: string): Promise<boolean>;
+    getEntitlements?(): Promise<string[]>;
+    onEntitlementsChanged?(callback: (ids: string[]) => void): void;
     /** The ads are mocked now, by choice (the phone app's settings: faster to test); setAdsMocked switches it. */
     adsMocked?(): boolean;
     setAdsMocked?(mocked: boolean): void;
+    canTestMonetization?(): boolean;
+    testAd?(kind: 'interstitial' | 'rewarded'): Promise<boolean>;
     /** The platform's recent status lines (e.g. the phone app's AdMob: started, loaded, failed with its code), for a settings console. */
     diagnostics?(): string[];
     /** What's owned for good, by id (a reinstall, another device): the game marks those of its one-time products as had. */

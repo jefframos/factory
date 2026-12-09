@@ -34,6 +34,10 @@ function trimPlatformConfig(platform: string | undefined): Plugin {
         transform(code, id) {
             if (!platform || !id.replace(/\\/g, '/').endsWith('/platforms.config.json')) return null;
             const all = JSON.parse(code) as Record<string, unknown>;
+            if (platform === 'android' && !process.env.VITE_IAP_TEST) {
+                const android = all.android as { iap?: { revenuecatTest?: string } } | undefined;
+                if (android?.iap) delete android.iap.revenuecatTest;
+            }
             return { code: JSON.stringify(platform in all ? { [platform]: all[platform] } : {}), map: null };
         },
     };

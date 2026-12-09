@@ -5,16 +5,21 @@
 // The prizes grow with the wall: cash (so many of the floating bills' worth), bricks (so many walls' worth), a FRENZY (started once the window's
 // closed, so none of it's spent behind it), the chest's jackpot. Given at once, no claim screen.
 
-import * as PIXI from 'pixi.js';
-import gsap from 'gsap';
 import type { WheelPrize } from 'core/ui/wheel/LuckyWheel';
-import { LuckyWheelPopup } from 'core/ui/wheel/LuckyWheelPopup';
 import { LuckyWheelButton } from 'core/ui/wheel/LuckyWheelButton';
+import { LuckyWheelPopup } from 'core/ui/wheel/LuckyWheelPopup';
+import gsap from 'gsap';
+import * as PIXI from 'pixi.js';
+import miniDisc from '../../art/wheel-mini-disc.png';
+import miniOverlay from '../../art/wheel-mini-overlay.png';
+import miniRim from '../../art/wheel-mini-rim.png';
 import { Gameplay } from '../ads/Gameplay';
-import { WallAudio } from '../audio/WallAudio';
 import { WallAnalytics } from '../analytics/WallAnalytics';
-import { WallProgress } from '../data/WallProgress';
+import { WallAudio } from '../audio/WallAudio';
 import { bricksOf, short } from '../data/WallConfig';
+import { WallProgress } from '../data/WallProgress';
+
+export const WHEEL_MINI_ART = { rim: miniRim, disc: miniDisc, overlay: miniOverlay };
 
 /** On (debug); from which wall its button shows; a free spin's wait (s); the button's size. */
 export const WHEEL = { on: true, fromWall: 4, freeEvery: 300, button: 86 };
@@ -83,7 +88,7 @@ export class WallWheel extends PIXI.Container {
                 }
             },
         });
-        this.button = new LuckyWheelButton(this.prizes(), WHEEL.button, font);
+        this.button = new LuckyWheelButton(this.prizes(), WHEEL.button, font, 'FREE', WHEEL_MINI_ART);
         this.button.visible = false;
         this.button.onTap = () => {
             WallAnalytics.wheel('open');

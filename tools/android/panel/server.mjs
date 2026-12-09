@@ -5,14 +5,14 @@
 //
 // Only on this computer (127.0.0.1). Run it from PowerShell at the repo root (vite's build fails from Git Bash here).
 
-import { spawn, execFile } from 'child_process';
+import { execFile, spawn } from 'child_process';
 import dotenv from 'dotenv';
 import fs from 'fs';
 import http from 'http';
+import os from 'os';
 import { dirname, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { findTools, listDevices, listEmulators, readApp, runChecks, toolEnv } from '../env.mjs';
-import os from 'os';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = process.cwd();
@@ -70,7 +70,7 @@ function startJob(action, command, args, cwd = root) {
 function stopJob() {
     if (!job) return;
     say('■ stopping…', 'cmd');
-    if (process.platform === 'win32') execFile('taskkill', ['/pid', String(job.child.pid), '/T', '/F'], () => {});
+    if (process.platform === 'win32') execFile('taskkill', ['/pid', String(job.child.pid), '/T', '/F'], () => { });
     else job.child.kill('SIGTERM');
 }
 
@@ -104,6 +104,16 @@ function state() {
     const tools = findTools();
     const app = readApp(root, GAME);
     const android = app.android ?? {};
+    let products = Array.isArray(android.iap) ? android.iap : [];
+    const gameConfig = resolve(root, 'games', GAME, 'ui', `${GAME}.json`);
+    try {
+        if (fs.existsSync(gameConfig)) {
+            const shop = JSON.parse(fs.readFileSync(gameConfig, 'utf8')).shop;
+            if (Array.isArray(shop?.products)) products = shop.products;
+        }
+    } catch (error) {
+        console.warn(`Could not read shop products from ${gameConfig}:`, error.message);
+    }
     return {
         game: GAME,
         checks: runChecks(root, GAME, tools, app),
@@ -126,7 +136,7 @@ function state() {
         money: {
             enableAds: android.enableAds !== false,
             admob: { appId: '', interstitial: '', rewarded: '', test: true, ...(android.admob ?? {}) },
-            iap: Array.isArray(android.iap) ? android.iap : [],
+            iap: products,
             revenuecat: android.iap?.revenuecat ?? '',
             revenuecatTest: android.iap?.revenuecatTest ?? '',
             analytics: android.analytics ?? null,
@@ -325,9 +335,9 @@ function writeJson(path, data) {
 }
 
 function reveal(path) {
-    if (process.platform === 'win32') execFile('explorer', [`/select,${path}`], () => {});
-    else if (process.platform === 'darwin') execFile('open', ['-R', path], () => {});
-    else execFile('xdg-open', [dirname(path)], () => {});
+    if (process.platform === 'win32') execFile('explorer', [`/select,${path}`], () => { });
+    else if (process.platform === 'darwin') execFile('open', ['-R', path], () => { });
+    else execFile('xdg-open', [dirname(path)], () => { });
 }
 
 // ---------------------------------------------------------------- the server
@@ -438,8 +448,8 @@ function listen(port) {
         const url = `http://localhost:${port}/`;
         console.log(`\n📱 Android panel for ${GAME}: ${url}\n   (Ctrl+C to stop)\n`);
         if (!process.argv.includes('--no-open')) {
-            if (process.platform === 'win32') execFile('cmd', ['/c', 'start', '', url], () => {});
-            else execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], () => {});
+            if (process.platform === 'win32') execFile('cmd', ['/c', 'start', '', url], () => { });
+            else execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], () => { });
         }
     });
 }

@@ -1,25 +1,26 @@
 // WALLBREAK: punch a wall to pieces, one after another (see README.md and wallbreak-design-readme.md).
 
+import { DebugOverlay } from 'core/debug/DebugOverlay';
 import { Game } from 'core/Game';
 import HtmlLoader from 'core/loader/HtmlLoader';
+import { getPlatformInstance } from 'core/platforms/PlatformFactory';
 import PlatformHandler, { type AdMobConfig, type ByteBrewConfig, type IapConfig } from 'core/platforms/PlatformHandler';
 import { SaveStorage } from 'core/platforms/SaveStorage';
-import { restoreShop } from './game/ui/Shop';
-import { getPlatformInstance } from 'core/platforms/PlatformFactory';
-import { SceneManager } from 'core/scene/SceneManager';
-import SetupThree from 'core/scene/SetupThree';
 import { AdaptiveResolution, PHONE_START } from 'core/scene/AdaptiveResolution';
 import { CheapLights } from 'core/scene/CheapLights';
-import { DebugOverlay } from 'core/debug/DebugOverlay';
+import { SceneManager } from 'core/scene/SceneManager';
+import SetupThree from 'core/scene/SetupThree';
 import * as PIXI from 'pixi.js';
+import { restoreShop, SHOP_ART } from './game/ui/Shop';
+import { WHEEL_MINI_ART } from './game/ui/WallWheel';
 
-import loaderConfig from './loader.config';
-import platformConfig from './platforms.config.json';
-import { WallAnalytics } from './game/analytics/WallAnalytics';
 import { Gameplay } from './game/ads/Gameplay';
+import { WallAnalytics } from './game/analytics/WallAnalytics';
 import { WallAudio } from './game/audio/WallAudio';
 import { WallProgress } from './game/data/WallProgress';
 import WallScene from './game/scenes/WallScene';
+import loaderConfig from './loader.config';
+import platformConfig from './platforms.config.json';
 
 type PlatformConfigEntry = { gameId?: string; enableAds?: boolean; folderPath?: string; admob?: AdMobConfig; iap?: IapConfig; bytebrew?: ByteBrewConfig };
 
@@ -68,6 +69,8 @@ export default class WallGame extends Game {
                     document.fonts.add(await face.load());
                 }),
                 PIXI.Assets.load(`${this.folderPath}/images/ui.webp.json`),
+                PIXI.Assets.load(SHOP_ART),
+                PIXI.Assets.load(Object.values(WHEEL_MINI_ART)),
             ]);
             DebugOverlay.instance.initialize(Boolean(Game.debugParams.dev || Game.debugParams.debug), 'wall');
             // Phones: lighting without shine, and a resolution that starts lower and climbs if it can.

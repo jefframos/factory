@@ -72,6 +72,7 @@ Use the shop definitions in [wall.json](ui/wall.json) as the source for IDs and 
 
 ### Test real Play Billing
 
+- [ ] Run `npm run test:wall-iap` from the repository root. This checks local entitlement and medal handling, unavailable offerings, checkout and restore blocking, interstitial suppression, and optional rewarded ads with mocked platform APIs. It does not verify an actual ad, RevenueCat's servers, Google Play Billing or recovery across uninstall.
 - [ ] Debug `npm run android:run` and `npm run android:apk` use RevenueCat's `test_` Test Store key: useful for simulated success/cancel/failure, but not a Google Play transaction. An AAB built with `npm run android:aab` selects the `goog_` key. Never submit the RevenueCat Test Store key in a release build.
 - [ ] Upload a signed AAB to a Play testing track, add license testers and track testers, opt in, and install the app **from Google Play** using a test account. Use [Google Play Billing testing](https://developer.android.com/google/play/billing/test) and verify that products, local prices and purchases appear through the real Play flow.
 - [ ] Test successful, cancelled, declined, pending and interrupted purchases, duplicate taps, consumables bought twice, restart/reinstall and restore. Test the NO ADS entitlement separately from rewarded ads. Check RevenueCat and Play order records and ensure players receive exactly what they paid for.
