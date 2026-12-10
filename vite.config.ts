@@ -3,6 +3,8 @@ import dotenv from 'dotenv';
 import fs from 'fs';
 import { resolve } from 'path';
 import { defineConfig, Plugin } from 'vite';
+// (Every bundled .glb compressed on the way out: tools/build/vite-compress-glb.mjs.)
+import { compressGlb } from './tools/build/vite-compress-glb.mjs';
 
 // Load .env file
 // .env picks the game, even over a GAME left set in the terminal (dotenv alone never overrides one). BUILD_GAME wins
@@ -34,9 +36,11 @@ function trimPlatformConfig(platform: string | undefined): Plugin {
         transform(code, id) {
             if (!platform || !id.replace(/\\/g, '/').endsWith('/platforms.config.json')) return null;
             const all = JSON.parse(code) as Record<string, unknown>;
-            if (platform === 'android' && !process.env.VITE_IAP_TEST) {
-                const android = all.android as { iap?: { revenuecatTest?: string } } | undefined;
-                if (android?.iap) delete android.iap.revenuecatTest;
+            if (platform === 'android') {
+                const android = all.android as { admob?: { test?: boolean }; iap?: { revenuecatTest?: string } } | undefined;
+                if (!process.env.VITE_IAP_TEST && android?.iap) delete android.iap.revenuecatTest;
+                const adsMode = process.env.VITE_ANDROID_ADS_MODE;
+                if (android?.admob && (adsMode === 'test' || adsMode === 'live')) android.admob.test = adsMode === 'test';
             }
             return { code: JSON.stringify(platform in all ? { [platform]: all[platform] } : {}), map: null };
         },
@@ -193,6 +197,7 @@ export default defineConfig({
         restartOnGameChange(),
         ensureGameProps(),
         keepOnlyGameAssets(resolve(__dirname, `games/${GAME}`), resolve(__dirname, `dist/_builds_${GAME}/${PLATFORM}`)),
+        compressGlb(__dirname),
     ],
     resolve: {
         alias: {

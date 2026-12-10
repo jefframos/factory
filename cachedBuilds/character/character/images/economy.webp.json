@@ -1,0 +1,676 @@
+{
+  "frames": {
+    "Title_Ribbon01_Orange": {
+      "frame": {
+        "x": 2,
+        "y": 2,
+        "w": 304,
+        "h": 143
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 304,
+        "h": 143
+      },
+      "sourceSize": {
+        "w": 304,
+        "h": 143
+      }
+    },
+    "PictoIcon_Target": {
+      "frame": {
+        "x": 2,
+        "y": 147,
+        "w": 104,
+        "h": 110
+      },
+      "rotated": true,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 12,
+        "y": 9,
+        "w": 104,
+        "h": 110
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      }
+    },
+    "PictoIcon_Sword_1": {
+      "frame": {
+        "x": 114,
+        "y": 147,
+        "w": 99,
+        "h": 100
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 15,
+        "y": 14,
+        "w": 99,
+        "h": 100
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      }
+    },
+    "PictoIcon_Pickax": {
+      "frame": {
+        "x": 2,
+        "y": 253,
+        "w": 110,
+        "h": 110
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 9,
+        "y": 9,
+        "w": 110,
+        "h": 110
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      }
+    },
+    "Pattern_stars": {
+      "frame": {
+        "x": 114,
+        "y": 249,
+        "w": 92,
+        "h": 93
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 15,
+        "y": 14,
+        "w": 92,
+        "h": 93
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      }
+    },
+    "Pattern_dots": {
+      "frame": {
+        "x": 215,
+        "y": 147,
+        "w": 84,
+        "h": 84
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 22,
+        "y": 22,
+        "w": 84,
+        "h": 84
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      }
+    },
+    "Pattern_diamonds": {
+      "frame": {
+        "x": 308,
+        "y": 2,
+        "w": 112,
+        "h": 112
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 8,
+        "y": 8,
+        "w": 112,
+        "h": 112
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      }
+    },
+    "ItemIcon_Video": {
+      "frame": {
+        "x": 308,
+        "y": 116,
+        "w": 102,
+        "h": 107
+      },
+      "rotated": true,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 13,
+        "y": 10,
+        "w": 102,
+        "h": 107
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      }
+    },
+    "ItemFrame02_Single_Purple": {
+      "frame": {
+        "x": 208,
+        "y": 249,
+        "w": 60,
+        "h": 62
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 60,
+        "h": 62
+      },
+      "sourceSize": {
+        "w": 60,
+        "h": 62
+      }
+    },
+    "ItemFrame02_Single_Green": {
+      "frame": {
+        "x": 301,
+        "y": 220,
+        "w": 60,
+        "h": 62
+      },
+      "rotated": true,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 60,
+        "h": 62
+      },
+      "sourceSize": {
+        "w": 60,
+        "h": 62
+      }
+    },
+    "ItemFrame02_Single_Blue": {
+      "frame": {
+        "x": 270,
+        "y": 282,
+        "w": 60,
+        "h": 62
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 60,
+        "h": 62
+      },
+      "sourceSize": {
+        "w": 60,
+        "h": 62
+      }
+    },
+    "Icon_Close02": {
+      "frame": {
+        "x": 332,
+        "y": 282,
+        "w": 75,
+        "h": 75
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 75,
+        "h": 75
+      },
+      "sourceSize": {
+        "w": 75,
+        "h": 75
+      }
+    },
+    "Economy_Trophy": {
+      "frame": {
+        "x": 2,
+        "y": 365,
+        "w": 125,
+        "h": 93
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 125,
+        "h": 93
+      },
+      "sourceSize": {
+        "w": 125,
+        "h": 93
+      }
+    },
+    "Economy_GemVault": {
+      "frame": {
+        "x": 422,
+        "y": 2,
+        "w": 582,
+        "h": 456
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 582,
+        "h": 456
+      },
+      "sourceSize": {
+        "w": 582,
+        "h": 456
+      }
+    },
+    "Economy_GemPack": {
+      "frame": {
+        "x": 2,
+        "y": 460,
+        "w": 425,
+        "h": 347
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 425,
+        "h": 347
+      },
+      "sourceSize": {
+        "w": 425,
+        "h": 347
+      }
+    },
+    "Economy_Gem": {
+      "frame": {
+        "x": 129,
+        "y": 344,
+        "w": 113,
+        "h": 96
+      },
+      "rotated": true,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 113,
+        "h": 96
+      },
+      "sourceSize": {
+        "w": 113,
+        "h": 96
+      }
+    },
+    "Economy_CoinVault": {
+      "frame": {
+        "x": 2,
+        "y": 809,
+        "w": 582,
+        "h": 464
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 582,
+        "h": 464
+      },
+      "sourceSize": {
+        "w": 582,
+        "h": 464
+      }
+    },
+    "Economy_CoinPack": {
+      "frame": {
+        "x": 586,
+        "y": 460,
+        "w": 425,
+        "h": 372
+      },
+      "rotated": true,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 425,
+        "h": 372
+      },
+      "sourceSize": {
+        "w": 425,
+        "h": 372
+      }
+    },
+    "Economy_Coin": {
+      "frame": {
+        "x": 227,
+        "y": 359,
+        "w": 98,
+        "h": 104
+      },
+      "rotated": true,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 98,
+        "h": 104
+      },
+      "sourceSize": {
+        "w": 98,
+        "h": 104
+      }
+    },
+    "Economy_Chest_Wood": {
+      "frame": {
+        "x": 429,
+        "y": 460,
+        "w": 120,
+        "h": 96
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 120,
+        "h": 96
+      },
+      "sourceSize": {
+        "w": 120,
+        "h": 96
+      }
+    },
+    "Economy_Chest_Premium": {
+      "frame": {
+        "x": 429,
+        "y": 558,
+        "w": 122,
+        "h": 97
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 122,
+        "h": 97
+      },
+      "sourceSize": {
+        "w": 122,
+        "h": 97
+      }
+    },
+    "Economy_Chest": {
+      "frame": {
+        "x": 429,
+        "y": 657,
+        "w": 117,
+        "h": 95
+      },
+      "rotated": true,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 117,
+        "h": 95
+      },
+      "sourceSize": {
+        "w": 117,
+        "h": 95
+      }
+    },
+    "Economy_Cash": {
+      "frame": {
+        "x": 586,
+        "y": 887,
+        "w": 105,
+        "h": 118
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 105,
+        "h": 118
+      },
+      "sourceSize": {
+        "w": 105,
+        "h": 118
+      }
+    },
+    "CardFrame03_n_InnerBg": {
+      "frame": {
+        "x": 227,
+        "y": 313,
+        "w": 40,
+        "h": 40
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 40,
+        "h": 40
+      },
+      "sourceSize": {
+        "w": 40,
+        "h": 40
+      }
+    },
+    "CardFrame03_n_Bg": {
+      "frame": {
+        "x": 333,
+        "y": 359,
+        "w": 64,
+        "h": 67
+      },
+      "rotated": true,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 67
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 67
+      }
+    },
+    "Button_Round06_Red": {
+      "frame": {
+        "x": 586,
+        "y": 1007,
+        "w": 94,
+        "h": 96
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 94,
+        "h": 96
+      },
+      "sourceSize": {
+        "w": 94,
+        "h": 96
+      }
+    },
+    "Button01_s_Yellow": {
+      "frame": {
+        "x": 586,
+        "y": 1105,
+        "w": 70,
+        "h": 114
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 70,
+        "h": 114
+      },
+      "sourceSize": {
+        "w": 70,
+        "h": 114
+      }
+    },
+    "Button01_s_Red": {
+      "frame": {
+        "x": 658,
+        "y": 1105,
+        "w": 70,
+        "h": 114
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 70,
+        "h": 114
+      },
+      "sourceSize": {
+        "w": 70,
+        "h": 114
+      }
+    },
+    "Button01_s_Purple": {
+      "frame": {
+        "x": 682,
+        "y": 1007,
+        "w": 70,
+        "h": 114
+      },
+      "rotated": true,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 70,
+        "h": 114
+      },
+      "sourceSize": {
+        "w": 70,
+        "h": 114
+      }
+    },
+    "Button01_s_Pink": {
+      "frame": {
+        "x": 693,
+        "y": 887,
+        "w": 70,
+        "h": 114
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 70,
+        "h": 114
+      },
+      "sourceSize": {
+        "w": 70,
+        "h": 114
+      }
+    },
+    "Button01_s_Green": {
+      "frame": {
+        "x": 765,
+        "y": 887,
+        "w": 70,
+        "h": 114
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 70,
+        "h": 114
+      },
+      "sourceSize": {
+        "w": 70,
+        "h": 114
+      }
+    },
+    "Button01_s_Blue": {
+      "frame": {
+        "x": 837,
+        "y": 887,
+        "w": 70,
+        "h": 114
+      },
+      "rotated": true,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 70,
+        "h": 114
+      },
+      "sourceSize": {
+        "w": 70,
+        "h": 114
+      }
+    },
+    "BasicFrame_Round12": {
+      "frame": {
+        "x": 551,
+        "y": 460,
+        "w": 32,
+        "h": 34
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 34
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 34
+      }
+    }
+  },
+  "meta": {
+    "app": "http://github.com/pixijs/assetpack",
+    "version": "1.0",
+    "image": "economy.webp",
+    "format": "RGBA8888",
+    "size": {
+      "w": 1006,
+      "h": 1275
+    },
+    "scale": 1,
+    "related_multi_packs": []
+  }
+}

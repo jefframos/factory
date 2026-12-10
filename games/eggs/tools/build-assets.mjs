@@ -107,10 +107,12 @@ const NATURE = {
 const OBJ_COLORS = {
     Green: '#4fb23c', DarkGreen: '#2f8530', Wood: '#8a5a34', Coconuts: '#6b4426', Pink: '#ff6fae', Yellow: '#ffd23f',
     Cyan: '#3fd6e6', Rock: '#9aa3ad', Mushroom_Top: '#d0503e', Mushroom_Bottom: '#f1e1c6',
+    // (phase4's biomes: cactus flowers, snow.)
+    LightOrange: '#ffb35c', Snow: '#f4f9ff',
 };
 const linear = (hex) => [1, 3, 5].map(i => { const c = parseInt(hex.slice(i, i + 2), 16) / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
 /** An OBJ (Blender's: v, vn, usemtl, faces as v//vn) as a glTF document: one primitive per material, flat normals. */
-async function readObj(file) {
+async function readObj(file, colors = OBJ_COLORS) {
     const { Document } = await import('@gltf-transform/core');
     const document = new Document();
     const buffer = document.createBuffer();
@@ -123,7 +125,7 @@ async function readObj(file) {
         else if (kind === 'vn') normals.push(rest.map(Number));
         else if (kind === 'usemtl') {
             const name = rest[0].replace(/\.\d+$/, '');
-            if (!OBJ_COLORS[name]) throw new Error(`${basename(file)}: no colour for material ${name} (OBJ_COLORS)`);
+            if (!colors[name]) throw new Error(`${basename(file)}: no colour for material ${name} (OBJ_COLORS)`);
             current = groups.get(name) ?? { p: [], n: [] };
             groups.set(name, current);
         } else if (kind === 'f') {
@@ -139,7 +141,7 @@ async function readObj(file) {
     }
     const mesh = document.createMesh(basename(file, '.obj'));
     for (const [name, { p, n }] of groups) {
-        const material = document.createMaterial(name).setBaseColorFactor([...linear(OBJ_COLORS[name]), 1]).setRoughnessFactor(1).setMetallicFactor(0);
+        const material = document.createMaterial(name).setBaseColorFactor([...linear(colors[name]), 1]).setRoughnessFactor(1).setMetallicFactor(0);
         mesh.addPrimitive(document.createPrimitive().setMaterial(material)
             .setAttribute('POSITION', document.createAccessor().setType('VEC3').setArray(new Float32Array(p)).setBuffer(buffer))
             .setAttribute('NORMAL', document.createAccessor().setType('VEC3').setArray(new Float32Array(n)).setBuffer(buffer)));
@@ -154,8 +156,10 @@ async function mergeModels(models, out, texture, prepare = async () => undefined
     const merged = new (await import('@gltf-transform/core')).Document();
     merged.createBuffer();
     const scene = merged.createScene('models');
-    for (const [name, file] of Object.entries(models)) {
-        const part = file.endsWith('.obj') ? await readObj(file) : await io.read(file);
+    for (const [name, entry] of Object.entries(models)) {
+        // (An entry: a file, or an OBJ with its own colours over OBJ_COLORS ({ file, colors }).)
+        const file = typeof entry === 'string' ? entry : entry.file;
+        const part = file.endsWith('.obj') ? await readObj(file, typeof entry === 'string' ? OBJ_COLORS : { ...OBJ_COLORS, ...entry.colors }) : await io.read(file);
         await prepare(name, part);
         const map = mergeDocuments(merged, part);
         const holder = merged.createNode(name);
@@ -174,6 +178,22 @@ async function mergeModels(models, out, texture, prepare = async () => undefined
 
 // (Small textures: the KayKit one is a colour palette; the Quaternius models have none.)
 await mergeModels(NATURE, resolve(root, 'assets/models/nature.glb'), 256);
+
+// ---- phase4's biomes (desert, glacier, volcano): Quaternius' cacti, snowy pines and rocks, burnt trees, ash rocks →
+// assets/models/nature-more.glb, loaded only with them (nature.glb stays as it was) ----
+const obj = (name) => resolve(quaternius, `${name}.obj`);
+const NATURE_MORE = {
+    // (The lighter models only: phones. No Cactus_4, CactusFlowers_4, PineTree_Snow_3 or the snowy dead tree.)
+    ...Object.fromEntries(['Cactus_1', 'Cactus_2', 'Cactus_3', 'Cactus_5', 'CactusFlowers_2', 'CactusFlowers_3',
+        'PineTree_Snow_1', 'PineTree_Snow_2', 'PineTree_Snow_4', 'Rock_Snow_1', 'Rock_Snow_2', 'Rock_Snow_3',
+        'Bush_Snow_1', 'Bush_Snow_2', 'TreeStump_Snow', 'WoodLog_Snow'].map(name => [name, obj(name)])),
+    ...Object.fromEntries([1, 2, 3].map(i => [`Rock_Sand_${i}`, { file: obj(`Rock_${i}`), colors: { Rock: '#d9a066' } }])),
+    Dead_Tree_3: obj('CommonTree_Dead_3'),
+    ...Object.fromEntries([1, 3].map(i => [`Burnt_Tree_${i}`, { file: obj(`CommonTree_Dead_${i}`), colors: { Wood: '#3a2a24' } }])),
+    ...Object.fromEntries([4, 5, 6].map(i => [`Rock_Ash_${i}`, { file: obj(`Rock_${i}`), colors: { Rock: '#4a3f3c' } }])),
+    ...Object.fromEntries([1, 2].map(i => [`Rock_Ember_${i}`, { file: obj(`Rock_${i}`), colors: { Rock: '#e0552a' } }])),
+};
+await mergeModels(NATURE_MORE, resolve(root, 'assets/models/nature-more.glb'), 256);
 
 // ---- the treats: one food per treat tier (the pizza game's food models), thrown and shown on the stand ----
 const food = resolve(repo, 'games/pizza/raw-assets/models/food{m}');

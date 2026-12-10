@@ -204,7 +204,7 @@ export class WallHud extends PIXI.Container {
             actions.flaunt();
         });
         this.floater = new Floater(actions.floater);
-        this.rewindPopup = new RewindPopup(() => actions.rewind(), (open) => (this.tray.visible = !open));
+        this.rewindPopup = new RewindPopup(() => actions.rewind(), (open) => (this.tray.visible = !open), () => this.shopPanel.setOpen(true));
         this.rewindButton = new RewindButton(() => {
             WallAnalytics.buttonTapped('rewind');
             this.rewindPopup.setOpen(true);
@@ -292,6 +292,7 @@ export class WallHud extends PIXI.Container {
             action();
         });
     }
+
 
     // ---------------------------------------------------------------- the wall
 
@@ -575,7 +576,7 @@ export class WallHud extends PIXI.Container {
         this.settingsPanel.update(delta);
         this.shopPanel.update();
         this.wheel.update(delta, this.busy);
-        this.holdButton.update(delta, WallProgress.holdRate);
+        this.holdButton.update(delta, WallProgress.holdRateWhile(this.holdButton.holding));
         this.sword.update(delta, !this.busy);
         // (The shop: only where the platform has purchases.)
         this.shopButton.visible = this.shopThere && !this.busy;

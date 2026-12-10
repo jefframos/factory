@@ -1,8 +1,8 @@
 // EggsConfig.ts: the game's tunable numbers, in one place (the economy's are in simulator/config/balance.ts).
 // Every EGGS_FX key shows as an on/off switch in the dev panel (?dev).
 
-import type { HudLandscape } from '../../character/game/PlayHud';
 import type { AuraId } from '../../character/customization/catalog';
+import type { HudLandscape } from '../../character/game/PlayHud';
 import type { Rarity } from '../simulator/config/balance';
 
 /**
@@ -104,6 +104,7 @@ export const ANIMALS = {
         polar: { '1,2': '#7fd0ff' },
         elephant: { '1,2': '#7fb8ff', '13,3': '#3d6fd6' },
         lion: { '15,2': '#ffc23a', '5,2': '#ff6a2e', '5,3': '#fff0c8' },
+        fish: { '7,3': '#ff7a1a' },
     } as Record<string, Record<string, string>>,
     /**
      * Colour variants (Egg Run: Balance.colorVariants rolls 0..3): 0 is the species' own colours (above), 1..3 these
@@ -128,7 +129,7 @@ export const ANIMALS = {
         hog: { body: '5,2', belly: '5,3' }, fox: { body: '7,3', accent: '7,2', belly: '5,3' }, deer: { body: '7,2', accent: '5,2', belly: '5,3' },
         parrot: { body: '3,1', accent: '3,3' }, monkey: { body: '5,2', belly: '5,3' }, koala: { body: '13,3', belly: '1,2' },
         tiger: { body: '7,3', belly: '5,3' }, giraffe: { body: '15,2', accent: '5,2', belly: '5,3' },
-        crab: { body: '3,1', accent: '9,3' }, elephant: { body: '1,2', accent: '13,3' }, lion: { body: '15,2', accent: '5,2', belly: '5,3' },
+        crab: { body: '3,1', accent: '9,3' }, fish: { body: '7,3' }, elephant: { body: '1,2', accent: '13,3' }, lion: { body: '15,2', accent: '5,2', belly: '5,3' },
     } as Record<string, { body: string; accent?: string; belly?: string }>,
     /** Each species' three other colours (variants 1, 2, 3: ever rarer). The panda's only colours are its eyes': none. */
     variants: {
@@ -143,6 +144,22 @@ export const ANIMALS = {
         crab: ['Blue', 'Purple', 'Mint'], 'ember-fox': ['Pink', 'Purple', 'Black'], 'frost-deer': ['White', 'Purple', 'Black'],
         'queen-bee': ['Pink', 'Mint', 'Red'], 'sunset-parrot': ['Blue', 'Pink', 'Black'], elephant: ['Pink', 'Purple', 'White'],
         lion: ['White', 'Purple', 'Black'], 'candy-elephant': ['Blue', 'Orange', 'Black'], 'fire-lion': ['Blue', 'Purple', 'Black'],
+        // (phase4's biomes. The penguins and bears have just their own colours.)
+        clownfish: ['Blue', 'Pink', 'Purple'], 'beach-crab': ['Blue', 'Mint', 'Purple'], 'tide-chick': ['Pink', 'White', 'Purple'],
+        otter: ['White', 'Black', 'Mint'], 'surf-dog': ['White', 'Orange', 'Purple'], pufferfish: ['Pink', 'Mint', 'Blue'],
+        flamingo: ['White', 'Mint', 'Purple'], 'sea-lion': ['White', 'Blue', 'Black'], koi: ['Red', 'Black', 'Purple'],
+        'pirate-monkey': ['Red', 'Purple', 'Black'], 'golden-koi': ['Pink', 'Blue', 'Purple'], 'captain-crab': ['Red', 'Purple', 'Black'],
+        'sand-bunny': ['White', 'Pink', 'Purple'], 'fennec-fox': ['White', 'Orange', 'Black'], scorpion: ['Black', 'Red', 'Blue'],
+        'dune-cat': ['White', 'Orange', 'Black'], warthog: ['Black', 'Pink', 'Mint'], 'gila-worm': ['Pink', 'Mint', 'Purple'],
+        'sand-lion': ['White', 'Orange', 'Black'], 'cactus-chick': ['Pink', 'Blue', 'Purple'], 'sun-giraffe': ['Pink', 'Mint', 'Purple'],
+        'pharaoh-cat': ['White', 'Purple', 'Red'], 'golden-scorpion': ['Blue', 'Purple', 'Black'], 'mirage-fox': ['Pink', 'Mint', 'Black'],
+        'snow-bunny': ['Blue', 'Pink', 'Purple'], 'arctic-fox': ['Blue', 'Purple', 'Black'], 'snow-chick': ['Blue', 'Pink', 'Mint'],
+        husky: ['White', 'Black', 'Blue'], walrus: ['White', 'Pink', 'Purple'], reindeer: ['White', 'Red', 'Mint'],
+        mammoth: ['White', 'Blue', 'Purple'], 'aurora-cat': ['Pink', 'Blue', 'Black'],
+        'ember-bunny': ['Black', 'Purple', 'White'], 'lava-crab': ['Black', 'Purple', 'Blue'], 'ash-cat': ['White', 'Orange', 'Purple'],
+        'magma-pig': ['Black', 'Purple', 'Mint'], 'cinder-dog': ['White', 'Red', 'Blue'], 'fire-worm': ['Purple', 'Mint', 'Blue'],
+        'obsidian-boar': ['Red', 'Purple', 'White'], phoenix: ['Blue', 'Purple', 'Mint'], 'magma-mammoth': ['Black', 'Purple', 'Blue'],
+        'inferno-tiger': ['Black', 'Purple', 'White'], 'volcano-king': ['White', 'Purple', 'Blue'], 'blaze-giraffe': ['Blue', 'Purple', 'Black'],
     } as Record<string, string[]>,
     /** A rim of light round rarer animals (fresnel), by rarity; none for common and uncommon. EGGS_FX.rarityGlow. */
     rim: { rare: '#4fa8ff', epic: '#c77dff', legendary: '#ffc23a', mythical: '#ff4f6d' } as Record<string, string>,
@@ -243,7 +260,9 @@ export const RUN = {
      */
     nests: [] as NestSpec[],
     /** Each biome's blocks and lava pools (BIOME_PLANS: filled in below). */
-    layout: {} as Record<string, { blocks: LayoutBlock[]; lava: LavaPool[] }>,
+    layout: {} as Record<string, { blocks: LayoutBlock[]; lava: LavaPool[]; water: LavaPool[]; props: LaneProp[] }>,
+    /** Shallow water (the lagoon's): walking in it, the player's speed times `slow`. */
+    water: { slow: 0.78 },
     /** Luck added at each nest level (on top of the gear's), and for every nest of a biome none of whose animals the
      *  player has yet (the first eggs of a new biome: a welcome). The nest's colour shows its level. */
     levelBoost: [0, 0.4, 1, 0], newBiomeBoost: 0.6,
@@ -266,9 +285,9 @@ export const RUN = {
      *  treadmill tier, the runner's legs too. */
     treadmill: { step: 0.5, belt: 3, perTier: 0.12 },
     /** The guardian of each biome (a species there), how much bigger than a colossal one, how fast it chases. */
-    guardians: { meadow: 'cow', forest: 'deer', jungle: 'tiger' } as Record<string, string>,
+    guardians: { meadow: 'cow', forest: 'deer', jungle: 'tiger', lagoon: 'sea-lion', desert: 'sand-lion', glacier: 'ice-bear', volcano: 'magma-mammoth' } as Record<string, string>,
     guardianScale: 1.35,
-    chase: { meadow: 3.8, forest: 4.4, jungle: 5.2 } as Record<string, number>,
+    chase: { meadow: 3.8, forest: 4.4, jungle: 5.2, lagoon: 5.7, desert: 6.2, glacier: 7, volcano: 7.6 } as Record<string, number>,
     patrolSpeed: 1.4,
     /** It sees the player this far off (further when they carry its egg), takes this long to react ("!"), gives up
      *  after chasing this long or when the player leaves its biome, then ignores them a moment. */
@@ -291,11 +310,20 @@ export const RUN = {
     abilities: {
         forest: { kind: 'charge', windup: 0.7, go: 0.65, recover: 1.2, cooldown: 5, first: 1.2, speed: 1.6, range: [2.5, 6], radius: 0 },
         jungle: { kind: 'pounce', windup: 0.85, go: 0.45, recover: 1.4, cooldown: 6, first: 1.2, speed: 0, range: [2.5, 7], radius: 1.3 },
+        // (phase4's biomes: the sea lion charges, the sand lion pounces, the ice bear and the magma mammoth charge.)
+        lagoon: { kind: 'charge', windup: 0.75, go: 0.65, recover: 1.3, cooldown: 5.5, first: 1.2, speed: 1.55, range: [2.5, 6], radius: 0 },
+        desert: { kind: 'pounce', windup: 0.8, go: 0.45, recover: 1.3, cooldown: 5.5, first: 1.2, speed: 0, range: [2.5, 7], radius: 1.4 },
+        glacier: { kind: 'charge', windup: 0.7, go: 0.7, recover: 1.2, cooldown: 5, first: 1.2, speed: 1.6, range: [2.5, 6.5], radius: 0 },
+        volcano: { kind: 'charge', windup: 0.75, go: 0.75, recover: 1.1, cooldown: 4.5, first: 1, speed: 1.6, range: [2.5, 7], radius: 0 },
     } as Record<string, GuardianAbility>,
 };
 
-/** A solid stone block in a biome's lane: a jump-course pillar, the tower's hop block, the tower. */
-export interface LayoutBlock { x: number; share: number; w: number; d: number; h: number; kind: 'pillar' | 'hop' | 'tower' }
+/** A solid block in a biome's lane: a jump-course pillar, the tower's hop block, the tower; in the wide biomes (bigPlan)
+ *  also a ridge (a long cliff splitting the lane, its top a walkway), a spire (a tall perch, often by a ridge) and an
+ *  island (low sand, in the lagoon's water). All climbable: jumped onto (up to ~1.2 m) or grabbed (up to ~3.3 m). */
+export interface LayoutBlock { x: number; share: number; w: number; d: number; h: number; kind: 'pillar' | 'hop' | 'tower' | 'ridge' | 'spire' | 'island' }
+/** A tree or boulder standing in a wide biome's lane (bigPlan's groves): solid, gone round. `size`: a boulder's (m). */
+export interface LaneProp { x: number; share: number; kind: 'tree' | 'rock'; size: number }
 /** A small lava pool in a biome (stepping in: home, as caught). */
 export interface LavaPool { x: number; share: number; w: number; d: number }
 /**
@@ -312,7 +340,13 @@ export interface NestSpec { share: number; x: number; level: number; intro?: boo
  * its jump course (`course`: the first pillar's x and z, m from the biome's start) and its tower (x, z); `extra` m
  * taller climbing; the nests (the climb nests are added on the course's last pillar and the tower); its lava pools.
  */
-export interface BiomePlan { length: number; side: 1 | -1; nests: NestSpec[]; blocks: LayoutBlock[]; lava: LavaPool[] }
+export interface BiomePlan {
+    length: number; side: 1 | -1; nests: NestSpec[]; blocks: LayoutBlock[]; lava: LavaPool[];
+    /** The lane's width here (m; the first three RUN.lane's 30), and how far out the steps stand (m, towards their wall). */
+    width: number; stepsShift: number;
+    /** Shallow water (the lagoon's: walked through, slower: RUN.water), trees and boulders in the lane (bigPlan). */
+    water: LavaPool[]; props: LaneProp[];
+}
 
 function biomePlan(p: {
     length: number; side: 1 | -1; extra: number; course: { x: number; z: number }; tower: { x: number; z: number };
@@ -329,10 +363,60 @@ function biomePlan(p: {
     // (The climb nests go in after the first three and the others, before the super egg: the sim reads the first three.)
     const plain = p.nests.filter(n => !n.super), sup = p.nests.filter(n => n.super);
     const nests = [...plain,
-        { share: last / L, x: p.course.x, level: 2, more: true, climb: true },
-        { share: p.tower.z / L, x: p.tower.x, level: 2, more: true, climb: true },
-        ...sup];
-    return { length: L, side: p.side, nests, blocks, lava: p.lava };
+    { share: last / L, x: p.course.x, level: 2, more: true, climb: true },
+    { share: p.tower.z / L, x: p.tower.x, level: 2, more: true, climb: true },
+    ...sup];
+    return { length: L, side: p.side, nests, blocks, lava: p.lava, width: RUN_LANE.width, stepsShift: 0, water: [], props: [] };
+}
+
+/**
+ * The wide biomes past the jungle (phase4): wider and longer, split into ways round by ridges (their tops walkways with
+ * eggs), tall spires with an egg on top (eggs up high: the climbing is the point), groves of trees and boulders in the
+ * lane, lava and (the lagoon's) shallow water. Everything in metres from the biome's start (z) and its middle (x); the
+ * jump course and tower as biomePlan's. `groves`: rectangles filled with `count` trees (or boulders, `rocks`), each
+ * kept clear of the nests, blocks, pools and steps (the same every time: seeded).
+ */
+function bigPlan(p: {
+    length: number; width: number; side: 1 | -1; extra: number; course: { x: number; z: number }; tower: { x: number; z: number };
+    nests: (Omit<NestSpec, 'share'> & { z: number })[];
+    blocks: { x: number; z: number; w: number; d: number; h: number; kind: 'ridge' | 'spire' | 'island' }[];
+    lava?: { x: number; z: number; w: number; d: number }[]; water?: { x: number; z: number; w: number; d: number }[];
+    groves: { x0: number; x1: number; z0: number; z1: number; count: number; rocks?: boolean }[];
+    trees?: { x: number; z: number }[];
+    seed: number;
+}): BiomePlan {
+    const L = p.length, share = <T extends { z: number }>(o: T) => { const { z, ...rest } = o; return { ...rest, share: z / L }; };
+    const base = biomePlan({
+        length: L, side: p.side, extra: p.extra, course: p.course, tower: p.tower,
+        nests: p.nests.map(share), lava: (p.lava ?? []).map(share)
+    });
+    const stepsShift = p.width / 2 - RUN_LANE.width / 2;
+    const blocks = [...base.blocks, ...p.blocks.map(share)];
+    const water = (p.water ?? []).map(share);
+    // (The groves: trees and boulders where nothing else is.)
+    const rnd = (() => { let a = p.seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; })();
+    const top = base.nests.find(n => n.raised)!, stepZ = top.share * L, half = RUN.stepDepth / 2;
+    const steps = stepsFor(p.side, stepsShift);
+    const rects = [
+        ...blocks.map(b => ({ x0: b.x - b.w / 2, x1: b.x + b.w / 2, z0: b.share * L - b.d / 2, z1: b.share * L + b.d / 2, pad: 1.4 })),
+        ...[...base.lava, ...water].map(w => ({ x0: w.x - w.w / 2, x1: w.x + w.w / 2, z0: w.share * L - w.d / 2, z1: w.share * L + w.d / 2, pad: 1.2 })),
+        ...steps.map(([x0, x1]) => ({ x0, x1, z0: stepZ - half, z1: stepZ + half, pad: 1.4 })),
+    ];
+    const props: LaneProp[] = (p.trees ?? []).map(t => ({ x: t.x, share: t.z / L, kind: 'tree' as const, size: 1 }));
+    const clear = (x: number, z: number, room: number) =>
+        Math.abs(x) < p.width / 2 - 1 && z > 2.5 && z < L - 2
+        && base.nests.every(n => Math.hypot(n.x - x, n.share * L - z) > 2.6 + room)
+        && rects.every(r => x < r.x0 - r.pad - room || x > r.x1 + r.pad + room || z < r.z0 - r.pad - room || z > r.z1 + r.pad + room)
+        && props.every(o => Math.hypot(o.x - x, o.share * L - z) > 1.9 + room + (o.kind === 'rock' ? o.size / 2 : 0));
+    for (const g of p.groves) {
+        for (let placed = 0, tries = 0; placed < g.count && tries < g.count * 40; tries++) {
+            const x = g.x0 + rnd() * (g.x1 - g.x0), z = g.z0 + rnd() * (g.z1 - g.z0), size = g.rocks ? 1.2 + rnd() * 1.3 : 1;
+            if (!clear(x, z, g.rocks ? size / 2 : 0)) continue;
+            props.push({ x, share: z / L, kind: g.rocks ? 'rock' : 'tree', size });
+            placed++;
+        }
+    }
+    return { ...base, blocks, water, props, width: p.width, stepsShift };
 }
 
 export const BIOME_PLANS: Record<string, BiomePlan> = {
@@ -379,15 +463,143 @@ export const BIOME_PLANS: Record<string, BiomePlan> = {
         ],
         lava: [{ x: -3, share: 0.88, w: 2.6, d: 1.8 }, { x: 6, share: 0.93, w: 2.4, d: 1.6 }],
     }),
+    // (phase4's biomes, past the jungle: wider and longer (bigPlan), each split its own way, eggs up high.)
+    // (The lagoon: shallow water down the left with sand islands (an egg on each), a cliff on the right with a spire off
+    // its end (an egg 5 m up), palms; the steps right at the far end.)
+    lagoon: bigPlan({
+        length: 64, width: 36, side: 1, extra: 0.3, course: { x: 3, z: 32 }, tower: { x: -9, z: 45 }, seed: 11,
+        nests: [
+            { z: 8, x: -5, level: 0 },
+            { z: 20, x: 14, level: 1, intro: true },
+            { z: 54, x: 13, level: 2, raised: true },
+            { z: 11, x: 6, level: 0, more: true },
+            { z: 22, x: 2, level: 0, more: true },
+            { z: 19.6, x: -11.4, level: 1, more: true, climb: true },
+            { z: 31, x: -6, level: 1, more: true, climb: true },
+            { z: 25, x: 8.5, level: 1, more: true, climb: true },
+            { z: 28.5, x: 12.2, level: 2, more: true, climb: true },
+            { z: 51, x: -4, level: 2, more: true, climb: true },
+            { z: 62, x: -13, level: 3, super: true },
+        ],
+        blocks: [
+            { x: -12, z: 19, w: 4, d: 4, h: 0.6, kind: 'island' },
+            { x: -6, z: 31, w: 3.5, d: 3.5, h: 0.6, kind: 'island' },
+            { x: 8.5, z: 23, w: 5, d: 14, h: 2.6, kind: 'ridge' },
+            { x: 12.2, z: 28.5, w: 2, d: 2, h: 5, kind: 'spire' },
+            { x: -4, z: 52, w: 4, d: 10, h: 2.8, kind: 'ridge' },
+        ],
+        water: [{ x: -10, z: 26, w: 14, d: 24 }, { x: 9.5, z: 45.5, w: 9, d: 7 }, { x: -11.5, z: 55, w: 9, d: 10 }],
+        trees: [{ x: -13.4, z: 17.6 }, { x: -7, z: 32.2 }],
+        groves: [
+            { x0: 11, x1: 17, z0: 3, z1: 13, count: 5 }, { x0: -17, x1: -12, z0: 39, z1: 49, count: 4 },
+            { x0: 14.5, x1: 17, z0: 31, z1: 50, count: 4 }, { x0: -2, x1: 2, z0: 40, z1: 46, count: 2, rocks: true },
+            { x0: -17, x1: -8, z0: 3, z1: 12, count: 3, rocks: true },
+        ],
+    }),
+    // (The desert: three mesas from alternate walls, the way through zigzags between them; an egg on each mesa, a
+    // sandstone spire off the middle one; cacti and boulders; lava at the far end.)
+    desert: bigPlan({
+        length: 72, width: 40, side: -1, extra: 0.35, course: { x: 12, z: 14 }, tower: { x: -12, z: 40 }, seed: 23,
+        nests: [
+            { z: 7, x: 6, level: 0 },
+            { z: 25, x: -12, level: 1, intro: true },
+            { z: 61.2, x: -15, level: 2, raised: true },
+            { z: 44, x: 14, level: 0, more: true },
+            { z: 32, x: -6, level: 1, more: true },
+            { z: 15, x: -14, level: 1, more: true, climb: true },
+            { z: 31, x: 10, level: 1, more: true, climb: true },
+            { z: 38, x: 16, level: 2, more: true, climb: true },
+            { z: 49, x: -12, level: 2, more: true, climb: true },
+            { z: 56, x: 15, level: 0, more: true },
+            { z: 70, x: 16, level: 3, super: true },
+        ],
+        blocks: [
+            { x: -8.7, z: 16, w: 21.4, d: 8, h: 2.8, kind: 'ridge' },
+            { x: 8.7, z: 32, w: 21.4, d: 8, h: 3, kind: 'ridge' },
+            { x: 16, z: 38, w: 2, d: 2, h: 5.6, kind: 'spire' },
+            { x: -8.7, z: 48, w: 21.4, d: 8, h: 2.8, kind: 'ridge' },
+        ],
+        lava: [{ x: 6, z: 64, w: 2.6, d: 1.8 }, { x: 12, z: 67.5, w: 2.4, d: 1.6 }, { x: -2, z: 68.5, w: 2.6, d: 1.8 }],
+        groves: [
+            { x0: 4, x1: 19, z0: 2, z1: 10, count: 5 }, { x0: -19, x1: -6, z0: 26, z1: 36, count: 4 },
+            { x0: 4, x1: 19, z0: 50, z1: 60, count: 5 }, { x0: -19, x1: -5, z0: 3, z1: 10, count: 3, rocks: true },
+            { x0: 4, x1: 18, z0: 21, z1: 26, count: 2, rocks: true }, { x0: -4, x1: 4, z0: 54, z1: 62, count: 2, rocks: true },
+        ],
+    }),
+    // (The glacier: two long ice ridges make three ways down; an ice spire off each ridge (an egg ~5.5 m up), a frozen
+    // pond on the left, snowy pines; lava at the far end.)
+    glacier: bigPlan({
+        length: 78, width: 44, side: 1, extra: 0.4, course: { x: -16, z: 46 }, tower: { x: 16, z: 24 }, seed: 37,
+        nests: [
+            { z: 8, x: -6, level: 0 },
+            { z: 36, x: 14, level: 1, intro: true },
+            { z: 65.5, x: 17, level: 2, raised: true },
+            { z: 30, x: 2.5, level: 0, more: true },
+            { z: 34, x: -16, level: 1, more: true },
+            { z: 20, x: -7, level: 1, more: true, climb: true },
+            { z: 30, x: 7, level: 1, more: true, climb: true },
+            { z: 30, x: -10.6, level: 2, more: true, climb: true },
+            { z: 45, x: 10.6, level: 2, more: true, climb: true },
+            { z: 56, x: 16, level: 0, more: true },
+            { z: 75, x: -17, level: 3, super: true },
+        ],
+        blocks: [
+            { x: -7, z: 29, w: 4, d: 30, h: 2.9, kind: 'ridge' },
+            { x: 7, z: 37, w: 4, d: 30, h: 2.9, kind: 'ridge' },
+            { x: -10.6, z: 30, w: 2, d: 2, h: 5.4, kind: 'spire' },
+            { x: 10.6, z: 45, w: 2, d: 2, h: 5.6, kind: 'spire' },
+        ],
+        water: [{ x: -16, z: 19, w: 8, d: 10 }],
+        lava: [{ x: -4, z: 68, w: 2.6, d: 1.8 }, { x: 4, z: 71, w: 2.4, d: 1.6 }, { x: -10, z: 72, w: 2.4, d: 1.6 }],
+        groves: [
+            { x0: 11, x1: 21, z0: 3, z1: 14, count: 6 }, { x0: -21, x1: -12, z0: 56, z1: 70, count: 5 },
+            { x0: 11, x1: 21, z0: 48, z1: 60, count: 3 }, { x0: -3.5, x1: 3.5, z0: 40, z1: 58, count: 3, rocks: true },
+            { x0: -21, x1: -12, z0: 3, z1: 12, count: 3, rocks: true }, { x0: 11, x1: 21, z0: 28, z1: 40, count: 2 },
+        ],
+    }),
+    // (The volcano, longest and widest: rivers of lava across half the lane to jump, a plateau in the middle with an
+    // obsidian spire on it (an egg 5 m up), an obsidian ridge on the right with its own spire; burnt trees, ash boulders.)
+    volcano: bigPlan({
+        length: 84, width: 48, side: -1, extra: 0.45, course: { x: 16, z: 10 }, tower: { x: -16, z: 34 }, seed: 53,
+        nests: [
+            { z: 7, x: 6, level: 0 },
+            { z: 14, x: -12, level: 1, intro: true },
+            { z: 72.2, x: -19, level: 2, raised: true },
+            { z: 30, x: 12, level: 0, more: true },
+            { z: 46, x: -14, level: 1, more: true },
+            { z: 34, x: -3, level: 1, more: true, climb: true },
+            { z: 42, x: 3, level: 2, more: true, climb: true },
+            { z: 63, x: 16, level: 2, more: true, climb: true },
+            { z: 63, x: 8.4, level: 2, more: true, climb: true },
+            { z: 44, x: 20, level: 0, more: true },
+            { z: 82, x: 20, level: 3, super: true },
+        ],
+        blocks: [
+            { x: 0, z: 38, w: 12, d: 16, h: 2.4, kind: 'ridge' },
+            { x: 3, z: 42, w: 2, d: 2, h: 5.2, kind: 'spire' },
+            { x: 16, z: 63, w: 12, d: 6, h: 3, kind: 'ridge' },
+            { x: 8.4, z: 63, w: 2, d: 2, h: 5.8, kind: 'spire' },
+        ],
+        lava: [
+            { x: -16, z: 22, w: 15.5, d: 2.2 }, { x: 15.5, z: 52, w: 15, d: 2.2 },
+            { x: 0, z: 76, w: 12, d: 2 }, { x: 6, z: 80, w: 2.4, d: 1.6 }, { x: -8, z: 80.5, w: 2.6, d: 1.8 },
+        ],
+        groves: [
+            { x0: -23, x1: -9, z0: 2, z1: 11, count: 5 }, { x0: 8, x1: 23, z0: 24, z1: 40, count: 5 },
+            { x0: -23, x1: -9, z0: 50, z1: 66, count: 5 }, { x0: -6, x1: 6, z0: 52, z1: 70, count: 3, rocks: true },
+            { x0: 3, x1: 12, z0: 2, z1: 20, count: 3, rocks: true }, { x0: -23, x1: -8, z0: 25, z1: 31, count: 2, rocks: true },
+        ],
+    }),
 };
 RUN.nests = BIOME_PLANS.meadow.nests;
-for (const [id, plan] of Object.entries(BIOME_PLANS)) RUN.layout[id] = { blocks: plan.blocks, lava: plan.lava };
+for (const [id, plan] of Object.entries(BIOME_PLANS)) RUN.layout[id] = { blocks: plan.blocks, lava: plan.lava, water: plan.water, props: plan.props };
 
 /** A biome's plan (an unknown one: the meadow's). */
 export const planFor = (biome: string): BiomePlan => BIOME_PLANS[biome] ?? BIOME_PLANS.meadow;
-/** The steps up to a biome's top nest, on its side: [x from, x to, height]. */
-export const stepsFor = (side: 1 | -1): [number, number, number][] =>
-    RUN.steps.map(([x0, x1, h]) => (side > 0 ? [x0, x1, h] : [-x1, -x0, h]) as [number, number, number]);
+/** The steps up to a biome's top nest, on its side (`shift` m further out: a wide biome's), [x from, x to, height]. */
+export function stepsFor(side: 1 | -1, shift = 0): [number, number, number][] {
+    return RUN.steps.map(([x0, x1, h]) => (side > 0 ? [x0 + shift, x1 + shift, h] : [-x1 - shift, -x0 - shift, h]) as [number, number, number]);
+}
 /** Where each biome of `ids` starts down Egg Run's lane and how long it is (each its plan's length, a lava gap between). */
 export function laneSpans(ids: readonly string[]): { id: string; start: number; length: number }[] {
     let z = RUN.lane.start;

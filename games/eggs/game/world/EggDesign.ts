@@ -16,7 +16,9 @@ export const RARITY_COLORS: Record<Rarity, string> = {
 };
 
 /** Each biome's two patterns (by its place in the lane); past the list, round again. */
-const PATTERNS: EggPattern[][] = [['spots', 'hearts'], ['zigzag', 'stripes'], ['stars', 'diamonds']];
+const PATTERNS: EggPattern[][] = [['spots', 'hearts'], ['zigzag', 'stripes'], ['stars', 'diamonds'],
+    // (phase4's lagoon, desert, glacier, volcano: the same shapes, paired anew.)
+    ['hearts', 'zigzag'], ['diamonds', 'spots'], ['stars', 'stripes'], ['zigzag', 'hearts']];
 
 /** The shapes' colours, one per species of a biome in order (they all read on every rarity colour). */
 const ACCENTS = ['#ffffff', '#ffe94d', '#ff6fb1', '#ff8f3a', '#7ff3ff', '#2b2d6b', '#5b2a12', '#c9ff5c'];

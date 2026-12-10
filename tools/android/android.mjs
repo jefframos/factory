@@ -26,6 +26,8 @@ const root = process.cwd();
 const GAME = dotenv.config().parsed?.GAME ?? process.env.GAME;
 const args = process.argv.slice(2);
 const flags = new Set(args);
+const adsMode = flags.has('--aab-test') ? 'test' : flags.has('--aab-live') ? 'live' : undefined;
+if (flags.has('--aab-test') && flags.has('--aab-live')) throw new Error('Choose either a test-ads or live-ads AAB.');
 const target = args.includes('--target') ? args[args.indexOf('--target') + 1] : null;
 const tools = findTools();
 const env = toolEnv(tools);
@@ -48,12 +50,40 @@ if (!fs.existsSync(resolve(app, 'android'))) fail(`native/${GAME}/android is mis
 
 // 1. The web part, built for the app. A debug build (run / APK / Android Studio) uses RevenueCat's Test Store key
 // (`iap.revenuecatTest`); the AAB never does (the SDK crashes a release build that has one): it uses the goog_ key.
-const release = flags.has('--aab');
-run('npx vite build', root, { ...env, VITE_PLATFORM: 'android', VITE_IAP_TEST: release ? '' : '1' });
-
-// 2. AdMob's app id into the Android project.
+const release = flags.has('--aab') || !!adsMode;
+const gradleFile = resolve(app, 'android/app/build.gradle');
 const config = JSON.parse(fs.readFileSync(resolve(root, 'games', GAME, 'platforms.config.json'), 'utf8'));
 const admob = config.android?.admob ?? {};
+const iap = config.android?.iap ?? {};
+if (release && iap.revenuecat?.startsWith('test_')) fail('iap.revenuecat is a Test Store key: a release build with one crashes. Put the goog_ key there.');
+if (adsMode === 'live' && (config.android?.enableAds === false || !/^ca-app-pub-\d+~\d+$/.test(admob.appId ?? '') ||
+    !['interstitial', 'rewarded'].every((kind) => /^ca-app-pub-\d+\/\d+$/.test(admob[kind] ?? '')))) {
+    fail('Live ads need ads enabled, a valid AdMob app ID, and both interstitial and rewarded unit IDs.');
+}
+let bundleVersionCode;
+if (adsMode) {
+    if (!tools.java || !tools.sdk) fail('Install Android Studio and the Android SDK before building an AAB.');
+    if (!fs.existsSync(resolve(app, 'android/keystore.properties'))) fail('No upload key: set or create one in the Android panel (npm run android > Keys).');
+    const gradle = fs.readFileSync(gradleFile, 'utf8');
+    const code = gradle.match(/\bversionCode\s+(\d+)/);
+    const name = gradle.match(/\bversionName\s+"([^"]+)"/);
+    if (!code || !name) fail('Could not find versionCode and versionName in the Android build.gradle.');
+    bundleVersionCode = Number(code[1]) + 1;
+    if (!Number.isSafeInteger(bundleVersionCode) || bundleVersionCode > 2100000000) fail('Android versionCode cannot be incremented.');
+    let versionName = name[1];
+    if (adsMode === 'live') {
+        if (!/^\d+(?:\.\d+){0,2}$/.test(versionName)) fail('Set a numeric version name such as 1.0.0 before building a live AAB.');
+        const parts = versionName.split('.').map(Number);
+        while (parts.length < 3) parts.push(0);
+        parts[2]++;
+        versionName = parts.join('.');
+    }
+    fs.writeFileSync(gradleFile, gradle.replace(code[0], `versionCode ${bundleVersionCode}`).replace(name[0], `versionName "${versionName}"`));
+    console.log(`[android] Reserved version ${versionName} (${bundleVersionCode}); verify this code is higher than every Play upload.`);
+}
+run('npx vite build', root, { ...env, VITE_PLATFORM: 'android', VITE_IAP_TEST: release ? '' : '1', VITE_ANDROID_ADS_MODE: adsMode ?? '' });
+
+// 2. AdMob's app id into the Android project.
 const appId = admob.appId || SAMPLE_APP_ID;
 const strings = resolve(app, 'android/app/src/main/res/values/strings.xml');
 let xml = fs.readFileSync(strings, 'utf8');
@@ -63,11 +93,10 @@ xml = /<string name="admob_app_id">[^<]*<\/string>/.test(xml)
     : xml.replace('</resources>', `    ${line}\n</resources>`);
 fs.writeFileSync(strings, xml);
 const units = ['interstitial', 'rewarded'].filter((kind) => admob[kind]);
-console.log(`\n[android] AdMob: ${admob.appId ? 'app id set' : 'no app id (Google sample)'}; real ${units.length ? units.join(' + ') : 'none'}, the rest mocked${admob.test ? '; test ads' : ''}`);
-const iap = config.android?.iap ?? {};
+const testAds = adsMode ? adsMode === 'test' : !!admob.test;
+console.log(`\n[android] AdMob: ${admob.appId ? 'app id set' : 'no app id (Google sample)'}; real ${units.length ? units.join(' + ') : 'none'}, the rest mocked; ${testAds ? 'test ads' : 'LIVE ads'}`);
 const iapKey = release ? iap.revenuecat : iap.revenuecatTest;
 console.log(`[android] Purchases: ${iapKey ? `RevenueCat ${release ? 'Google Play (goog_)' : 'Test Store (test_): simulated purchases'}` : `mocked (no ${release ? 'revenuecat' : 'revenuecatTest'} key)`}`);
-if (release && iap.revenuecat?.startsWith('test_')) fail('iap.revenuecat is a Test Store key: a release build with one crashes. Put the goog_ key there.');
 
 // 3. The game's icon and splash (games/<GAME>/icon/icon.png) over Capacitor's.
 await makeIcons(root, GAME);
@@ -110,12 +139,19 @@ if (flags.has('--apk')) {
     gradle('assembleDebug');
     console.log(`\n[android] APK: native/${GAME}/android/app/build/outputs/apk/debug/app-debug.apk`);
 }
-if (flags.has('--aab')) {
+if (release) {
     // Google Play's: signed with the upload key (keystore.properties, from the panel's Keys).
     needJava();
     if (!fs.existsSync(resolve(app, 'android/keystore.properties'))) fail('No upload key: set or create one in the Android panel (npm run android > Keys), then build again.');
-    if (admob.test) console.log('\n[android] note: AdMob test ads are on (fine for internal testing; turn them off for the real release)');
+    if (testAds) console.log('\n[android] note: AdMob test ads are on (fine for internal testing; turn them off for the real release)');
     gradle('bundleRelease');
-    console.log(`\n[android] AAB: native/${GAME}/android/app/build/outputs/bundle/release/app-release.aab`);
+    const bundle = resolve(app, 'android/app/build/outputs/bundle/release/app-release.aab');
+    const archive = resolve(app, 'android/app/build/outputs/play-bundles');
+    const output = adsMode ? resolve(archive, `app-${adsMode}-ads-v${bundleVersionCode}.aab`) : bundle;
+    if (adsMode) {
+        fs.mkdirSync(archive, { recursive: true });
+        fs.copyFileSync(bundle, output);
+    }
+    console.log(`\n[android] AAB: ${output}`);
 }
 console.log('\n[android] done');

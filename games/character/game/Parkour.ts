@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { disposeObject } from '../packs/runtime';
 import type { Collider, PhysicsWorld } from './Physics';
+import { makeSignPlate } from '../level/SignPlate';
 
 /** A platform that follows `path(time)` (its centre), carrying whoever stands on it (FreeController's support collider). */
 export interface MovingPlatform {
@@ -165,26 +166,8 @@ export class Parkour {
 
     /** A sign facing +Z (turned by `rotation`). */
     public sign(text: string, x: number, y: number, z: number, rotation = 0, width = 2.4): THREE.Mesh {
-        const canvas = document.createElement('canvas');
-        canvas.width = 512;
-        canvas.height = 128;
-        const context = canvas.getContext('2d');
-        if (!context) throw new Error('2D canvas is unavailable for parkour signs');
-        context.fillStyle = 'rgba(23, 37, 61, 0.85)';
-        context.beginPath();
-        context.roundRect(4, 4, 504, 120, 28);
-        context.fill();
-        context.fillStyle = '#fff6de';
-        context.font = 'bold 64px system-ui, sans-serif';
-        context.textAlign = 'center';
-        context.textBaseline = 'middle';
-        context.fillText(text, 256, 68, 480);
-        const texture = new THREE.CanvasTexture(canvas);
-        texture.colorSpace = THREE.SRGBColorSpace;
-        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, width / 4),
-            new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide }));
-        mesh.position.set(x, y, z);
-        mesh.rotation.y = rotation;
+        // (`width` was the plate's fixed width: now its height is a quarter of it, and it is as wide as its text.)
+        const mesh = makeSignPlate(text, x, y, z, rotation, width / 4);
         this.group.add(mesh);
         return mesh;
     }

@@ -5,9 +5,9 @@
 // dependencies to begin with (just three.js's own FBX/GLTF loaders), so it
 // drops in unchanged.
 
+import { createGLTFLoader } from 'core/three/GLTFLoaders';
 import * as THREE from 'three';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader';
 import AnimatorBoard from './AnimationBoard';
 import { loadCompressedFile, releaseObjectURL } from '../../utils/GzipLoader';
 import { filterClipToBones, UPPER_BODY_BONES } from './BoneMask';
@@ -87,7 +87,7 @@ export default class AnimatorController {
                     }
                     clip = animObject.animations[0];
                 } else if (extension === 'glb' || extension === 'gltf') {
-                    const gltfLoader = new GLTFLoader();
+                    const gltfLoader = createGLTFLoader(); // (decodes meshopt: npm run models compresses every model)
                     const gltf = await gltfLoader.loadAsync(resolvedUrl);
                     if (!gltf.animations || gltf.animations.length === 0) {
                         console.error('No animations found in the GLTF file.');

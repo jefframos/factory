@@ -15,6 +15,9 @@ export interface AudioChannelsOptions {
     storage: Pick<Storage, 'getItem' | 'setItem'>;
     storageKey: string;
     music?: AudioClip;
+    /** The music isn't fetched before this settles (e.g. the game loaded and playing a moment): a soundtrack is a
+     *  megabyte or more, never in the way of the game's own loading. Without it: at the first gesture. */
+    musicAfter?: Promise<unknown>;
     sounds: Record<string, AudioClip>;
     report(error: unknown): void;
 }
@@ -26,12 +29,15 @@ export class AudioChannels implements AudioSettings {
     private musicEnabled: boolean;
     private sfxEnabled: boolean;
     private started = false;
+    private musicReady: boolean;
     private disposed = false;
     private readonly blockers = new Set<string>();
 
     public constructor(private readonly options: AudioChannelsOptions) {
         this.musicEnabled = options.storage.getItem(`${options.storageKey}.music`) !== 'off';
         this.sfxEnabled = options.storage.getItem(`${options.storageKey}.sfx`) !== 'off';
+        this.musicReady = !options.musicAfter;
+        options.musicAfter?.then(() => { this.musicReady = true; this.sync(); }, (error: unknown) => { this.musicReady = true; options.report(error); this.sync(); });
     }
 
     public get musicOn(): boolean { return this.musicEnabled; }
@@ -41,9 +47,6 @@ export class AudioChannels implements AudioSettings {
     public start(): void {
         if (this.disposed) return;
         this.started = true;
-        if (!this.music && this.options.music) {
-            this.music = this.load('music', this.options.music, true);
-        }
         this.sync();
     }
 
@@ -83,7 +86,13 @@ export class AudioChannels implements AudioSettings {
     }
 
     private sync(): void {
-        if (this.disposed || !this.music) return;
+        if (this.disposed) return;
+        // (Fetched only once it's wanted: started, on, nothing blocking, and past musicAfter. Muted players never
+        // download it.)
+        if (!this.music) {
+            if (!this.options.music || !this.started || !this.musicReady || !this.musicEnabled || this.blockers.size) return;
+            this.music = this.load('music', this.options.music, true);
+        }
         if (!this.musicEnabled || this.blockers.size || !this.started) this.music.pause();
         else if (!this.music.playing()) this.music.play();
     }

@@ -26,11 +26,24 @@ interface EditorHost {
     status(message: string): void;
 }
 
+/** The tag for a control's type (a stand-in when the page has no authoring panel). */
+const TAGS = new Map<unknown, string>([[HTMLSelectElement, 'select'], [HTMLInputElement, 'input'], [HTMLButtonElement, 'button'],
+    [HTMLFieldSetElement, 'fieldset'], [HTMLParagraphElement, 'p'], [HTMLOutputElement, 'output'], [HTMLAnchorElement, 'a']]);
+
+/**
+ * A control of the authoring panel (tools.html: the Tool Studio). A page without the panel (the gym: equipment only)
+ * gets a detached stand-in, so the editor runs headless there: it equips and uses items, nothing to fit or save.
+ */
 function element<T extends HTMLElement>(id: string, type: { new(): T }): T {
     const found = document.getElementById(id);
-    if (!(found instanceof type)) throw new Error(`Missing item editor element: ${id}`);
-    return found;
+    if (found instanceof type) return found;
+    if (found) throw new Error(`Item editor element ${id} is the wrong kind`);
+    const standIn = standIns.get(id) ?? document.createElement(TAGS.get(type) ?? 'div');
+    if (!(standIn instanceof type)) throw new Error(`Missing item editor element: ${id}`);
+    standIns.set(id, standIn);
+    return standIn;
 }
+const standIns = new Map<string, HTMLElement>();
 
 export class ItemEditor {
     private readonly preview: WeaponPreview;
@@ -97,7 +110,7 @@ export class ItemEditor {
 
     public get frozen(): boolean { return this.freeze.checked || this.gizmo.dragging; }
     public get dragging(): boolean { return this.gizmo.dragging; }
-    public get playbackRate(): number { return Number(element('item-preview-speed', HTMLSelectElement).value); }
+    public get playbackRate(): number { return Number(element('item-preview-speed', HTMLSelectElement).value) || 1; }
     private get selected(): ItemDefinition | undefined { return this.items.get(this.select.value); }
     private get editTarget(): THREE.Object3D | undefined {
         return this.fitTarget.value === 'trail' ? this.trail.emitter
@@ -251,6 +264,9 @@ export class ItemEditor {
             this.authoringAvailable = snapshot.authoring;
             element('item-preview-notice', HTMLParagraphElement).hidden = snapshot.authoring;
             this.snapshot = snapshot;
+            // (Empty hands first: the gym's stand-in list has no options of its own, and without this one a select
+            // set to 'none' falls back to its first item, so dropping the first catalog item re-equipped it.)
+            if (![...this.select.options].some((option) => option.value === 'none')) this.select.add(new Option('Empty hands', 'none'), 0);
             for (const item of snapshot.catalog.items) {
                 this.items.set(item.id, parseItem(item));
                 this.select.add(new Option(item.label, item.id));
@@ -402,6 +418,25 @@ export class ItemEditor {
             return false;
         } finally {
             if (token === this.token) this.equipping = false;
+        }
+    }
+
+    private stowed = false;
+    /** Put away (driving a vehicle): the item hidden, the hands free (no stance, not aiming); back in hand when false. */
+    public setStowed(stowed: boolean): void {
+        if (stowed === this.stowed) return;
+        this.stowed = stowed;
+        const character = this.host.character();
+        const item = this.selected;
+        if (this.preview.target) this.preview.target.visible = !stowed;
+        this.trail.clear();
+        if (stowed) {
+            character?.cancelAction();
+            character?.setArmed(false);
+            character?.setSwingStance(undefined);
+        } else if (item) {
+            character?.setArmed(item.hold === 'aim');
+            this.applyStance(item);
         }
     }
 

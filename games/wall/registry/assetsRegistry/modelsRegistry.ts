@@ -16,6 +16,14 @@ const CrewBeaver = {
   nodes: {}
 } as const;
 
+const CrewBunny = {
+  id: 'bunny',
+  path: 'crew/bunny',
+  fullPath: 'wall/models/crew/bunny.glb',
+  format: 'glb',
+  nodes: {}
+} as const;
+
 const CrewChick = {
   id: 'chick',
   path: 'crew/chick',
@@ -36,6 +44,14 @@ const CrewElephant = {
   id: 'elephant',
   path: 'crew/elephant',
   fullPath: 'wall/models/crew/elephant.glb',
+  format: 'glb',
+  nodes: {}
+} as const;
+
+const CrewFox = {
+  id: 'fox',
+  path: 'crew/fox',
+  fullPath: 'wall/models/crew/fox.glb',
   format: 'glb',
   nodes: {}
 } as const;
@@ -104,10 +120,26 @@ const CrewPanda = {
   nodes: {}
 } as const;
 
+const CrewParrot = {
+  id: 'parrot',
+  path: 'crew/parrot',
+  fullPath: 'wall/models/crew/parrot.glb',
+  format: 'glb',
+  nodes: {}
+} as const;
+
 const CrewPolar = {
   id: 'polar',
   path: 'crew/polar',
   fullPath: 'wall/models/crew/polar.glb',
+  format: 'glb',
+  nodes: {}
+} as const;
+
+const CrewTiger = {
+  id: 'tiger',
+  path: 'crew/tiger',
+  fullPath: 'wall/models/crew/tiger.glb',
   format: 'glb',
   nodes: {}
 } as const;
@@ -341,9 +373,11 @@ const PlayerWarhammer = {
 export const MODELS = {
   Crew: {
     Beaver: CrewBeaver,
+    Bunny: CrewBunny,
     Chick: CrewChick,
     Cow: CrewCow,
     Elephant: CrewElephant,
+    Fox: CrewFox,
     Giraffe: CrewGiraffe,
     HatCrown: CrewHatCrown,
     HatHard: CrewHatHard,
@@ -352,7 +386,9 @@ export const MODELS = {
     Lion: CrewLion,
     Monkey: CrewMonkey,
     Panda: CrewPanda,
-    Polar: CrewPolar
+    Parrot: CrewParrot,
+    Polar: CrewPolar,
+    Tiger: CrewTiger
   },
   Dungeon: {
     Axe: DungeonAxe,

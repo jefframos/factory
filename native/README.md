@@ -88,9 +88,15 @@ the AdMob ids, the **upload key**, the RevenueCat key (empty: purchases mocked),
 1. **Upload key**, once: *Create a key* (Java's keytool makes `<game>-upload.jks`, alias `upload`) or *Use one I have*. It's
    written to `native/<game>/android/keystore.properties`, which git ignores; the key file goes outside the repo. **Back the
    .jks and its password up.**
-2. **Build AAB (Google Play)**, or `npm run android:aab`: the signed bundle at
-   `native/<game>/android/app/build/outputs/bundle/release/app-release.aab` (Show in folder).
-3. Before each upload: version code +1 (Package), AdMob test ads off for a real release.
+2. **Build test-ads AAB** for Play testing, or **Build live-ads AAB** for a release with live AdMob ads. Both use Google Play
+  Billing, reserve a new version code, and keep separate versioned files under `native/<game>/android/app/build/outputs/play-bundles/`.
+  The live build also increases the version name's patch number (for example, 1.0 becomes 1.0.1); the test build keeps it.
+  A failed or stopped build can still reserve its version code. Ensure the starting version code in Package is at least
+  the highest code already uploaded to Play; Play does not report that value to this panel.
+3. The **Test ads** checkbox controls Run and APK builds. The two AAB buttons choose their own ad mode without changing it.
+  Never click your own live ads. Verify consent and ad readiness before a production release.
+
+The legacy `npm run android:aab` command still uses the saved Test ads setting and the current version without incrementing it.
 
 ## Before the store (not needed to play)
 

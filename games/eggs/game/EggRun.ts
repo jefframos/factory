@@ -159,6 +159,8 @@ const held = new THREE.Vector3();
 
 export class EggRun {
     public readonly group = new THREE.Group();
+    /** The dev panel's Cheats: every biome's nests and guardians live (locked or not), and no catch or lava. */
+    public readonly cheats = { openAll: false, god: false };
     /** The bin (RUN.bin): the can and its spot. */
     private readonly bin = new THREE.Group();
     private readonly nests: Nest[] = [];
@@ -204,7 +206,7 @@ export class EggRun {
         const wanted = (n: { more?: boolean; super?: boolean }) => (!n.more || preset.extraNests) && (!n.super || preset.superEgg);
         for (const strip of world.strips) {
             // (Each biome its own layout: BIOME_PLANS.)
-            const plan = planFor(strip.biome.id), foot = stepsFor(plan.side)[0];
+            const plan = planFor(strip.biome.id), foot = stepsFor(plan.side, plan.stepsShift)[0];
             for (const spec of plan.nests.filter(wanted)) {
                 const { share, x, level } = spec;
                 const z = strip.start + share * (strip.end - strip.start);
@@ -490,7 +492,7 @@ export class EggRun {
     }
 
     public update(delta: number): void {
-        const open = this.sanctuary.save.unlocked;
+        const open = this.cheats.openAll ? this.world.strips.map(s => s.biome.id) : this.sanctuary.save.unlocked;
         const player = this.host.player();
         const spot = this.bin.getObjectByName('BinSpot');
         if (spot) spot.visible = !!this.carried;
@@ -506,7 +508,7 @@ export class EggRun {
         // (The last spot on the ground well clear of any lava: where lava puts a learner back.)
         if (player.y <= 0.35 && !this.world.inLava(player, -0.9)) this.lastSafe.copy(player);
         // (Into a lava pool: home, as caught; the egg back in its nest. Safe while learning: back on the ground beside it.)
-        if (this.world.inLava(player)) {
+        if (this.world.inLava(player) && !this.cheats.god) {
             // (The lava gap before a biome counts as that biome's: crossing into a new one is part of learning it.)
             const strip = this.world.stripAt(player.z), ahead = this.world.stripAt(player.z + RUN.gap.depth + 0.5);
             if (this.safeIn(strip) || this.safeIn(ahead)) {
@@ -697,6 +699,8 @@ export class EggRun {
 
     /** A guardian reached the player: caught, or (safe while learning) it gives up and rests. */
     private touched(g: Guardian): void {
+        // (The dev panel's god mode: it just gives up.)
+        if (this.cheats.god) { this.giveUp(g); g.rest = 2; return; }
         if (!this.safeIn(g.strip)) { this.caught(g); return; }
         this.host.chase(g.strip.biome.id, 'escape', g.intro, g.rage);
         this.giveUp(g);
@@ -851,7 +855,7 @@ export class EggRun {
 
     /** Never out of its biome, never through the lane's fences, never into the steps: pushed out the nearest side. */
     private keepIn(p: THREE.Vector3, strip: BiomeStrip): void {
-        const half = this.world.lane.width / 2 - 1;
+        const half = this.world.halfAt(THREE.MathUtils.clamp(p.z, strip.start + 0.8, strip.end - 0.8)) - 1;
         p.x = THREE.MathUtils.clamp(p.x, -half, half);
         p.z = THREE.MathUtils.clamp(p.z, strip.start + 0.8, strip.end - 0.8);
         const pad = 0.9;
@@ -953,7 +957,8 @@ export class EggRun {
      * loads mid-chase); called after the first frame and again when a biome opens. Later biomes' wait till then.
      */
     public loadGuardians(): Promise<void> {
-        const reach = this.sanctuary.save.unlocked.length + 1;
+        // (With the debug cheat opening every biome: every guardian.)
+        const reach = this.cheats.openAll ? Infinity : this.sanctuary.save.unlocked.length + 1;
         for (const g of this.guardians) {
             if (this.sanctuary.balance.biomes.findIndex(b => b.id === g.strip.biome.id) >= reach) continue;
             this.guardianChain = this.guardianChain.then(() => this.loadGuardian(g));

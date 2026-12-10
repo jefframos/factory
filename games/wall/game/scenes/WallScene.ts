@@ -9,41 +9,41 @@
 //
 // Any tap does something: through a hole, the nearest cell. Two fingers are two punches.
 
-import { SUPER_SWORD, SuperSword } from '../data/SuperSword';
-import * as PIXI from 'pixi.js';
-import * as THREE from 'three';
-import gsap from 'gsap';
+import { DebugOverlay } from 'core/debug/DebugOverlay';
 import { Game } from 'core/Game';
-import ModelLoaderManager from 'core/three/ModelLoaderManager';
-import { createGLTFLoader } from 'core/three/GLTFLoaders';
+import PlatformHandler from 'core/platforms/PlatformHandler';
 import SetupThree from 'core/scene/SetupThree';
 import { ThreeScene } from 'core/scene/ThreeScene';
-import { DebugOverlay } from 'core/debug/DebugOverlay';
-import PlatformHandler from 'core/platforms/PlatformHandler';
-import { WallAudio } from '../audio/WallAudio';
+import { createGLTFLoader } from 'core/three/GLTFLoaders';
+import ModelLoaderManager from 'core/three/ModelLoaderManager';
+import gsap from 'gsap';
+import * as PIXI from 'pixi.js';
+import * as THREE from 'three';
 import { Gameplay, INTERSTITIALS } from '../ads/Gameplay';
-import { WHEEL } from '../ui/WallWheel';
 import { WallAnalytics } from '../analytics/WallAnalytics';
+import { WallAudio } from '../audio/WallAudio';
 import { buildEffectsPanel, fx } from '../config/Effects';
 import { Crew } from '../crew/Crew';
-import { AUTO, HOLD, RANKS, fightGems, BoostDef, CAMERA, CASH, FLOATING, CREW, CREW_ROWS, CrewDef, TOOL_TYPES, POWERS, WALL, WEAK, ENEMIES, bossAt, bossKind, bossNumber, bossWall, enemiesOn, enemyModels, fightAt, fightModels, hitNumber, isBossWall, short, switchEnemies, toolAt, toolGrade, gradeColor, gradedName, toolsAfter, toolsUpTo, medalsOf, punchMult, REWIND, roomAt, wallAt } from '../data/WallConfig';
 import { wornLook } from '../data/Looks';
 import { ModelQueue, ModelWant } from '../data/ModelQueue';
-import { WallProgress } from '../data/WallProgress';
-import { Hands, ToolLook } from '../player/Hands';
-import { TRAY_TOP } from '../ui/Tray';
 import { Powers } from '../data/Powers';
-import { flashRim, setRim, updateRim } from '../player/Rim';
-import { TapMarks } from '../enemies/TapMarks';
-import { FloaterKind } from '../ui/Floater';
-import { BAR_FOOT, WallHud } from '../ui/WallHud';
+import { SUPER_SWORD, SuperSword } from '../data/SuperSword';
+import { AUTO, BoostDef, CAMERA, CASH, CREW, CREW_ROWS, CrewDef, ENEMIES, FLOATING, HOLD, POWERS, RANKS, REWIND, TOOL_TYPES, WALL, WEAK, bossAt, bossKind, bossNumber, bossWall, enemiesOn, enemyModels, fightAt, fightGems, fightModels, gradeColor, gradedName, hitNumber, isBossWall, medalsOf, punchMult, roomAt, short, switchEnemies, toolAt, toolGrade, toolsAfter, toolsUpTo, wallAt } from '../data/WallConfig';
+import { WallProgress } from '../data/WallProgress';
 import { Enemies, Enemy } from '../enemies/Enemies';
 import { Fight } from '../enemies/Fight';
+import { TapMarks } from '../enemies/TapMarks';
+import { Hands, ToolLook } from '../player/Hands';
+import { flashRim, setRim, updateRim } from '../player/Rim';
+import { FloaterKind } from '../ui/Floater';
+import { TRAY_TOP } from '../ui/Tray';
+import { BAR_FOOT, WallHud } from '../ui/WallHud';
+import { WHEEL } from '../ui/WallWheel';
 import { Debris } from '../wall/Debris';
-import { Bite, Cell, VoxelWall } from '../wall/VoxelWall';
+import { Dungeon } from '../wall/Dungeon';
 import { HitMark } from '../wall/HitMark';
 import { Tunnel, WALL_HEIGHT, WALL_WIDTH } from '../wall/Tunnel';
-import { Dungeon } from '../wall/Dungeon';
+import { Bite, Cell, VoxelWall } from '../wall/VoxelWall';
 import { WeakSpot } from '../wall/WeakSpot';
 
 const MODELS = './wall/models/player/';
@@ -555,9 +555,11 @@ export default class WallScene extends ThreeScene {
         this.hud.setShare(1);
         this.tunnel.setRoom(roomAt(WallProgress.wall));
         this.takeMedal();
-        this.between = gsap.to(this, { walked: 1, duration: ADVANCE.seconds, ease: 'power2.inOut', onComplete: () => {
-            if (!this.destroyed_) this.arrive();
-        } });
+        this.between = gsap.to(this, {
+            walked: 1, duration: ADVANCE.seconds, ease: 'power2.inOut', onComplete: () => {
+                if (!this.destroyed_) this.arrive();
+            }
+        });
     }
 
     /** The medal that was behind the wall flies to where they're counted. */
@@ -643,15 +645,23 @@ export default class WallScene extends ThreeScene {
         if (this.between?.isActive()) this.between.timeScale(rushing ? HOLD.rush : 1);
         if (!HOLD.on) return;
         if ((this.phase !== 'playing' && this.phase !== 'fighting') || this.hud.busy) return;
-        const rate = WallProgress.holdRate;
+        const held = this.held;
+        if (held) held.for += delta;
+        const holding = this.hud.holdButton.holding || (!!held && held.for >= HOLD.after);
+        const rate = WallProgress.holdRateWhile(holding);
         // The button, low on the right (from the first rewind on): where AUTO would hit, and the way between walls hurried.
         if (this.hud.holdButton.pressed && WallProgress.holdButton) {
             this.holdButtonIn -= delta;
             if (this.holdButtonIn > 0) return;
             this.holdButtonIn = 1 / rate;
+            WallAnalytics.step('first-hold');
+            if (held && held.for >= HOLD.after) {
+                this.punchAt(held.x, held.y);
+                this.idleFor = 0;
+                return;
+            }
             const at = this.autoTarget(new THREE.Vector3());
             if (!at) return;
-            WallAnalytics.step('first-hold');
             this.threeCamera.updateMatrixWorld();
             at.project(this.threeCamera);
             this.started = true;
@@ -661,9 +671,7 @@ export default class WallScene extends ThreeScene {
         }
         this.holdButtonIn = 0;
         // A finger kept down on the wall, from the start: where it is.
-        const held = this.held;
         if (!held) return;
-        held.for += delta;
         if (held.for < HOLD.after) return;
         held.next -= delta;
         if (held.next > 0) return;
@@ -1202,7 +1210,7 @@ export default class WallScene extends ThreeScene {
         const crew = (there: (def: CrewDef) => boolean) => CREW.filter(there).map(({ id }) => this.crewWant(id));
         // (The ranks' hats that are worn.)
         const hats = RANKS.hats.map((_, i) => i + 1).filter((rank) => CREW.some((def) => WallProgress.rankOf(def.id) >= rank)).map((rank) => this.hatWant(rank));
-        const wants = [...this.modelsInSight(), ...crew((def) => WallProgress.owned(def.id) > 0), ...hats];
+        const wants = [...this.modelsInSight(), ...crew((def) => this.crew.previewAll || WallProgress.owned(def.id) > 0), ...hats];
         if (!this.begun) return wants;
         const fights: string[][] = [];
         for (let n = wall; n <= wall + MODELS_AHEAD.walls && fights.length < MODELS_AHEAD.fights; n++) {
@@ -1496,6 +1504,15 @@ export default class WallScene extends ThreeScene {
         panel.slider(SUPER_SWORD, 'cooldown', 5, 300, 5, 'Holo katana: cooldown (s)');
         panel.slider(SUPER_SWORD, 'fromWall', 1, 40, 1, 'Holo katana: from wall');
         panel.button('KATANA READY NOW', () => SuperSword.ready());
+        panel.toggle(this.crew, 'previewAll', {
+            label: 'Preview all animals', persist: false, onChange: (on) => {
+                this.crew.refresh(true);
+                this.hud.crewPanel.setPreviewAll(on);
+                this.modelsWait = 0;
+                if (on && !this.hud.busy) this.hud.crewPanel.setOpen(true);
+            }
+        });
+        panel.button('SHOW AD-FREE OFFER', () => this.hud.rewindPopup.showAdFreePreview());
         panel.toggle(WHEEL, 'on', { label: 'Lucky wheel' });
         panel.slider(WHEEL, 'fromWall', 1, 40, 1, 'Lucky wheel from wall');
         panel.slider(WHEEL, 'freeEvery', 10, 1800, 10, 'Lucky wheel: free spin every (s)');

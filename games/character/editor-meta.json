@@ -1,0 +1,47 @@
+{
+  "level": {
+    "levels": {
+      "gym": {
+        "selection": {
+          "list": "coursePoints",
+          "index": 5
+        },
+        "camera": {
+          "position": [
+            78.63479207041979,
+            44.719177017152475,
+            -4.4378597948560135
+          ],
+          "target": [
+            -6.147816643107854,
+            -22.06996787323914,
+            -30.58128907841185
+          ]
+        }
+      }
+    },
+    "level": "gym",
+    "tab": "level"
+  },
+  "tools": {
+    "pack": "block",
+    "motion": "0",
+    "item": "pickaxe",
+    "fitTarget": "item",
+    "speed": "1",
+    "mode": "vehicles",
+    "vehicle": "stunt-bike",
+    "camera": {
+      "position": [
+        3.0805593387525962,
+        2.2973189302194723,
+        -1.7079571873201107
+      ],
+      "target": [
+        0,
+        1,
+        0
+      ]
+    }
+  }
+}

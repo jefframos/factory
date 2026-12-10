@@ -184,6 +184,11 @@ class HudButton extends PIXI.Container {
         if (icon) this.icon.texture = this.parts.texture(icon);
     }
     public showShortcut(show: boolean): void { this.badge.visible = show; }
+    /** The icon turned (radians) and/or mirrored (an arrow pointing the other way). */
+    public turnIcon(rotation: number, mirror = false): void {
+        this.icon.rotation = rotation;
+        this.icon.scale.x = Math.abs(this.icon.scale.x) * (mirror ? -1 : 1);
+    }
     public reset(): void {
         this.pressed = false;
         this.body.scale.set(1);
@@ -207,6 +212,15 @@ export class PlayHud {
     private readonly customize: HudButton;
     private readonly customizeNotice = new PIXI.Container();
     private readonly roll: HudButton;
+    /** Driving (a vehicle): steer left / right on the left, gas and brake on the right, held. */
+    private driving = false;
+    /** Driving something that hops (a bike): the jump button stays. */
+    private hopping = false;
+    private readonly held = { left: false, right: false, gas: false, brake: false };
+    private readonly steerLeft: HudButton;
+    private readonly steerRight: HudButton;
+    private readonly gas: HudButton;
+    private readonly brake: HudButton;
     private readonly runButton: HudButton;
     private readonly settingsButton: HudButton;
     private readonly settings: HudSettings;
@@ -285,6 +299,17 @@ export class PlayHud {
         this.customize.name = 'hud-customize';
         this.roll = new HudButton(parts, 'ROLL', 'PictoIcon_Again_1', 'Blue', 104, 104, actions.roll, false, keyLabel('roll'));
         this.runButton = new HudButton(parts, 'RUN', 'PictoIcon_Boots', 'Green', 104, 104, actions.toggleRun);
+        const hold = (key: keyof PlayHud['held']) => [() => { this.held[key] = true; }, () => { this.held[key] = false; }] as const;
+        const [leftDown, leftUp] = hold('left');
+        const [rightDown, rightUp] = hold('right');
+        const [gasDown, gasUp] = hold('gas');
+        const [brakeDown, brakeUp] = hold('brake');
+        this.steerLeft = new HudButton(parts, '', 'PictoIcon_Arrow_Right_1', 'Blue', 150, 150, leftDown, false, '', leftUp);
+        this.steerLeft.turnIcon(0, true);
+        this.steerRight = new HudButton(parts, '', 'PictoIcon_Arrow_Right_1', 'Blue', 150, 150, rightDown, false, '', rightUp);
+        this.gas = new HudButton(parts, 'GAS', 'PictoIcon_Arrow_Up', 'Green', 168, 168, gasDown, false, '', gasUp);
+        this.brake = new HudButton(parts, 'BRAKE', 'PictoIcon_Arrow_Up', 'Red', 140, 140, brakeDown, false, '', brakeUp);
+        this.brake.turnIcon(Math.PI);
         this.settingsButton = new HudButton(parts, '', 'Icon_Setting', 'Blue', 96, 96,
             () => this.settings.setOpen(!this.settings.isOpen), true);
         this.settingsButton.name = 'hud-settings-button';
@@ -314,7 +339,7 @@ export class PlayHud {
         this.statusView.addChild(this.statusPlate, this.status);
         this.promptView.eventMode = this.statusView.eventMode = 'none';
         this.view.addChild(this.stick, this.jump, this.grab, this.attack, this.throwButton, this.roll, this.runButton,
-            this.promptView, this.statusView);
+            this.steerLeft, this.steerRight, this.gas, this.brake, this.promptView, this.statusView);
         this.toolbar.addChild(this.customize, this.settingsButton);
         this.app.stage.addChild(this.settings);
         const options = { signal: this.abort.signal };
@@ -334,7 +359,24 @@ export class PlayHud {
     }
 
     private buttons(): HudButton[] {
-        return [this.jump, this.grab, this.attack, this.throwButton, this.customize, this.roll, this.runButton, this.settingsButton];
+        return [this.jump, this.grab, this.attack, this.throwButton, this.customize, this.roll, this.runButton, this.settingsButton,
+            this.steerLeft, this.steerRight, this.gas, this.brake];
+    }
+
+    /** Driving a vehicle: the touch controls become a car's (steer left / right, gas, brake; GRAB gets out). */
+    public setDriving(driving: boolean, hop = false): void {
+        if (driving === this.driving && hop === this.hopping) return;
+        this.hopping = hop;
+        if (driving === this.driving) { this.lastLayout = ''; return; }
+        this.driving = driving;
+        this.clearStick();
+        for (const key of Object.keys(this.held) as (keyof PlayHud['held'])[]) this.held[key] = false;
+        for (const button of [this.steerLeft, this.steerRight, this.gas, this.brake]) button.reset();
+        this.lastLayout = '';
+    }
+    /** The held driving buttons: steer (-1 left .. 1 right), throttle (1 gas, -1 brake / reverse). */
+    public get driveInput(): { steer: number; throttle: number } {
+        return { steer: Number(this.held.right) - Number(this.held.left), throttle: Number(this.held.gas) - Number(this.held.brake) };
     }
 
     private setTouchMode(touch: boolean): void {
@@ -477,14 +519,17 @@ export class PlayHud {
         this.status.text = this.touchMode ? touchInstructions(status, action) : status;
         this.promptView.visible = !!prompt;
         this.statusView.visible = !!status;
-        this.grab.setLabel(grabbing ? 'LET GO' : 'GRAB');
-        this.stick.visible = this.touchMode;
-        this.jump.visible = this.touchMode && this.shown.jump !== false;
-        this.grab.visible = this.touchMode && this.shown.grab;
-        this.runButton.visible = this.touchMode && this.shown.run;
-        this.attack.visible = this.touchMode && !!action;
-        this.throwButton.visible = this.touchMode && canThrow && !grabbing;
-        this.roll.visible = this.touchMode && controls.canRoll && !grabbing;
+        this.grab.setLabel(this.driving ? 'GET OUT' : grabbing ? 'LET GO' : 'GRAB');
+        const walking = this.touchMode && !this.driving;
+        this.stick.visible = walking;
+        this.jump.visible = (walking || this.touchMode && this.driving && this.hopping) && this.shown.jump !== false;
+        this.jump.setLabel(this.driving ? 'HOP' : 'JUMP');
+        this.grab.visible = this.touchMode && (this.shown.grab || this.driving);
+        this.runButton.visible = walking && this.shown.run;
+        this.attack.visible = walking && !!action;
+        this.throwButton.visible = walking && canThrow && !grabbing;
+        this.roll.visible = walking && controls.canRoll && !grabbing;
+        for (const button of [this.steerLeft, this.steerRight, this.gas, this.brake]) button.visible = this.touchMode && this.driving;
         this.runButton.setLabel(controls.running ? 'RUN ON' : 'RUN');
         this.runButton.alpha = controls.running ? 1 : 0.75;
         if (action) this.attack.setLabel(action, action === 'FIRE' ? 'PictoIcon_Target'
@@ -495,7 +540,7 @@ export class PlayHud {
         const { width, height } = this.app.screen;
         const wide = this.landscape && width > height ? this.landscape : undefined;
         this.progression.layout(width, height, wide?.bars);
-        const key = `${width}|${height}|${!!wide}|${this.progression.bottomInset}|${this.prompt.text}|${this.status.text}|${this.touchMode}|${this.controlState.camera}|${this.controlState.mouseCaptured}|${this.controlState.canCaptureMouse}`;
+        const key = `${width}|${height}|${!!wide}|${this.driving}|${this.hopping}|${this.progression.bottomInset}|${this.prompt.text}|${this.status.text}|${this.touchMode}|${this.controlState.camera}|${this.controlState.mouseCaptured}|${this.controlState.canCaptureMouse}`;
         if (key === this.lastLayout) return;
         this.lastLayout = key;
         const scale = Math.min(width / HUD_DESIGN_SIZE.width, height / HUD_DESIGN_SIZE.height);
@@ -537,6 +582,17 @@ export class PlayHud {
         this.throwButton.position.set(right - 266, bottom - 254);
         this.roll.position.set(left + 148, bottom - 330);
         this.runButton.position.set(left + 320, bottom - 276);
+        // (Driving: steering on the left thumb, the pedals on the right; getting out above them.)
+        this.steerLeft.position.set(left + 110, bottom - 120);
+        this.steerRight.position.set(left + 290, bottom - 120);
+        this.gas.position.set(right - 112, bottom - 124);
+        this.brake.position.set(right - 290, bottom - 104);
+        if (this.driving) {
+            this.grab.position.set(right - 300, bottom - 300);
+            // (A bike's hop above the gas.)
+            this.jump.reshape(undefined);
+            this.jump.position.set(right - 112, bottom - 330);
+        }
         const narrow = right - left < 1000;
         this.prompt.style.wordWrapWidth = narrow ? right - left - 64 : right - left - 770;
         this.promptView.position.set(center, bottom - (narrow ? 400 : 54));

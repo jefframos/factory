@@ -278,6 +278,77 @@
             color: var(--accent);
         }
 
+        .store-editor {
+            display: grid;
+            gap: 12px;
+        }
+
+        .store-editor select {
+            width: 100%;
+            padding: 8px;
+            color: var(--fg);
+            background: var(--bg);
+            border: 1px solid var(--line);
+            border-radius: 6px;
+        }
+
+        .store-drop {
+            display: grid;
+            place-items: center;
+            min-height: 100px;
+            padding: 14px;
+            border: 2px dashed var(--line);
+            border-radius: 6px;
+            text-align: center;
+            cursor: pointer;
+        }
+
+        .store-drop.active {
+            border-color: var(--accent);
+            background: var(--accent-soft);
+        }
+
+        .store-preview {
+            min-height: 180px;
+            display: grid;
+            place-items: center;
+            overflow: hidden;
+            background: repeating-conic-gradient(var(--line) 0% 25%, var(--bg) 0% 50%) 0 0 / 20px 20px;
+            border: 1px solid var(--line);
+            border-radius: 6px;
+        }
+
+        .store-preview canvas {
+            display: block;
+            max-width: 100%;
+            max-height: 340px;
+            width: auto;
+            height: auto;
+            touch-action: none;
+            cursor: grab;
+        }
+
+        .store-preview canvas:active {
+            cursor: grabbing;
+        }
+
+        .store-status {
+            color: var(--muted);
+            font-size: 12px;
+            overflow-wrap: anywhere;
+        }
+
+        .store-controls {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            gap: 12px;
+            align-items: end;
+        }
+
+        .store-controls input[type=range] {
+            width: 100%;
+        }
+
         .hint {
             font-size: 12px;
             color: var(--muted);
@@ -306,7 +377,8 @@
 
         input[type=text],
         input[type=number],
-        input[type=password] {
+        input[type=password],
+        textarea {
             font: 13px var(--mono);
             padding: 7px 9px;
             border: 1px solid var(--line);
@@ -316,6 +388,10 @@
             width: 100%;
             min-width: 0;
         }
+
+        textarea { resize: vertical; font-family: var(--ui); line-height: 1.5; }
+        .listing-label { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+        .listing-actions { display: flex; gap: 8px; align-items: center; }
 
         input:focus-visible,
         button:focus-visible,
@@ -589,8 +665,8 @@
                         <label for="admobRewarded">Rewarded ad unit<input type="text" id="admobRewarded"
                                 placeholder="empty: mocked"></label>
                     </div>
-                    <label class="toggle" for="admobTest"><input type="checkbox" id="admobTest"> Test ads (keep on until
-                        the store: tapping your own live ads closes the account)</label>
+                    <label class="toggle" for="admobTest"><input type="checkbox" id="admobTest"> Test ads for Run and
+                        APK builds (AAB buttons choose their own mode)</label>
                     <div class="buttons"><button type="submit">Save ads</button></div>
                     <div class="kind"><span>Purchases</span><span id="iapStatus"></span></div>
                     <div id="iapProducts"></div>
@@ -630,9 +706,11 @@
                                 <ol>
                                     <li>New project, e.g. "wallbreak-revenuecat".</li>
                                     <li>APIs &amp; Services › Library: enable <b>Google Play Android Developer API</b>,
-                                        <b>Google Play Developer Reporting API</b>, <b>Cloud Pub/Sub API</b>.</li>
+                                        <b>Google Play Developer Reporting API</b>, <b>Cloud Pub/Sub API</b>.
+                                    </li>
                                     <li>IAM &amp; Admin › Service accounts › <b>Create</b> ("revenuecat"), roles
-                                        <b>Pub/Sub Editor</b> and <b>Monitoring Viewer</b>.</li>
+                                        <b>Pub/Sub Editor</b> and <b>Monitoring Viewer</b>.
+                                    </li>
                                     <li>That account › Keys › Add key › <b>JSON</b>: it downloads. Keep it with your
                                         upload key's backups; never in the repo.</li>
                                 </ol>
@@ -737,13 +815,124 @@
                 <div class="buttons">
                     <button class="primary" id="run">Run on device</button>
                     <button id="apk">Build APK</button>
-                    <button id="aab">Build AAB (Google Play)</button>
+                    <button id="aabTest">Build test-ads AAB</button>
+                    <button id="aab">Build live-ads AAB</button>
                     <button id="install">Install APK on device</button>
                     <button id="open">Open in Android Studio</button>
                     <button id="sync">Build only</button>
                 </div>
+                <p class="hint">Both AABs use Google Play Billing and reserve a new version code. The live-ads AAB also
+                    increments the version name. Never click your own live ads.</p>
                 <div class="apk" id="apkInfo"></div>
                 <div class="apk" id="aabInfo"></div>
+                <p><a href="https://play.google.com/console/" target="_blank" rel="noopener noreferrer">Open Google Play
+                        Console</a></p>
+                <details class="howto">
+                    <summary>How to publish an update</summary>
+                    <ol>
+                        <li>Build an AAB above, then use <b>Show in folder</b> to find it. Check its version code is
+                            higher than every previous Play upload.</li>
+                        <li>Open Play Console, choose <b>Break a Wall</b>, then go to <b>Test and release</b>.</li>
+                        <li>For a test, choose <b>Testing &gt; Internal testing</b>. For everyone, choose
+                            <b>Production</b>. Open the track and select <b>Create new release</b>.</li>
+                        <li>Upload the matching AAB: test-ads for testing, live-ads for production. Add release notes,
+                            save, and review the release.</li>
+                        <li>Follow Play Console's prompts to send the release for review or start the rollout. Check
+                            <b>Publishing overview</b> if changes are waiting to be published.</li>
+                    </ol>
+                    <p>For testing, add testers to the track and have them opt in and install from Google Play. AABs use
+                        real Google Play Billing; use license testers for purchase tests.</p>
+                    <p>Before production, finish the app's privacy and data-safety declarations and verify consent, ad
+                        behavior, and purchases. Never click your own live ads.</p>
+                </details>
+            </section>
+
+            <section>
+                <h2>Play Store listing</h2>
+                <form id="listingForm">
+                    <p class="hint">Edit the game-specific file here, then copy each field into Play Console. Saving here does not publish to Google Play.</p>
+                    <label for="listingAppName"><span class="listing-label"><span>App name <span id="listingAppNameCount"></span></span><button type="button" class="small" data-copy-listing="listingAppName">Copy</button></span><input id="listingAppName" type="text" maxlength="30"></label>
+                    <label for="listingShortDescription"><span class="listing-label"><span>Short description <span id="listingShortDescriptionCount"></span></span><button type="button" class="small" data-copy-listing="listingShortDescription">Copy</button></span><textarea id="listingShortDescription" rows="2" maxlength="80"></textarea></label>
+                    <label for="listingFullDescription"><span class="listing-label"><span>Full description <span id="listingFullDescriptionCount"></span></span><button type="button" class="small" data-copy-listing="listingFullDescription">Copy</button></span><textarea id="listingFullDescription" rows="12" maxlength="4000"></textarea></label>
+                    <div class="row">
+                        <label for="listingCategory">Suggested category<input id="listingCategory" type="text" maxlength="100"></label>
+                        <label for="listingTags">Suggested tags (choose available matches in Play Console)<input id="listingTags" type="text" maxlength="500"></label>
+                    </div>
+                    <div class="row">
+                        <label for="listingSupportEmail">Support email (required by Play)<input id="listingSupportEmail" type="text" maxlength="320" placeholder="Your public support email"></label>
+                        <label for="listingWebsite">Website (optional)<input id="listingWebsite" type="text" maxlength="2048" placeholder="https://..."></label>
+                    </div>
+                    <div class="row">
+                        <label for="listingPhone">Phone (optional)<input id="listingPhone" type="text" maxlength="100"></label>
+                        <label for="listingPrivacyPolicy">Privacy policy URL (required)<input id="listingPrivacyPolicy" type="text" maxlength="2048" placeholder="https://..."></label>
+                    </div>
+                    <p class="hint">Contact details are public on your listing. Host a real app-specific privacy policy before entering its URL. Complete ads, data safety, content rating, target audience, and other Play Console declarations separately.</p>
+                    <div class="listing-actions"><button class="primary" type="submit">Save listing</button><button type="button" id="listingReload">Reload file</button><span class="hint" id="listingStatus"></span></div>
+                    <div class="store-status" id="listingPath"></div>
+                </form>
+            </section>
+
+            <section>
+                <h2>Play Store artwork</h2>
+                <div class="store-editor">
+                    <details class="howto">
+                        <summary>What to prepare and where to upload</summary>
+                        <ol>
+                            <li>Prepare an app icon, a feature graphic, and at least two real gameplay screenshots.
+                                Three portrait screenshots are recommended for games.</li>
+                            <li>Choose each asset below, drop an image, adjust its crop, and save it. All finished files
+                                are kept together in the folder shown below.</li>
+                            <li>Open <a href="https://play.google.com/console/" target="_blank"
+                                    rel="noopener noreferrer">Google Play Console</a>, select the game, then open
+                                <b>Grow users &gt; Store presence &gt; Main store listing</b>.</li>
+                            <li>Under <b>Graphics</b>, upload the icon, feature graphic, and phone screenshots from the
+                                folder. Add the short and full descriptions, contact details, and privacy policy in the
+                                relevant Play Console sections.</li>
+                            <li>Save the listing, complete the content rating, target audience, ads and data-safety
+                                declarations, then follow <b>Publishing overview</b> to send changes for review.</li>
+                        </ol>
+                        <p>The icon is 512 x 512 PNG (up to 1 MB), the feature graphic is 1024 x 500 JPEG, and phone
+                            screenshots are 1080 x 1920 or 1920 x 1080 JPEG. Play requires at least two screenshots; up
+                            to eight can be uploaded. More device types may need additional images.</p>
+                        <p>Use genuine gameplay and avoid misleading claims or store badges. Existing listing images can
+                            be kept for an update. <a
+                                href="https://support.google.com/googleplay/android-developer/answer/9866151"
+                                target="_blank" rel="noopener noreferrer">Google's artwork requirements</a></p>
+                    </details>
+                    <div class="row">
+                        <label for="storeAsset">Asset<select id="storeAsset">
+                                <option value="icon">App icon</option>
+                                <option value="feature">Feature graphic</option>
+                                <option value="phone-1">Phone screenshot 1</option>
+                                <option value="phone-2">Phone screenshot 2</option>
+                                <option value="phone-3">Phone screenshot 3</option>
+                                <option value="phone-4">Phone screenshot 4</option>
+                                <option value="phone-5">Phone screenshot 5</option>
+                                <option value="phone-6">Phone screenshot 6</option>
+                                <option value="phone-7">Phone screenshot 7</option>
+                                <option value="phone-8">Phone screenshot 8</option>
+                            </select></label>
+                        <label for="storeOrientation">Screenshot orientation<select id="storeOrientation">
+                                <option value="portrait">Portrait</option>
+                                <option value="landscape">Landscape</option>
+                            </select></label>
+                    </div>
+                    <div id="storeDrop" class="store-drop" tabindex="0" role="button" aria-label="Choose an image">
+                        <span>Drop an image here or click to choose</span></div>
+                    <input type="file" id="storeInput" accept="image/*" hidden>
+                    <div class="store-preview"><canvas id="storeCanvas" width="512" height="512" tabindex="0"
+                            aria-label="Image crop preview; use arrow keys to reposition"></canvas></div>
+                    <p class="hint">Drag the image or use the arrow keys to position the crop.</p>
+                    <div class="store-controls"><label for="storeZoom">Zoom<input id="storeZoom" type="range" min="1"
+                                max="3" step="0.01" value="1"></label><button id="storeReset" type="button">Reset
+                            crop</button></div>
+                    <div class="store-status" id="storeStatus">Select an image to crop.</div>
+                    <div class="buttons"><button class="primary" id="storeSave" type="button" disabled>Save
+                            asset</button><button id="storeUseIcon" type="button">Use game icon</button><button
+                            id="storeFolder" type="button">Open asset folder</button></div>
+                    <div class="store-status" id="storeFolderPath"></div>
+                    <div class="store-status" id="storeProgress"></div>
+                </div>
             </section>
 
             <section>
@@ -878,9 +1067,10 @@
                 ? `${label}: <span class="mono">${esc(file.path)}</span> · ${(file.size / 1048576).toFixed(1)} MB · ${new Date(file.at).toLocaleString()} <button class="small" id="${id}">Show in folder</button>`
                 : `No ${label} built yet.`;
             $('apkInfo').innerHTML = line(state.app.apk, 'APK', 'reveal');
-            $('aabInfo').innerHTML = line(state.app.aab, 'AAB', 'revealAab');
+            $('aabInfo').innerHTML = `${line(state.app.aabTest, 'Test-ads AAB', 'revealAabTest')}<br>${line(state.app.aabLive, 'Live-ads AAB', 'revealAabLive')}`;
             $('reveal')?.addEventListener('click', () => api('/api/reveal', { what: 'apk' }).catch((e) => toast(e.message, true)));
-            $('revealAab')?.addEventListener('click', () => api('/api/reveal', { what: 'aab' }).catch((e) => toast(e.message, true)));
+            $('revealAabTest')?.addEventListener('click', () => api('/api/reveal', { what: 'aab-test' }).catch((e) => toast(e.message, true)));
+            $('revealAabLive')?.addEventListener('click', () => api('/api/reveal', { what: 'aab-live' }).catch((e) => toast(e.message, true)));
         }
 
         /** Every key: set or missing, where it comes from, and a link there. */
@@ -913,7 +1103,9 @@
             $('apk').disabled = running || !build;
             const signed = state.keys?.find((k) => k.id === 'upload')?.ok;
             $('aab').disabled = running || !build || !signed;
+            $('aabTest').disabled = running || !build || !signed;
             $('aab').title = signed ? '' : 'Set or create the upload key first (Keys)';
+            $('aabTest').title = $('aab').title;
             $('install').disabled = running || !state.app.apk || !ok('adb') || !selected || !state.devices.some((d) => d.serial === selected);
             $('open').disabled = running || !ok('studio') || !ok('project');
             $('sync').disabled = running || !ok('project') || !ok('capacitor');
@@ -961,6 +1153,7 @@
         $('run').addEventListener('click', () => act('run'));
         $('apk').addEventListener('click', () => act('apk'));
         $('aab').addEventListener('click', () => act('aab'));
+        $('aabTest').addEventListener('click', () => act('aab-test'));
 
         const keyTab = (create) => {
             $('createKey').hidden = !create;
@@ -1032,6 +1225,200 @@
                 load();
             } catch (error) { toast(error.message, true); }
         });
+
+        const listingFields = {
+            appName: 'listingAppName', shortDescription: 'listingShortDescription', fullDescription: 'listingFullDescription',
+            category: 'listingCategory', tags: 'listingTags', supportEmail: 'listingSupportEmail',
+            website: 'listingWebsite', phone: 'listingPhone', privacyPolicy: 'listingPrivacyPolicy',
+        };
+        const listingLimits = { appName: 30, shortDescription: 80, fullDescription: 4000 };
+        let listingRevision = null;
+        let listingDirty = false;
+        const listingValues = () => Object.fromEntries(Object.entries(listingFields).map(([key, id]) => [key, $(id).value]));
+        function listingCounts() {
+            for (const [key, limit] of Object.entries(listingLimits)) {
+                const id = listingFields[key];
+                $(`${id}Count`).textContent = `(${Array.from($(id).value).length}/${limit})`;
+            }
+        }
+        async function listingLoad() {
+            try {
+                const data = await api('/api/store-listing');
+                for (const [key, id] of Object.entries(listingFields)) $(id).value = typeof data.fields[key] === 'string' ? data.fields[key] : '';
+                listingRevision = data.revision;
+                listingDirty = false;
+                $('listingPath').textContent = `File: ${data.path}`;
+                $('listingStatus').textContent = 'Loaded';
+                listingCounts();
+            } catch (error) {
+                $('listingStatus').textContent = 'Could not load listing';
+                toast(error.message, true);
+            }
+        }
+        $('listingForm').addEventListener('input', () => {
+            listingDirty = true;
+            $('listingStatus').textContent = 'Unsaved changes';
+            listingCounts();
+        });
+        $('listingForm').addEventListener('submit', async (event) => {
+            event.preventDefault();
+            if (listingRevision === null) { toast('Load the listing file before saving.', true); return; }
+            const fields = listingValues();
+            const button = $('listingForm').querySelector('[type=submit]');
+            button.disabled = true;
+            try {
+                const data = await api('/api/store-listing', { fields, revision: listingRevision });
+                listingRevision = data.revision;
+                listingDirty = JSON.stringify(fields) !== JSON.stringify(listingValues());
+                $('listingStatus').textContent = listingDirty ? 'Unsaved changes' : 'Saved';
+                $('listingPath').textContent = `File: ${data.path}`;
+                toast('Listing saved to file');
+            } catch (error) { toast(error.message, true); }
+            finally { button.disabled = false; }
+        });
+        $('listingReload').addEventListener('click', () => {
+            if (listingDirty && !confirm('Discard unsaved listing changes and reload the file?')) return;
+            void listingLoad();
+        });
+        for (const button of document.querySelectorAll('[data-copy-listing]')) button.addEventListener('click', async () => {
+            try { await navigator.clipboard.writeText($(button.dataset.copyListing).value); toast('Copied'); }
+            catch { toast('Could not copy. Select the text and copy it manually.', true); }
+        });
+        listingLoad();
+
+        const storeEdits = new Map();
+        let storeSaved = [];
+        let storeDrag;
+        const storeCanvas = $('storeCanvas');
+        const storeContext = storeCanvas.getContext('2d');
+        const storeId = () => $('storeAsset').value;
+        const storeSize = () => storeId() === 'icon' ? [512, 512] : storeId() === 'feature' ? [1024, 500]
+            : $('storeOrientation').value === 'landscape' ? [1920, 1080] : [1080, 1920];
+
+        function storeDraw() {
+            const [width, height] = storeSize();
+            if (storeCanvas.width !== width || storeCanvas.height !== height) {
+                storeCanvas.width = width;
+                storeCanvas.height = height;
+            }
+            const edit = storeEdits.get(storeId());
+            $('storeOrientation').disabled = !storeId().startsWith('phone-');
+            $('storeUseIcon').disabled = storeId() !== 'icon';
+            $('storeSave').disabled = !edit;
+            storeContext.clearRect(0, 0, width, height);
+            if (!edit) {
+                $('storeStatus').textContent = `${width} x ${height} · Select an image to crop.`;
+                return;
+            }
+            const scale = Math.max(width / edit.image.naturalWidth, height / edit.image.naturalHeight) * edit.zoom;
+            const drawnWidth = edit.image.naturalWidth * scale, drawnHeight = edit.image.naturalHeight * scale;
+            edit.x = Math.max((width - drawnWidth) / 2, Math.min((drawnWidth - width) / 2, edit.x));
+            edit.y = Math.max((height - drawnHeight) / 2, Math.min((drawnHeight - height) / 2, edit.y));
+            storeContext.drawImage(edit.image, (width - drawnWidth) / 2 + edit.x, (height - drawnHeight) / 2 + edit.y, drawnWidth, drawnHeight);
+            $('storeZoom').value = edit.zoom;
+            const small = edit.image.naturalWidth * scale > edit.image.naturalWidth || edit.image.naturalHeight * scale > edit.image.naturalHeight;
+            $('storeStatus').textContent = `${width} x ${height} · ${edit.dirty ? 'Unsaved crop' : 'Saved'}${small ? ' · Source will be enlarged' : ''}`;
+        }
+
+        function storeProgress(data) {
+            storeSaved = data.assets;
+            $('storeFolderPath').textContent = `Folder: ${data.folder}`;
+            const phones = storeSaved.filter((id) => id.startsWith('phone-')).length;
+            $('storeProgress').textContent = `Saved: icon ${storeSaved.includes('icon') ? 'yes' : 'no'} · feature ${storeSaved.includes('feature') ? 'yes' : 'no'} · phone screenshots ${phones}/8 (at least 2 required)`;
+        }
+
+        function storeLoadImage(id, url, dirty, revoke = false) {
+            return new Promise((resolve, reject) => {
+                const image = new Image();
+                image.onload = () => {
+                    if (revoke) URL.revokeObjectURL(url);
+                    storeEdits.set(id, { image, zoom: 1, x: 0, y: 0, dirty });
+                    if (id === storeId()) {
+                        if (id.startsWith('phone-') && !dirty) $('storeOrientation').value = image.naturalWidth > image.naturalHeight ? 'landscape' : 'portrait';
+                        storeDraw();
+                    }
+                    resolve();
+                };
+                image.onerror = () => {
+                    if (revoke) URL.revokeObjectURL(url);
+                    reject(new Error('Could not open this image.'));
+                };
+                image.src = url;
+            });
+        }
+
+        async function storeSelect() {
+            const id = storeId();
+            if (!storeEdits.has(id) && storeSaved.includes(id)) {
+                try { await storeLoadImage(id, `/api/store-asset?id=${encodeURIComponent(id)}&v=${Date.now()}`, false); }
+                catch (error) { toast(error.message, true); }
+            }
+            storeDraw();
+        }
+        async function storeChoose(file) {
+            if (!file) return;
+            if (!file.type.startsWith('image/')) { toast('Choose an image file.', true); return; }
+            try { await storeLoadImage(storeId(), URL.createObjectURL(file), true, true); }
+            catch (error) { toast(error.message, true); }
+        }
+        $('storeAsset').addEventListener('change', storeSelect);
+        $('storeOrientation').addEventListener('change', () => {
+            const edit = storeEdits.get(storeId());
+            if (edit) { edit.x = 0; edit.y = 0; edit.dirty = true; }
+            storeDraw();
+        });
+        $('storeDrop').addEventListener('click', () => $('storeInput').click());
+        $('storeDrop').addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); $('storeInput').click(); } });
+        for (const name of ['dragenter', 'dragover']) $('storeDrop').addEventListener(name, (event) => { event.preventDefault(); $('storeDrop').classList.add('active'); });
+        for (const name of ['dragleave', 'drop']) $('storeDrop').addEventListener(name, (event) => { event.preventDefault(); $('storeDrop').classList.remove('active'); });
+        $('storeDrop').addEventListener('drop', (event) => storeChoose(event.dataTransfer?.files[0]));
+        $('storeInput').addEventListener('change', (event) => { storeChoose(event.target.files[0]); event.target.value = ''; });
+        $('storeZoom').addEventListener('input', () => {
+            const edit = storeEdits.get(storeId());
+            if (edit) { edit.zoom = Number($('storeZoom').value); edit.dirty = true; storeDraw(); }
+        });
+        $('storeReset').addEventListener('click', () => {
+            const edit = storeEdits.get(storeId());
+            if (edit) { edit.zoom = 1; edit.x = edit.y = 0; edit.dirty = true; storeDraw(); }
+        });
+        storeCanvas.addEventListener('pointerdown', (event) => {
+            const edit = storeEdits.get(storeId());
+            if (!edit) return;
+            storeDrag = { x: event.clientX, y: event.clientY, panX: edit.x, panY: edit.y };
+            storeCanvas.setPointerCapture(event.pointerId);
+        });
+        storeCanvas.addEventListener('pointermove', (event) => {
+            const edit = storeEdits.get(storeId());
+            if (!storeDrag || !edit) return;
+            const bounds = storeCanvas.getBoundingClientRect();
+            edit.x = storeDrag.panX + (event.clientX - storeDrag.x) * storeCanvas.width / bounds.width;
+            edit.y = storeDrag.panY + (event.clientY - storeDrag.y) * storeCanvas.height / bounds.height;
+            edit.dirty = true;
+            storeDraw();
+        });
+        for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) storeCanvas.addEventListener(name, () => { storeDrag = undefined; });
+        storeCanvas.addEventListener('keydown', (event) => {
+            const edit = storeEdits.get(storeId());
+            const move = { ArrowLeft: [-10, 0], ArrowRight: [10, 0], ArrowUp: [0, -10], ArrowDown: [0, 10] }[event.key];
+            if (!edit || !move) return;
+            event.preventDefault();
+            edit.x += move[0]; edit.y += move[1]; edit.dirty = true; storeDraw();
+        });
+        $('storeSave').addEventListener('click', async () => {
+            const id = storeId(), edit = storeEdits.get(id);
+            if (!edit) return;
+            $('storeSave').disabled = true;
+            try {
+                const data = await api('/api/store-assets', { id, image: storeCanvas.toDataURL('image/png') });
+                edit.dirty = false;
+                storeProgress(data);
+                storeDraw();
+                toast('Store asset saved');
+            } catch (error) { toast(error.message, true); storeDraw(); }
+        });
+        $('storeUseIcon').addEventListener('click', () => storeLoadImage('icon', `/icon.png?v=${Date.now()}`, true).catch((error) => toast(error.message, true)));
+        $('storeFolder').addEventListener('click', () => api('/api/store-folder', {}).catch((error) => toast(error.message, true)));
+        api('/api/store-assets').then((data) => { storeProgress(data); return storeSelect(); }).catch((error) => { $('storeStatus').textContent = `Restart the Android panel to enable artwork: ${error.message}`; });
 
         async function refreshDevices() {
             if (!state) return;

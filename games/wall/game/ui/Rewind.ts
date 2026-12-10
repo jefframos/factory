@@ -4,13 +4,14 @@
 // it does (all damage up for good, what's kept, what's reset; and, before it's ready, how far off it is), and the show when
 // it's done (the clock spinning back, the walls counting down to 1, what it brought).
 
-import * as PIXI from 'pixi.js';
-import gsap from 'gsap';
 import { Game } from 'core/Game';
+import PlatformHandler from 'core/platforms/PlatformHandler';
+import gsap from 'gsap';
+import * as PIXI from 'pixi.js';
 import { Gameplay } from '../ads/Gameplay';
 import { WallAnalytics } from '../analytics/WallAnalytics';
 import { WallAudio } from '../audio/WallAudio';
-import { REWIND, MEDAL, short, toolAt } from '../data/WallConfig';
+import { MEDAL, REWIND, short, toolAt } from '../data/WallConfig';
 import { WallProgress } from '../data/WallProgress';
 import { Clock } from './Clock';
 import { HudBar } from './HudBar';
@@ -18,7 +19,7 @@ import { fit, flag, frame, ringSprite, sprite, text, write } from './parts';
 import { toolArt } from './Wardrobe';
 
 const BUTTON = { size: 118, icon: 92, pill: 32, below: 24, won: 80 };
-const PANEL = { width: 640, height: 910 };
+const PANEL = { width: 640, height: 1000 };
 const COLORS = { panel: 0x5b2bd0, inner: 0x7a48f0, keep: 0x2fbf5b, lose: 0xe0405a };
 const ITEM = { size: 92, gap: 16 };
 /** Medals won: the big one and the small (sizes), how long it's held up, how many fly at most, how far they scatter. */
@@ -195,22 +196,24 @@ export class MedalFly extends PIXI.Container {
             // One after another, round in a bow.
             const state = { t: 0 };
             const bow = { x: (spot.x + to.x) / 2 + (Math.random() - 0.2) * 220, y: Math.min(spot.y, to.y) - 60 - Math.random() * 120 };
-            gsap.to(state, { t: 1, duration: 0.55, delay: 0.42 + i * FLY.every, ease: 'power2.in', onUpdate: () => {
-                const { t } = state;
-                const u = 1 - t;
-                medal.position.set(u * u * spot.x + 2 * u * t * bow.x + t * t * to.x, u * u * spot.y + 2 * u * t * bow.y + t * t * to.y);
-                medal.rotation *= 0.94;
-                medal.scale.set(size * (1 - 0.3 * t));
-            }, onComplete: () => {
-                medal.visible = false;
-                left--;
-                // (What doesn't share out evenly goes with the last.)
-                const each = Math.floor(count / many);
-                this.arrived(left === 0 ? count - each * (many - 1) : each, left === 0);
-                this.sparkle(to, 3, 90, 26);
-                WallAudio.play('coins', 0.45, 1.1 + i * 0.05);
-                if (left === 0) gsap.delayedCall(0.8, () => !this.destroyed && this.destroy({ children: true }));
-            } });
+            gsap.to(state, {
+                t: 1, duration: 0.55, delay: 0.42 + i * FLY.every, ease: 'power2.in', onUpdate: () => {
+                    const { t } = state;
+                    const u = 1 - t;
+                    medal.position.set(u * u * spot.x + 2 * u * t * bow.x + t * t * to.x, u * u * spot.y + 2 * u * t * bow.y + t * t * to.y);
+                    medal.rotation *= 0.94;
+                    medal.scale.set(size * (1 - 0.3 * t));
+                }, onComplete: () => {
+                    medal.visible = false;
+                    left--;
+                    // (What doesn't share out evenly goes with the last.)
+                    const each = Math.floor(count / many);
+                    this.arrived(left === 0 ? count - each * (many - 1) : each, left === 0);
+                    this.sparkle(to, 3, 90, 26);
+                    WallAudio.play('coins', 0.45, 1.1 + i * 0.05);
+                    if (left === 0) gsap.delayedCall(0.8, () => !this.destroyed && this.destroy({ children: true }));
+                }
+            });
         }
     }
 
@@ -223,9 +226,11 @@ export class MedalFly extends PIXI.Container {
             star.position.copyFrom(at);
             this.addChild(star);
             gsap.to(star, { x: at.x + Math.cos(a) * reach, y: at.y + Math.sin(a) * reach, rotation: Math.random() * 3, duration: 0.6, ease: 'power3.out' });
-            gsap.fromTo(star.scale, { x: full, y: full }, { x: 0, y: 0, duration: 0.6, ease: 'power2.in', onComplete: () => {
-                star.visible = false;
-            } });
+            gsap.fromTo(star.scale, { x: full, y: full }, {
+                x: 0, y: 0, duration: 0.6, ease: 'power2.in', onComplete: () => {
+                    star.visible = false;
+                }
+            });
         }
     }
 }
@@ -244,10 +249,12 @@ export class RewindPopup extends PIXI.Container {
         return star;
     });
     private body = new PIXI.Container();
+    private readonly adFree = new PIXI.Container();
+    private adFreeLeft = 0;
     private bar?: HudBar;
     private time = 0;
 
-    public constructor(private readonly onRewind: () => void, private readonly onToggle: (open: boolean) => void) {
+    public constructor(private readonly onRewind: () => void, private readonly onToggle: (open: boolean) => void, private readonly onShop: () => void) {
         super();
         this.visible = false;
         this.dim.eventMode = 'static';
@@ -272,24 +279,60 @@ export class RewindPopup extends PIXI.Container {
         close.cursor = 'pointer';
         close.on('pointerdown', (event: PIXI.FederatedPointerEvent) => event.stopPropagation());
         close.on('pointertap', () => this.setOpen(false));
-        this.panel.addChild(back, inner, top, this.body, ribbon, title, close);
+        const adFreeBack = frame('Button01_s_Green', [28, 31, 28, 60], 430, 72, 0.85);
+        const adIcon = sprite('ItemIcon_Video', 50);
+        adIcon.x = -160;
+        const cross = sprite('Icon_Close02', 30);
+        cross.tint = 0xff3030;
+        cross.position.set(-142, 13);
+        const adFreeLabel = text('GO AD-FREE', 32, 0xffffff, 0x0c5a14, 6);
+        adFreeLabel.x = 5;
+        const dismiss = sprite('Icon_Close02', 30);
+        dismiss.x = 183;
+        dismiss.eventMode = 'static';
+        dismiss.cursor = 'pointer';
+        dismiss.on('pointerdown', (event: PIXI.FederatedPointerEvent) => event.stopPropagation());
+        dismiss.on('pointertap', (event: PIXI.FederatedPointerEvent) => {
+            event.stopPropagation();
+            this.adFree.visible = false;
+        });
+        this.adFree.addChild(adFreeBack, adIcon, cross, adFreeLabel, dismiss);
+        this.adFree.position.set(0, -PANEL.height / 2 + 870);
+        this.adFree.eventMode = 'static';
+        this.adFree.cursor = 'pointer';
+        this.adFree.visible = false;
+        this.adFree.on('pointerdown', (event: PIXI.FederatedPointerEvent) => event.stopPropagation());
+        this.adFree.on('pointertap', (event: PIXI.FederatedPointerEvent) => {
+            event.stopPropagation();
+            this.setOpen(false, false);
+            this.onShop();
+        });
+        this.panel.addChild(back, inner, top, this.body, ribbon, title, close, this.adFree);
         this.addChild(this.dim, this.panel);
     }
 
-    public setOpen(open: boolean): void {
+    public setOpen(open: boolean, showBreak = true): void {
         if (open === this.isOpen) return;
         this.isOpen = open;
         this.visible = open;
-        Gameplay.setBlocked('rewind', open);
+        Gameplay.setBlocked('rewind', open, showBreak);
         this.onToggle(open);
         WallAudio.play('claim', 0.5, open ? 0.8 : 0.9);
         if (!open) return;
         WallAnalytics.panel(WallProgress.canRewind ? 'rewind-ready' : 'rewind-early');
         this.build();
+        this.adFreeLeft = 8;
+        this.adFree.visible = import.meta.env.VITE_PLATFORM === 'android' && !WallProgress.noAds && !!PlatformHandler.instance.platformIfReady?.canBuy?.();
         this.reposition();
         gsap.killTweensOf(this.panel.scale);
         const { x } = this.panel.scale;
         gsap.fromTo(this.panel.scale, { x: x * 0.6, y: x * 0.6 }, { x, y: x, duration: 0.35, ease: 'back.out(1.8)' });
+    }
+
+    public showAdFreePreview(): void {
+        this.setOpen(true);
+        this.adFreeLeft = 8;
+        this.adFree.visible = true;
     }
 
     private build(): void {
@@ -372,6 +415,10 @@ export class RewindPopup extends PIXI.Container {
 
     public update(delta: number): void {
         if (!this.isOpen) return;
+        if (this.adFree.visible) {
+            this.adFreeLeft -= delta;
+            if (this.adFreeLeft <= 0) this.adFree.visible = false;
+        }
         this.time += delta;
         this.cup.y = Math.sin(this.time * 2.4) * 7;
         this.cup.rotation = Math.sin(this.time * 1.7) * 0.07;
@@ -444,13 +491,15 @@ export class RewindShow extends PIXI.Container {
         timeline.fromTo(this.clock.scale, { x: 0.3, y: 0.3 }, { x: 1, y: 1, duration: 0.5, ease: 'back.out(2)' }, 0);
         // Back through the walls, faster and faster.
         timeline.to(this.clock, { speed: 5, duration: SHOW.spin, ease: 'power2.in' });
-        timeline.to(state, { wall: 1, duration: SHOW.spin, ease: 'power2.in', onUpdate: () => {
-            const number = Math.round(state.wall);
-            if (number === this.ticked) return;
-            this.ticked = number;
-            write(this.count, `WALL ${number}`);
-            WallAudio.play('swing', 1, 1.2 + (1 - number / wall) * 0.8);
-        } }, '<');
+        timeline.to(state, {
+            wall: 1, duration: SHOW.spin, ease: 'power2.in', onUpdate: () => {
+                const number = Math.round(state.wall);
+                if (number === this.ticked) return;
+                this.ticked = number;
+                write(this.count, `WALL ${number}`);
+                WallAudio.play('swing', 1, 1.2 + (1 - number / wall) * 0.8);
+            }
+        }, '<');
         // What it brought.
         timeline.call(() => {
             this.count.visible = false;
@@ -465,10 +514,12 @@ export class RewindShow extends PIXI.Container {
             gsap.fromTo(this.clock.scale, { x: 1.35, y: 1.35 }, { x: 1, y: 1, duration: 0.5, ease: 'back.out(2)' });
         });
         timeline.to(state, { mult: after, duration: 0.7, ease: 'power2.out', onUpdate: () => write(this.mult, `x${short(state.mult)}`) });
-        timeline.to(this, { alpha: 0, duration: SHOW.out, delay: SHOW.hold - 0.7, onComplete: () => {
-            this.visible = false;
-            done();
-        } });
+        timeline.to(this, {
+            alpha: 0, duration: SHOW.out, delay: SHOW.hold - 0.7, onComplete: () => {
+                this.visible = false;
+                done();
+            }
+        });
     }
 
     public update(delta: number): void {

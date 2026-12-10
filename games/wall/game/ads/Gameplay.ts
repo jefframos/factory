@@ -100,9 +100,9 @@ export const Gameplay = {
     },
 
     /** Something's open over the wall, or not any more. */
-    setBlocked(what: Block, on: boolean): void {
+    setBlocked(what: Block, on: boolean, showBreak = true): void {
         // (A window closed: a break, asked before it's let go, so play isn't started only to be stopped.)
-        if (!on && what !== 'ad' && what !== 'purchase' && blocks.has(what) && INTERSTITIALS.onClose) void Gameplay.commercialBreak();
+        if (!on && showBreak && what !== 'ad' && what !== 'purchase' && blocks.has(what) && INTERSTITIALS.onClose) void Gameplay.commercialBreak();
         if (on) blocks.add(what);
         else blocks.delete(what);
         refresh();
@@ -113,7 +113,7 @@ export const Gameplay = {
         // (A build without ads, e.g. crazygames-no-ads: never one.)
         // (NO ADS, bought: never one either.)
         if (!PlatformHandler.ENABLE_VIDEO_ADS || !interstitialsReady || WallProgress.noAds || blocks.has('purchase') || ads > 0) return;
-        await ad(() => PlatformHandler.instance.platform.showCommercialBreak(), undefined);
+        await ad(() => PlatformHandler.instance.platform.showCommercialBreak(), false);
     },
 
     /** The videos now: on, free (no ads in this build) or off (none to be had). */

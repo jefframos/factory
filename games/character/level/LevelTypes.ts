@@ -22,12 +22,18 @@ export interface LevelLadder { x: number; z: number; top: number }
 export interface LevelMover { x: number; y: number; z: number; w: number; h: number; d: number; color: string;
     swingX: number; speedX: number; liftY: number; speedY: number }
 
-/** Where the scene's own things go (the gym's: the player's start, the weapons, eggs, crates, targets, NPCs...). */
-export type MarkerKind = 'spawn' | 'weapons' | 'eggs' | 'giant-egg' | 'crate' | 'target' | 'npc' | 'hat-shop' | 'pickup';
-export const MARKER_KINDS: readonly MarkerKind[] = ['spawn', 'weapons', 'eggs', 'giant-egg', 'crate', 'target', 'npc', 'hat-shop', 'pickup'];
+/** Where the scene's own things go (the gym's: the player's start, the weapons, eggs, crates, targets, NPCs...; the
+ * showcase's (game/GymShowcase): a wing stand (`wings`), a `treadmill` (its belt along z, the runner facing +z) and a
+ * `fly-pad`). */
+export type MarkerKind = 'spawn' | 'weapons' | 'eggs' | 'giant-egg' | 'crate' | 'target' | 'npc' | 'hat-shop' | 'pickup'
+    | 'wings' | 'treadmill' | 'fly-pad' | 'vehicle';
+export const MARKER_KINDS: readonly MarkerKind[] = ['spawn', 'weapons', 'eggs', 'giant-egg', 'crate', 'target', 'npc', 'hat-shop', 'pickup',
+    'wings', 'treadmill', 'fly-pad', 'vehicle'];
 /** A spot the game puts something on. `model`: a pickup's (the economy pack's: economy/EconomyModelList.ts; default
- * coin); `size` its size (m; default the pack's for it). */
-export interface LevelMarker { kind: MarkerKind; x: number; y: number; z: number; color?: string; model?: string; size?: number }
+ * coin), a vehicle's id (vehicles/vehicles.json; default the first); `size` its size (m; default the pack's for it). */
+export interface LevelMarker { kind: MarkerKind; x: number; y: number; z: number; color?: string; model?: string; size?: number;
+    /** The way it faces, quarter turns (the spawn: the player's start; default +z). */
+    turns?: number }
 
 /**
  * A track: rooms and corridors in a chain, each one's way in the one before's way out (so doorways always line up).
@@ -76,15 +82,60 @@ export interface LevelTrack {
     pieces: TrackPiece[];
 }
 
+/** A pool on the ground: its middle (x, z), `w` across x, `d` along z. Water (game/SurfacePool's, in blues) slows whoever
+ * wades in it; lava sends them back to where they last stood safely (game/SafeSpot). */
+export type PoolKind = 'water' | 'lava';
+export const POOL_KINDS: readonly PoolKind[] = ['water', 'lava'];
+export interface LevelPool { x: number; z: number; w: number; d: number; kind: PoolKind }
+
+/** A trap (core/three/traps; game/GymTraps builds them, level/TrapShapes has their posts): a swinging `axe` on a
+ * gantry, a `stomper`, an `arrows` trap shooting across, a `spinner`'s sweeping bars, a `trampoline`. `turns`: the way
+ * you run past it (the axe swings and the arrows fly across that). A hit: the ragdoll, then back a few steps before it
+ * (the boulder course's: traps need a `course`). */
+export type TrapKind = 'axe' | 'stomper' | 'arrows' | 'spinner' | 'trampoline';
+export interface LevelTrap { kind: TrapKind; x: number; z: number; turns?: number }
+
+/** A ramp (level/RampShape builds it): `w` wide, rising `height` over `length` toward `turns` (quarter turns: 0 toward
+ * +z), then flat for `top` (0: a kicker, its back a wall). (`x`, `z`) the middle of its footprint; `base` its floor. */
+export interface LevelRamp { x: number; z: number; w: number; length: number; height: number; top?: number; turns?: number; base?: number; color?: string }
+
+/** A loop (level/LoopShape): its way in on the ground at (`x`, `z`) toward `turns`, round a circle `radius` across
+ * (its middle that high), out `shift` beside the way in (+: the rider's right). `w` wide. Vehicles ride it (fast enough). */
+export interface LevelLoop { x: number; z: number; radius: number; w: number; turns?: number; shift?: number; base?: number; color?: string;
+    /** Its way in's built-in boost pad's speed (m/s; 0: none; unset: enough to get round: LoopShape.loopPad). */
+    boost?: number }
+
+/** A boost pad (level/LoopShape): `w` x `length` centred at (`x`, `z`), pointing toward `turns`; a vehicle over it the way
+ * it points is pushed to `speed` m/s. */
+export interface LevelBoost { x: number; z: number; w: number; length: number; turns?: number; speed?: number }
+
+/** A grass patch (game/GymGrass: Mow's grass): `w` x `d` centred at (`x`, `z`), `cell`-sized clumps `height` tall; a
+ * mower's blade cuts it (mowed stripes), and it grows back a moment after it's all cut. */
+export interface LevelGrass { x: number; z: number; w: number; d: number; cell?: number; height?: number; color?: string; cutColor?: string }
+
+/** A point on the boulder course's path (m). */
+export interface CoursePoint { x: number; y: number; z: number }
+/**
+ * The boulder course (level/CourseShape works out its pieces, game/BoulderCourse builds it): a ramp `width` across
+ * along a smooth curve through `path`, foot (where you start: just before the first point) to top (the last). At the
+ * top: the summit platform (`summit`: across and along, m) with the trophy and the return portal; the boulders come
+ * from the arch over the top, one every `interval` s, at most `max` rolling.
+ */
+export interface LevelCourse {
+    path: CoursePoint[];
+    width: number;
+    summit?: { w: number; d: number };
+    boulders?: { interval: number; max: number };
+}
+
 /** Road cells on a grid of `tile`-sized squares (core/roads/RoadGrid: each cell's piece comes from its neighbours). */
 export interface LevelRoads { tile: number; cells: ([number, number] | [number, number, number])[] }
 
 /** The game's own set pieces a level switches on (none by default). */
 export interface LevelFeatures {
-    /** The boulder course (game/BoulderCourse: its own place, the gym's north end; it starts you at its foot). */
+    /** Old levels: the gym's fixed boulder course (now the level's `course`: loading turns this into it). */
     boulders?: boolean;
-    /** The trap lane (game/GymTraps: a swinging axe, a stomper, an arrow trap; core/three/traps), with the boulder course
-     * (its knockout and respawn). */
+    /** Old levels: the gym's trap lane before traps were the level's own (`traps`); now unused. */
     traps?: boolean;
 }
 
@@ -92,12 +143,27 @@ export interface SceneLevel {
     version: 1;
     name: string;
     features?: LevelFeatures;
-    ground: { size: number; color: string; grid: boolean };
+    /** A square `size` across, its middle at (`x`, `z`) (default 0, 0). */
+    ground: { size: number; color: string; grid: boolean; x?: number; z?: number };
     blocks: LevelBlock[];
     stairs: LevelStairs[];
     signs: LevelSign[];
     ladders: LevelLadder[];
     movers: LevelMover[];
+    /** Water and lava (none: an older level). */
+    pools?: LevelPool[];
+    /** Traps and party pieces (none: an older level). */
+    traps?: LevelTrap[];
+    /** Ramps and jumps (none: an older level). */
+    ramps?: LevelRamp[];
+    /** Loops (none: an older level). */
+    loops?: LevelLoop[];
+    /** Boost pads for vehicles (none: an older level). */
+    boosts?: LevelBoost[];
+    /** Grass to mow (none: an older level). */
+    grass?: LevelGrass[];
+    /** The boulder course (none: no course). */
+    course?: LevelCourse;
     markers: LevelMarker[];
     track?: LevelTrack;
     roads?: LevelRoads;

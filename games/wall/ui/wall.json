@@ -685,6 +685,58 @@
             "z": 0.25,
             "style": "leap",
             "shows": 3
+        },
+        {
+            "id": "fox",
+            "name": "Fox",
+            "plural": "Foxes",
+            "wall": 125,
+            "cost": 48000000000000000000,
+            "dps": 4000000000000000000,
+            "every": 2.1,
+            "size": 0.7,
+            "z": 1.1,
+            "style": "leap",
+            "shows": 3
+        },
+        {
+            "id": "tiger",
+            "name": "Tiger",
+            "plural": "Tigers",
+            "wall": 150,
+            "cost": 1e23,
+            "dps": 8e21,
+            "every": 2.2,
+            "size": 0.78,
+            "z": 0.9,
+            "style": "leap",
+            "shows": 3
+        },
+        {
+            "id": "bunny",
+            "name": "Bunny",
+            "plural": "Bunnies",
+            "wall": 180,
+            "cost": 3e26,
+            "dps": 2.4e25,
+            "every": 1.8,
+            "size": 0.7,
+            "z": 1.5,
+            "style": "leap",
+            "shows": 3
+        },
+        {
+            "id": "parrot",
+            "name": "Parrot",
+            "plural": "Parrots",
+            "wall": 220,
+            "cost": 1e30,
+            "dps": 8e28,
+            "every": 1.7,
+            "size": 0.72,
+            "z": 1.8,
+            "style": "leap",
+            "shows": 3
         }
     ],
     "crewBoosts": {
@@ -929,7 +981,7 @@
                 "kind": "once",
                 "section": "forever",
                 "name": "AUTO HOLD",
-                "what": "TAP: STAYS ON",
+                "what": "AUTO ATTACK · TAP TO PAUSE",
                 "price": "$2.99",
                 "icon": "Wall_fists",
                 "give": {
@@ -1027,6 +1079,7 @@
         "on": true,
         "after": 0.3,
         "perSecond": 2,
+        "autoHoldMult": 4,
         "rush": 2.2
     },
     "rarity": [

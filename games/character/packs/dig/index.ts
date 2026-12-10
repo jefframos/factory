@@ -91,7 +91,9 @@ const pack: CharacterPack = {
                 clip('idle'), clip('Walking'), clip('Running'), clip('JumpingUp'), clip('FallingIdle'), clip('Landing'),
                 clip('Roll'), clip('StandingPICKAXE'), clip('SwordAttack'), clip('PistolShoot'), clip('PistolAim'),
             ]);
-            const clips: AnimationSet = { idle, walk, run, jump, fall, land, roll, mine, slash, shoot, aim };
+            // (Seated: riding a vehicle. Its horizontal root motion goes like the others'.)
+            const sit = await clip('Sitting');
+            const clips: AnimationSet = { idle, walk, run, jump, fall, land, roll, mine, slash, shoot, aim, sit };
             return new AnimatedCharacter(model, clips);
         } catch (error) {
             disposeObject(model);

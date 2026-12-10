@@ -6,7 +6,8 @@
 //  - props: library3d's real models of money: the casino pack's cash (bundles, a stack, a roll) and the inferno gold
 //    piles. Their textures capped at 512 px, each scaled to 1 m (its longest side), centred, standing on y 0.
 //
-//   node games/character/tools/build-economy-models.mjs
+//   node games/character/tools/build-economy-models.mjs              (all)
+//   node games/character/tools/build-economy-models.mjs lock medal-gold (only these)
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,11 +20,13 @@ import { iconToGlb } from '../../../tools/models/icon-to-mesh.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LIBRARY = path.resolve(ROOT, '../../library3d');
-const ICONS = path.join(LIBRARY, '2d/ResourcesData/Sprites/Components/Icon_ItemIcons/Original');
+const COMPONENTS = path.join(LIBRARY, '2d/ResourcesData/Sprites/Components');
+const ICONS = path.join(COMPONENTS, 'Icon_ItemIcons/Original');
 const OUT = path.join(ROOT, 'assets/models/economy');
 const MAX_TEXTURE = 512;
 
-/** Pickups: [name, icon (Icon_ItemIcons/Original), options (icon-to-mesh's; `tint`: a sharp modulate for a recolour)]. */
+/** Pickups: [name, icon (Icon_ItemIcons/Original; with a slash: from Sprites/Components), options (icon-to-mesh's;
+ * `tint`: a sharp modulate for a recolour)]. */
 const PICKUPS = [
     ['coin', 'ItemIcon_Money_Coin', { thick: 0.16 }],
     ['cash', 'ItemIcon_Money_Bill', { thick: 0.1 }],
@@ -43,7 +46,19 @@ const PICKUPS = [
     ['chest-premium', 'ItemIcon_Chest_Premium', { thick: 0.3 }],
     ['chest-gem', 'ItemIcon_Chest_Gem', { thick: 0.3 }],
     ['star', 'ItemIcon_Star_Gold', { thick: 0.14 }],
+    ['lock', 'IconMisc/Icon_Lock03', { thick: 0.22 }],
+    ['lock-silver', 'IconMisc/Icon_Lock03', { thick: 0.22, tint: { saturation: 0.08, brightness: 0.9 } }],
+    ['lock-open', 'IconMisc/Icon_Lock02', { thick: 0.18 }],
+    ['clover', 'ItemIcon_Clover_Green', { thick: 0.12 }],
+    ['clover-gold', 'ItemIcon_Clover_Gold', { thick: 0.12 }],
+    ['medal-gold', 'ItemIcon_Medal_Gold_2', { thick: 0.12 }],
+    ['medal-silver', 'ItemIcon_Medal_Silver_2', { thick: 0.12 }],
+    ['medal-bronze', 'ItemIcon_Medal_Bronze_2', { thick: 0.12 }],
 ];
+
+/** Names given on the command line: only those are built. */
+const ONLY = new Set(process.argv.slice(2));
+const wanted = (name) => !ONLY.size || ONLY.has(name);
 
 /** Props: [name, model (library3d/files)]. */
 const PROPS = [
@@ -60,7 +75,8 @@ await fs.mkdir(OUT, { recursive: true });
 const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'economy-'));
 
 for (const [name, icon, { tint, ...options }] of PICKUPS) {
-    let png = path.join(ICONS, `${icon}.png`);
+    if (!wanted(name)) continue;
+    let png = icon.includes('/') ? path.join(COMPONENTS, `${icon}.png`) : path.join(ICONS, `${icon}.png`);
     if (tint) {
         const tinted = path.join(temp, `${name}.png`);
         await sharp(png).ensureAlpha().modulate(tint).png().toFile(tinted);
@@ -72,6 +88,7 @@ for (const [name, icon, { tint, ...options }] of PICKUPS) {
 
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 for (const [name, file] of PROPS) {
+    if (!wanted(name)) continue;
     const document = await io.read(path.join(LIBRARY, 'files', file));
     const root = document.getRoot();
     // (Textures capped: the casino's are 1024 px each.)

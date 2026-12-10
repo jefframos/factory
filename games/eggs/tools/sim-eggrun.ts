@@ -145,7 +145,8 @@ function play(preset: RunPreset, balance: Balance, policy: Policy, seed: number)
     };
     let catches = -1;
     while (t < MINUTES * 60) {
-        if (s.canRebirth) { s.rebirth(); at = SPAWN; }
+        // (With phase4's biomes, rebirth opens at the jungle still; the sim's player goes on to the last biome first.)
+        if (s.canRebirth && (!preset.moreBiomes || s.save.unlocked.length === balance.biomes.length)) { s.rebirth(); at = SPAWN; }
         // (Shopping: whenever something is affordable and the player's in the hub.)
         if (affordable()) shop();
         // (Training: the guide's way, or the policy's.)
@@ -232,7 +233,8 @@ function quantile(sorted: number[], q: number): number | undefined {
     return sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] : undefined;
 }
 
-const MILESTONES = ['first-delivery', 'first-chase', 'first-upgrade', 'forest', 'first-forest-egg', 'jungle', 'first-jungle-egg', 'rebirth-1', 'rebirth-2'];
+const MILESTONES = ['first-delivery', 'first-chase', 'first-upgrade', 'forest', 'first-forest-egg', 'jungle', 'first-jungle-egg',
+    'lagoon', 'first-lagoon-egg', 'desert', 'first-desert-egg', 'glacier', 'first-glacier-egg', 'volcano', 'first-volcano-egg', 'rebirth-1', 'rebirth-2'];
 console.log(`Egg Run sim: ${SEEDS} seeds × ${MINUTES} active minutes per policy. Simulated time, assumed chase odds (ASSUME): compare presets, don't quote.`);
 console.log('Each cell: median (p10–p90), and how many runs got there by the end (censored runs excluded from the times).\n');
 for (const preset of Object.values(RUN_PRESETS)) {

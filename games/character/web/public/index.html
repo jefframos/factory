@@ -13,6 +13,10 @@
 <body>
 <header id="topbar">
   <div class="brand"><span class="logo">L</span> Level Editor</div>
+  <div class="tab-bar" role="tablist">
+    <button id="tabLevel" class="active" role="tab" title="The level: blocks, traps, the course, markers...">🗺 Level</button>
+    <button id="tabTools" role="tab" title="The Tool Studio: fit tools to the hands, preview, bake">🛠 Tools</button>
+  </div>
   <label title="The level you're editing (levels/*.json)">Level <select id="levelSelect"></select></label>
   <button id="newLevel" title="A copy of this level, under a new name">＋ New</button>
   <button id="undo" title="Undo (Ctrl+Z)">↶</button>
@@ -33,6 +37,18 @@
     <button data-add="sign">🪧 Sign</button>
     <button data-add="ladder" title="A ladder on a new block">🧗 Ladder</button>
     <button data-add="mover">↔ Moving platform</button>
+    <button data-add="ramp" title="A ramp or jump (walked and driven on)">📐 Ramp</button>
+    <button data-add="loop" title="A loop vehicles ride round (fast enough)">➰ Loop</button>
+    <button data-add="boost" title="A boost pad: pushes vehicles up to its speed">⏩ Boost</button>
+    <button data-add="grass" title="A grass patch a mower cuts">🌱 Grass</button>
+    <div class="add-marker">
+      <select id="poolKind"></select>
+      <button data-add="pool" title="Water (slows) or lava (back to safe ground)">🌊 Pool</button>
+    </div>
+    <div class="add-marker">
+      <select id="trapKind"></select>
+      <button data-add="trap" title="An axe, stomper, arrows, spinner or trampoline">🪓 Trap</button>
+    </div>
     <div class="add-marker">
       <select id="markerKind"></select>
       <button data-add="marker">📍 Marker</button>
@@ -55,6 +71,10 @@
     <div id="fields"></div>
   </aside>
 </main>
+<section id="toolsTab" hidden>
+  <div id="toolsBar" class="small">🛠 Tool Studio · <span id="toolsStatus"></span> <button id="toolsReload">↻ Reload</button> · <a id="toolsOpen" target="_blank" rel="noopener">open in its own window</a></div>
+  <iframe id="toolsFrame" title="Tool Studio"></iframe>
+</section>
 <script type="module" src="editor.js"></script>
 </body>
 </html>

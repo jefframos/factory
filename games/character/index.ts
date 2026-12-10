@@ -35,8 +35,15 @@ import { RewardWheel } from './economy/RewardWheel';
 import { RewardFeedback } from './economy/RewardFeedback';
 import { ChestOpening } from './economy/ChestOpening';
 import { BoulderCourse } from './game/BoulderCourse';
-import { loadLevel } from './level/LevelBuilder';
+import { BOOST_FX, loadLevel } from './level/LevelBuilder';
 import { WardrobeParts } from './customization/parts';
+import { GymShowcase } from './game/GymShowcase';
+import { GymVehicles, VEHICLE_FX } from './game/GymVehicles';
+import { GRASS_FX, GymGrass } from './game/GymGrass';
+import { MeshCollision } from './game/MeshCollision';
+import { PICKUP_FX } from './economy/PickupSparkle';
+import HtmlLoader from 'core/loader/HtmlLoader';
+import loaderConfig from './loader.config';
 import './style.css';
 
 function element<T extends HTMLElement>(id: string, type: { new(): T }): T {
@@ -52,7 +59,18 @@ function reportError(error: unknown): void {
     status.value = error instanceof Error ? error.message : String(error);
 }
 
+/** The loading screen (as the other games'), up from the first line; each step moves its bar, `ready` hides it. */
+const loader = new HtmlLoader(loaderConfig);
+const LOAD_STEPS: Record<string, number> = { start: 0.05, platform: 0.2, assets: 0.4, scene: 0.6, character: 0.9 };
+const mark = (name: string) => {
+    if (name === 'ready') loader.hide();
+    else if (LOAD_STEPS[name] !== undefined) loader.updateLoader(LOAD_STEPS[name]);
+};
+/** The music waits this long after loading (ms), so its download never competes with the first seconds of play. */
+const MUSIC_AFTER = 3000;
+
 async function start(): Promise<() => void> {
+    mark('start');
     const platformName = import.meta.env.VITE_PLATFORM || 'local';
     const configurations: Record<string, { gameId?: string; enableAds?: boolean; admob?: AdMobConfig; iap?: IapConfig }> = platformConfig;
     const configuration = configurations[platformName];
@@ -65,9 +83,13 @@ async function start(): Promise<() => void> {
     await handler.initialize(await getPlatformInstance(platformName));
     const platform = handler.platform;
     await platform.startLoad();
+    mark('platform');
     await SaveStorage.load(['character.audio.music', 'character.audio.sfx']);
     const controls = await loadControlsAtlas();
-    const audio = createCharacterAudio(reportError);
+    mark('assets');
+    let musicGo = () => {};
+    const musicAfter = new Promise<void>(resolve => { musicGo = resolve; });
+    const audio = createCharacterAudio(reportError, undefined, musicAfter);
     const canvas = element('world', HTMLCanvasElement);
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -89,11 +111,15 @@ async function start(): Promise<() => void> {
     const groundSize = level.ground.size;
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(groundSize, groundSize), new THREE.MeshStandardMaterial({ color: level.ground.color, roughness: 1 }));
     ground.rotation.x = -Math.PI / 2;
+    ground.position.set(level.ground.x ?? 0, 0, level.ground.z ?? 0);
     ground.receiveShadow = true;
     scene.add(ground);
+    // (The sun's shadows cover a box round the player (it follows them): the gym's bigger than one box.)
+    const sunOffset = sun.position.clone();
+    scene.add(sun.target);
     if (level.ground.grid) {
         const grid = new THREE.GridHelper(groundSize, groundSize, '#5e8271', '#789b80');
-        grid.position.y = 0.005;
+        grid.position.set(level.ground.x ?? 0, 0.005, level.ground.z ?? 0);
         scene.add(grid);
     }
 
@@ -113,12 +139,15 @@ async function start(): Promise<() => void> {
     let pagePaused = false;
     let shopRequest = 0;
     let aura: Aura | undefined;
+    let vehicles: GymVehicles | undefined;
     const hud = new PlayHud({
         move: (x, y) => input.setAnalog(x, y),
         jump: () => { if (input.enabled && !equipment.frozen && !character?.busy && !gym.heavy) {
             controller.jump();
+            if (vehicles) vehicles.handbrake = true;
         } },
-        grab: () => { if (input.enabled && !equipment.frozen) gym.interact(); },
+        jumpRelease: () => { controller.releaseJump(); if (vehicles) vehicles.handbrake = false; },
+        grab: () => { if (input.enabled && !equipment.frozen && !vehicles?.interact()) gym.interact(); },
         attack: () => { if (input.enabled && !equipment.frozen) equipment.attack(); },
         throw: () => { if (input.enabled && !equipment.frozen) gym.throwHeld(); },
         customize: () => element('open-customization', HTMLButtonElement).click(),
@@ -173,8 +202,10 @@ async function start(): Promise<() => void> {
         grabButton, {
             jump: () => { if (input.enabled && !equipment.frozen && !character?.busy && !gym.heavy) {
                 controller.jump();
+                if (vehicles) vehicles.handbrake = true;
             } },
-            interact: () => { if (input.enabled && !equipment.frozen) gym.interact(); },
+            jumpRelease: () => { controller.releaseJump(); if (vehicles) vehicles.handbrake = false; },
+            interact: () => { if (input.enabled && !equipment.frozen && !vehicles?.interact()) gym.interact(); },
             throw: () => { if (input.enabled && !equipment.frozen) gym.throwHeld(); },
             cycleCamera,
             customize: () => customizeButton.click(),
@@ -213,7 +244,7 @@ async function start(): Promise<() => void> {
         scene, camera, canvas, interactionCanvas: hudCanvas, orbit,
         character: () => character, pack: () => displayedPack, grounded: () => controller.grounded,
         canRoll: () => controller.abilities.roll,
-        canAct: (): boolean => input.enabled && !gym.gripping && !gym.heavy && !economyShop?.isOpen && !rewardWheel?.isOpen && !gameplay?.adPlaying,
+        canAct: (): boolean => input.enabled && !vehicles?.riding && !gym.gripping && !gym.heavy && !economyShop?.isOpen && !rewardWheel?.isOpen && !gameplay?.adPlaying,
         attacked: (item) => gym.attack(item),
         report: reportError,
         status: (message) => { status.classList.remove('error'); status.value = message; },
@@ -222,6 +253,7 @@ async function start(): Promise<() => void> {
     const gym: Gym = new Gym({
         level,
         scene, controller, equipment, character: () => character, status: setStatus, report: reportError,
+        riding: () => !!vehicles?.riding,
         canShop: () => input.enabled && controller.grounded && controller.mode === 'ground'
             && !equipment.frozen && !customizeButton.disabled && !wardrobePopup?.isOpen && !economyShop?.isOpen && !rewardWheel?.isOpen && !gameplay?.adPlaying,
         openShop: (section) => openCustomization({ section, modal: false }),
@@ -230,12 +262,52 @@ async function start(): Promise<() => void> {
             if (wardrobePopup?.isOpen && !wardrobePopup.blocksGameplay) wardrobePopup.close();
         },
     });
-    // (The player starts on the level's spawn marker (else the track's start), facing the track's way (else +Z).)
+    // (The showcase: the wing stand, water and lava, the treadmill, the fly pad, pickups and the guide's arrows: where
+    // the level's markers and pools put them.)
+    const showcase = new GymShowcase({
+        scene, level: gym.scene, physics: gym.physics, controller, character: () => character,
+        status: setStatus, report: reportError, sound: (name) => audio.play(name),
+        baseJumps: () => DEMO_PLAY.maxJumps, home: () => respawn(),
+    });
+    // (The player starts on the level's spawn marker, facing its way (else the track's start and way; else 0, 0 facing +Z).)
+    // (The level's vehicles: F gets in and drives; game/GymVehicles.ts.)
+    vehicles = new GymVehicles({
+        scene, level: gym.scene, physics: gym.physics, controller, camera: cameraRig, character: () => character,
+        report: reportError, sound: (name) => audio.play(name), stow: (stowed) => equipment.setStowed(stowed),
+        ground: (x, z, maxY) => groundAt(x, z, maxY),
+        stable: (position, reach) => stableGround(position, reach),
+        safeSpot: () => (showcase.safe.known ? { position: showcase.safe.position, heading: showcase.safe.heading } : undefined),
+    });
+    // (Stable ground, where the player is put back (a crash, a fall): level under its whole footprint (`reach` m round
+    // it, at least its body), not on a loop or in lava. The safe spot keeps the last such place it stood.)
+    const loopAreas = gym.scene.loops.map(({ def, path }) => {
+        const xs = path.map((p) => p.pos[0]);
+        const zs = path.map((p) => p.pos[2]);
+        const pad = def.w / 2 + 3.5;
+        return { x0: Math.min(...xs) - pad, x1: Math.max(...xs) + pad, z0: Math.min(...zs) - pad, z1: Math.max(...zs) + pad };
+    });
+    const groundAt = (x: number, z: number, maxY: number): number => {
+        let height = controller.surfaces?.ground(x, z, maxY) ?? -Infinity;
+        for (const box of gym.physics.colliders()) {
+            if (x >= box.min.x && x <= box.max.x && z >= box.min.z && z <= box.max.z && box.max.y <= maxY) height = Math.max(height, box.max.y);
+        }
+        return height;
+    };
+    const stableGround = (p: THREE.Vector3, reach: number): boolean => {
+        if (loopAreas.some((a) => p.x >= a.x0 && p.x <= a.x1 && p.z >= a.z0 && p.z <= a.z1)) return false;
+        const r = Math.max(controller.settings.bodyRadius, reach) + 0.25;
+        if (gym.scene.poolAt(p.x, p.y, p.z, r, 'lava')) return false;
+        for (const [dx, dz] of [[0, 0], [r, r], [r, -r], [-r, r], [-r, -r], [r, 0], [-r, 0], [0, r], [0, -r]]) {
+            if (Math.abs(groundAt(p.x + dx, p.z + dz, p.y + 0.3) - p.y) > 0.12) return false;
+        }
+        return true;
+    };
+    showcase.safe.stable = (p) => stableGround(p, vehicles?.riding ? vehicles.reach : 0);
     const spawnMarker = gym.scene.marker('spawn');
     const trackStart = level.track?.start;
     const spawnPoint = spawnMarker ? new THREE.Vector3(spawnMarker.x, spawnMarker.y, spawnMarker.z)
         : trackStart ? new THREE.Vector3(trackStart.x, trackStart.y, trackStart.z) : new THREE.Vector3();
-    const spawnHeading = (trackStart?.turns ?? 0) * Math.PI / 2;
+    const spawnHeading = ((spawnMarker ? spawnMarker.turns : trackStart?.turns) ?? 0) * Math.PI / 2;
     controller.teleport(spawnPoint, spawnHeading);
     const debugGui = new PlaygroundGui((visible) => equipment.setVisible(visible));
     let hudPointer: number | undefined;
@@ -285,6 +357,25 @@ async function start(): Promise<() => void> {
     effects.toggle(dust.options, 'jumps', { label: 'Dust: jumps' });
     effects.toggle(dust.options, 'airJumps', { label: 'Dust: double jumps' });
     effects.toggle(dust.options, 'landings', { label: 'Dust: landings' });
+    effects.toggle(showcase.fx, 'guide', { label: 'Guide arrows' });
+    effects.toggle(showcase.fx, 'wingFlutter', { label: 'Wings: flutter' });
+    effects.toggle(showcase.fx, 'wingFlap', { label: 'Wings: flap on air jumps' });
+    effects.toggle(showcase.fx, 'poolMotion', { label: 'Water and lava: flowing' });
+    effects.toggle(showcase.fx, 'belt', { label: 'Treadmill: belt runs' });
+    effects.toggle(showcase.fx, 'pads', { label: 'Pads: beams and spinning' });
+    effects.toggle(VEHICLE_FX, 'lean', { label: 'Bikes: lean and pitch' });
+    effects.toggle(VEHICLE_FX, 'suspension', { label: 'Bikes: suspension' });
+    effects.toggle(VEHICLE_FX, 'steerBars', { label: 'Bikes: bars turn' });
+    effects.toggle(VEHICLE_FX, 'breakApart', { label: 'Bikes: fall apart in a crash' });
+    effects.toggle(VEHICLE_FX, 'bodyRoll', { label: 'Cars: body roll and pitch' });
+    effects.toggle(VEHICLE_FX, 'drift', { label: 'Cars: handbrake drift' });
+    effects.toggle(VEHICLE_FX, 'followGround', { label: 'Vehicles: tilt with the ground' });
+    effects.toggle(BOOST_FX, 'scroll', { label: 'Boost pads: arrows scroll' });
+    effects.toggle(GRASS_FX, 'sway', { label: 'Grass: sways in the wind' });
+    effects.toggle(GRASS_FX, 'chips', { label: 'Grass: chips when cut' });
+    effects.toggle(GRASS_FX, 'grow', { label: 'Grass: grows back rising' });
+    effects.toggle(PICKUP_FX, 'halo', { label: 'Special pickups: halo' });
+    effects.toggle(PICKUP_FX, 'sparkles', { label: 'Special pickups: sparkles' });
     addPlayDebug({ id: 'character', rig: cameraRig, camera, cameraSetup: DEMO_CAMERA, options: DEMO_PLAY,
         apply: () => applyPlayOptions(controller, DEMO_PLAY), hud, landscape: DEMO_HUD });
     const applyModals = () => {
@@ -391,7 +482,17 @@ async function start(): Promise<() => void> {
         return true;
     };
     PlatformHandler.backButton = backButton;
-    if (level.features?.boulders) course = new BoulderCourse({
+    // (The level's ramps: walked and driven on as mesh ground (the course, if any, takes them in with its own).)
+    // (The loops too: their track is ground where it's level enough, walls and a ceiling where it isn't.)
+    const surfaceMeshes = [...gym.scene.ramps, ...gym.scene.loops.map((loop) => loop.mesh)];
+    const levelSurfaces = surfaceMeshes.length ? new MeshCollision() : undefined;
+    // (The level's grass (Mow's): a mower's blade cuts it; it grows back once it's all cut.)
+    const grass = level.grass?.length ? new GymGrass(level.grass, () => audio.play('reward')) : undefined;
+    if (grass) scene.add(grass.group);
+    for (const mesh of surfaceMeshes) levelSurfaces!.add(mesh);
+    if (levelSurfaces) controller.surfaces = levelSurfaces;
+    if (level.course) course = new BoulderCourse({
+        course: level.course,
         scene, physics: gym.physics, controller, character: () => character,
         trophies: () => economy.snapshot().inventory.trophies ?? 0,
         trophy: async () => {
@@ -400,7 +501,7 @@ async function start(): Promise<() => void> {
                 { title: 'SUMMIT TROPHY!', icon: 'Economy_Trophy', confetti: true });
         },
         status: setStatus, report: reportError,
-        interrupted: () => { gym.interrupt(); cameraRig.releaseMouse(); input.enabled = false; },
+        interrupted: () => { vehicles?.interrupt(); gym.interrupt(); showcase.interrupt(); cameraRig.releaseMouse(); input.enabled = false; },
         respawned: () => {
             cameraRig.yaw = 0;
             cameraRig.update(controller.position, controller.heading, 0, gym.physics.statics, true);
@@ -409,29 +510,34 @@ async function start(): Promise<() => void> {
     });
     // (The trap lane and the party pieces: every core trap on the boulder course's knockout; the trampolines stepped here.)
     let trampolines: Trampoline[] = [];
-    if (course && level.features?.traps) {
+    if (course && level.traps?.length) {
         const lane = new THREE.Group();
         lane.name = 'GymTraps';
         course.view.add(lane);
-        const built = buildGymTraps(lane, gym.physics, reportError);
+        const built = buildGymTraps(level.traps, lane, gym.physics, reportError);
         course.addTraps(built.traps);
         trampolines = built.trampolines;
     }
     const bounce = new THREE.Vector3();
-    cameraRig.surfaces = course?.surfaces;
+    cameraRig.surfaces = course?.surfaces ?? levelSurfaces;
     if (!course) {
         hud.progression.set('main', { value: 0, max: 100, label: '', visible: false }, false);
         hud.progression.set('secondary', { value: 0, max: 1, label: '', visible: false }, false);
     }
-    /** Back to the start: the boulder course's foot (its level), else the level's spawn. */
+    /** Back to the start: the level's spawn (no spawn marker: the boulder course's foot). The course's own knockouts
+     * and falls still go back to its foot or before its traps. */
     const respawn = () => {
-        if (course) { course.respawn(); return; }
+        if (course && !spawnMarker) { course.respawn(); return; }
+        course?.cancelRagdoll();
+        vehicles?.interrupt();
         gym.interrupt();
+        showcase.interrupt();
         cameraRig.releaseMouse();
         controller.teleport(spawnPoint, spawnHeading);
         cameraRig.yaw = spawnHeading;
         corner.reset(gym.scene.pieceAt(spawnPoint.x, spawnPoint.y, spawnPoint.z)?.piece.id, spawnHeading, DEMO_PLAY);
         cameraRig.update(controller.position, controller.heading, 0, gym.physics.statics, true);
+        course?.teleported();
         applyModals();
     };
     async function openCustomization(shop: CustomizationOptions = {}): Promise<void> {
@@ -475,26 +581,7 @@ async function start(): Promise<() => void> {
     let grabLabel = '';
     const idleDirection = new THREE.Vector2();
     const moveDirection = new THREE.Vector2();
-    const tabs = [element('appearance-tab', HTMLButtonElement), element('weapons-tab', HTMLButtonElement)];
-    const panels = [element('appearance-panel', HTMLElement), element('weapons-panel', HTMLElement)];
-    function selectTab(index: number): void {
-        equipment.setVisible(index === 1);
-        tabs.forEach((tab, i) => {
-            tab.setAttribute('aria-selected', String(i === index));
-            tab.tabIndex = i === index ? 0 : -1;
-            panels[i].hidden = i !== index;
-        });
-    }
-    tabs.forEach((tab, i) => {
-        tab.addEventListener('click', () => selectTab(i), options);
-        tab.addEventListener('keydown', (event) => {
-            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-            event.preventDefault();
-            const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (i + 1) % tabs.length;
-            selectTab(next);
-            tabs[next].focus();
-        }, options);
-    });
+    // (Tools are fitted and baked in the Tool Studio (tools.html, the level editor's Tools tab): the gym only uses them.)
 
     async function rebuild(pack: CharacterPack): Promise<boolean> {
         const token = ++loadToken;
@@ -704,12 +791,16 @@ async function start(): Promise<() => void> {
     resize();
     cameraRig.update(controller.position, controller.heading, 0, gym.physics.statics, true);
     setCamera(cameraRig.mode);
+    mark('scene');
     await selectPack();
+    mark('character');
     if (!character || !displayedPack) throw new Error('Cannot finish loading without a character');
     respawn();
     renderer.render(scene, camera);
     await platform.firstFrameReady();
     await platform.loadFinished();
+    mark('ready');
+    const musicTimer = window.setTimeout(musicGo, MUSIC_AFTER);
     gameplay.ready();
 
     let last = performance.now();
@@ -725,7 +816,14 @@ async function start(): Promise<() => void> {
         accumulator += simulationDelta;
         const direction = moveDirection.copy(input.read());
         if (controller.mode === 'ground' || controller.mode === 'air') direction.multiplyScalar(moveScale(DEMO_PLAY, input.running));
-        if (gym.heavy) direction.clampLength(0, 0.6);
+        // (Carrying the giant egg: both arms full: slower, and no grabbing ledges.)
+        if (gym.heavy) controller.speedModifiers.set('carry', 0.6);
+        else controller.speedModifiers.delete('carry');
+        controller.abilities.ledges = !gym.heavy && !vehicles?.riding;
+        // (Driving on touch: the HUD's steer and pedal buttons instead of the stick.)
+        const driving = !!vehicles?.riding;
+        hud.setDriving(driving, !!vehicles?.canHop || !!vehicles?.canDrift);
+        if (driving && usesTouchControls()) direction.set(hud.driveInput.steer, -hud.driveInput.throttle);
         const movementHeading = cameraRig.heading;
         const wasGrounded = controller.grounded;
         const airJumps = controller.airJumps;
@@ -733,17 +831,26 @@ async function start(): Promise<() => void> {
         const advancing = !!character && !!activePack && (input.enabled || !!course?.knockedOut) && !equipment.frozen && !paused;
         while (accumulator >= fixedDelta) {
             if (advancing && character) {
-                if (!course?.knockedOut) controller.step(fixedDelta, character.movementLocked ? idleDirection : direction, movementHeading, gym.physics.colliders());
+                const stepInput = character.movementLocked ? idleDirection : direction;
+                // (On a treadmill or flying: the showcase moves the player instead.)
+                if (!course?.knockedOut && !vehicles?.stepInstead(fixedDelta, direction) && !showcase.stepInstead(fixedDelta, stepInput, movementHeading)) {
+                    controller.step(fixedDelta, stepInput, movementHeading, gym.physics.colliders());
+                }
                 afterStep(controller, DEMO_PLAY);
                 gym.fixedUpdate(fixedDelta);
+                if (!course?.knockedOut) showcase.fixedUpdate(fixedDelta);
                 course?.step(fixedDelta);
                 for (const trampoline of trampolines) {
                     const up = course?.knockedOut ? undefined
                         : trampoline.step(fixedDelta, controller.position, controller.grounded, controller.holdingJump);
                     if (up) controller.launch(bounce.set(0, up, 0));
                 }
+                // (A mower's blade over the grass: it cuts from the mower's middle out to the blade.)
+                const blade = vehicles?.blade;
+                if (grass && blade && grass.cut(blade.from.x, blade.from.z, blade.to.x, blade.to.z, blade.radius, blade.from.y)) vehicles!.cut();
                 // (Fell off the world (no course to catch it): back to the start.)
-                if (!course && controller.position.y < -8) respawn();
+                // (On foot: back on the last stable ground if there's one.)
+                if (!course && controller.position.y < -8 && (vehicles?.riding || !showcase.safe.restore())) respawn();
             }
             accumulator -= fixedDelta;
         }
@@ -751,14 +858,25 @@ async function start(): Promise<() => void> {
         // (A double jump (and on): its sound too.)
         else if (advancing && controller.airJumps !== airJumps) audio.play('jump');
         let renderHeading = controller.heading;
+        const treadmill = showcase.treading;
         if (advancing && !course?.knockedOut) renderHeading = controller.sampleRenderPose(accumulator / fixedDelta, renderPosition);
         else renderPosition.copy(controller.position);
+        // (On a treadmill: drawn on its belt, facing along it, running in place.)
+        if (treadmill) { renderPosition.copy(treadmill.spot); renderHeading = 0; }
+        // (Driving: the vehicle's heading, the rider in its seat (placed by vehicles.update, before the animation).)
+        if (driving) renderHeading = vehicles!.heading;
         if (character) {
             character.root.position.copy(renderPosition);
             character.root.rotation.y = renderHeading;
             if (!equipment.frozen && !paused && !course?.knockedOut) {
                 gym.update(simulationDelta);
-                character.update(simulationDelta, controller.movement, controller.grounded, controller.verticalVelocity);
+                // (After the gym's update, which sets the hands' hold each frame: the seat's wins.)
+                vehicles?.update(renderPosition, accumulator / fixedDelta, simulationDelta);
+                if (treadmill) character.update(simulationDelta, 1, true, 0);
+                // (Crashed: the ragdoll has the body (GymVehicles renders it).)
+                else if (vehicles?.knockedOut) { /* the ragdoll */ }
+                else if (driving) character.update(simulationDelta, 0, true, 0);
+                else character.update(simulationDelta, controller.movement, controller.grounded, controller.verticalVelocity);
             }
             if (course?.knockedOut) {
                 course.render();
@@ -767,6 +885,15 @@ async function start(): Promise<() => void> {
             canvas.dataset.animation = character.state;
         }
         gym.sync(equipment.frozen || paused ? 0 : simulationDelta);
+        showcase.update(paused ? 0 : simulationDelta, renderPosition);
+        if (grass) {
+            // (Parted round the player, and round a mower's blade.)
+            const blade = vehicles?.blade;
+            grass.setPushers(renderPosition, 0.6, blade?.to, (blade?.radius ?? 0) + 0.35);
+            grass.update(paused ? 0 : simulationDelta);
+        }
+        sun.target.position.copy(renderPosition);
+        sun.position.copy(renderPosition).add(sunOffset);
         equipment.update(paused || course?.knockedOut ? 0 : simulationDelta);
         if (character) aura?.follow(delta, character, advancing && controller.movement > 0.05);
         // (Knocked out (the ragdoll): none from the feet.)
@@ -776,13 +903,19 @@ async function start(): Promise<() => void> {
         if (piece) corner.enter(piece.piece.id, piece.frame.turns * Math.PI / 2, DEMO_PLAY);
         if (!equipment.dragging && !paused) {
             corner.update(cameraRig, delta, DEMO_PLAY);
+            // (Round a loop: its own track isn't a wall to the camera (it'd pull it in close over the top).)
+            cameraRig.surfaces = vehicles?.onLoop ? undefined : course?.surfaces ?? levelSurfaces;
             cameraRig.update(renderPosition, renderHeading, delta, gym.physics.statics, false, controller.mode !== 'air');
+            // (Round a loop: the camera follows its track, turning over with it.)
+            vehicles?.loopCamera(camera, delta);
         }
         corner.settle(cameraRig);
-        const activePrompt = course?.prompt || gym.promptText;
+        // (Driving on touch: no line, the car buttons say it.)
+        const activePrompt = course?.prompt || (driving ? (usesTouchControls() ? '' : vehicles!.prompt)
+            : vehicles?.prompt || showcase.prompt || gym.promptText);
         if (prompt.textContent !== activePrompt) prompt.textContent = activePrompt;
         prompt.hidden = !activePrompt;
-        const label = gym.gripping ? 'LET GO' : 'GRAB';
+        const label = vehicles?.buttonLabel ?? (gym.gripping ? 'LET GO' : 'GRAB');
         if (label !== grabLabel) {
             grabLabel = label;
             grabButton.textContent = label;
@@ -798,7 +931,7 @@ async function start(): Promise<() => void> {
             hud.progression.set('secondary', { value: course.spawner.options.interval - course.spawner.nextSpawn,
                 max: course.spawner.options.interval, label: 'NEXT BOULDER' });
         }
-        hud.update(activePrompt, gym.gripping, gym.gripping ? undefined : equipment.actionLabel, gym.canThrow, status.value, {
+        hud.update(activePrompt, gym.gripping, gym.gripping || driving ? undefined : equipment.actionLabel, gym.canThrow && !driving, status.value, {
             camera: cameraRig.mode, canCaptureMouse: !usesTouchControls() && cameraRig.canCaptureMouse && !wardrobePopup?.isOpen && !economyShop?.isOpen && !rewardWheel?.isOpen && !gameplay?.adPlaying,
             mouseCaptured: cameraRig.mouseCaptured, canRoll: controller.abilities.roll, running: DEMO_PLAY.autoRun || input.running,
         }, delta);
@@ -826,6 +959,9 @@ async function start(): Promise<() => void> {
         chestOpening?.dispose();
         rewardWheel?.dispose();
         course?.dispose();
+        showcase.dispose();
+        vehicles?.dispose();
+        grass?.dispose();
         economyShop?.dispose();
         wardrobePopup?.dispose();
         debugGui.dispose();
@@ -837,6 +973,7 @@ async function start(): Promise<() => void> {
         equipment.dispose();
         character?.dispose();
         disposeObject(scene);
+        window.clearTimeout(musicTimer);
         renderer.dispose();
         hud.dispose();
         audio.dispose();
@@ -851,4 +988,4 @@ window.addEventListener('pagehide', (event) => { if (!event.persisted) dispose()
 void start().then((cleanup) => {
     if (disposed) cleanup();
     else stop = cleanup;
-}).catch(reportError);
+}).catch((error: unknown) => { loader.hide(); reportError(error); });

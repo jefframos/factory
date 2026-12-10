@@ -124,9 +124,11 @@ await stopPreviousEditor(port);
 
 // --watch: the server restarts itself when its code changes (an editor left running from before a change kept saving
 // through the old code, dropping the fields it didn't know).
+// (EDITOR_SESSION: this launch, so a server that opens a browser tab opens one, not one each restart.)
 const child = spawn(process.execPath, ['--watch', serverEntry], {
     stdio: 'inherit',
     cwd: webDir,
+    env: { ...process.env, EDITOR_SESSION: String(process.pid) },
 });
 
 fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true });

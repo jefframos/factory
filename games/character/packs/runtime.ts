@@ -57,12 +57,13 @@ export function animationSet(clips: readonly THREE.AnimationClip[]): AnimationSe
     return {
         idle: find('idle'), walk: find('walk'), run: find('run'), jump: find('jump'), fall: find('fall'), land: find('land'),
         roll: find('roll'), mine: find('mine'), slash: find('slash'), shoot: find('shoot'), aim: find('aim'),
+        sit: clips.find((candidate) => candidate.name === 'sit'),
     };
 }
 
 type UpperState = 'mine' | 'slash' | 'shoot' | 'aim';
 type BaseState = Exclude<AnimationState, UpperState>;
-const BASE_STATES: readonly BaseState[] = ['idle', 'walk', 'run', 'jump', 'fall', 'land', 'roll'];
+const BASE_STATES: readonly BaseState[] = ['idle', 'walk', 'run', 'jump', 'fall', 'land', 'roll', 'sit'];
 const UPPER_STATES: readonly UpperState[] = ['mine', 'slash', 'shoot', 'aim'];
 const FADE_DURATION = 0.12;
 
@@ -93,6 +94,8 @@ export class AnimatedCharacter implements CharacterInstance {
     public get striking(): boolean { return this.swing.striking; }
 
     public setArmed(armed: boolean): void { this.armed = armed; }
+    private seated = false;
+    public setSeated(seated: boolean): void { this.seated = seated; }
     public setHold(pose: HoldPose, from?: THREE.Vector3): void { this.hold.set(pose, from); }
     public holdPoint(target: THREE.Vector3): boolean { return this.hold.holdPoint(target); }
 
@@ -180,9 +183,12 @@ export class AnimatedCharacter implements CharacterInstance {
             `${clip.name}__${upper ? 'upper' : 'lower'}`, clip.duration, clip.tracks.filter((track) => isUpper(track) === upper),
         )).setEffectiveWeight(0);
         for (const state of BASE_STATES) {
-            const lower = maskedAction(clips[state], false);
-            const upper = maskedAction(clips[state], true);
-            if (state !== 'idle' && state !== 'walk' && state !== 'run') {
+            const clip = clips[state];
+            // (No sitting clip in this pack: seated, it stands still.)
+            if (!clip) continue;
+            const lower = maskedAction(clip, false);
+            const upper = maskedAction(clip, true);
+            if (state !== 'idle' && state !== 'walk' && state !== 'run' && state !== 'sit') {
                 for (const action of [lower, upper]) {
                     action.setLoop(THREE.LoopOnce, 1);
                     action.clampWhenFinished = true;
@@ -232,11 +238,11 @@ export class AnimatedCharacter implements CharacterInstance {
             this.actionState = undefined;
             this.actionTime = 0;
         }
-        const next: BaseState = climbing ? 'idle' : !grounded ? (verticalVelocity > 0 ? 'jump' : 'fall')
+        const next: BaseState = this.seated ? (this.base.has('sit') ? 'sit' : 'idle') : climbing ? 'idle' : !grounded ? (verticalVelocity > 0 ? 'jump' : 'fall')
             : this.movementLocked ? 'roll'
             : this.landingTime > 0 && movement < 0.05 ? 'land'
             : movement < 0.05 ? 'idle' : movement < 0.65 ? 'walk' : 'run';
-        const upper = !grounded || this.movementLocked || this.swing.active ? undefined
+        const upper = this.seated || !grounded || this.movementLocked || this.swing.active ? undefined
             : this.actionTime > 0 && this.actionState && this.actionState !== 'roll' ? this.actionState
             : this.armed ? 'aim' : undefined;
         this.transitionBase(next);

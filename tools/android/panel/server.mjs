@@ -6,11 +6,13 @@
 // Only on this computer (127.0.0.1). Run it from PowerShell at the repo root (vite's build fails from Git Bash here).
 
 import { execFile, spawn } from 'child_process';
+import { createHash } from 'crypto';
 import dotenv from 'dotenv';
 import fs from 'fs';
 import http from 'http';
 import os from 'os';
 import { dirname, resolve } from 'path';
+import sharp from 'sharp';
 import { fileURLToPath } from 'url';
 import { findTools, listDevices, listEmulators, readApp, runChecks, toolEnv } from '../env.mjs';
 
@@ -85,8 +87,9 @@ function runAction(action, target) {
         case 'run': return startJob('Run on device', node, [script, '--run', ...(target ? ['--target', target] : [])]);
         case 'apk': return startJob('Build APK', node, [script, '--apk']);
         case 'aab':
+        case 'aab-test':
             if (!app.signing?.set || !app.signing.storeExists) throw new Error('Set or create the upload key first (Keys).');
-            return startJob('Build AAB', node, [script, '--aab']);
+            return startJob(action === 'aab' ? 'Build live-ads AAB' : 'Build test-ads AAB', node, [script, action === 'aab' ? '--aab-live' : '--aab-test']);
         case 'sync': return startJob('Build and sync', node, [script]);
         case 'open': return startJob('Open in Android Studio', node, [script, '--open']);
         case 'install':
@@ -129,6 +132,8 @@ function state() {
             plugins: app.plugins,
             apk: app.apk && { path: app.apk.path, at: app.apk.at, size: app.apk.size },
             aab: app.aab && { path: app.aab.path, at: app.aab.at, size: app.aab.size },
+            aabTest: app.aabTest,
+            aabLive: app.aabLive,
             signing: app.signing,
             suggestedKey: resolve(os.homedir(), `${GAME}-upload.jks`),
             hasIcon: fs.existsSync(iconPath()),
@@ -340,14 +345,81 @@ function reveal(path) {
     else execFile('xdg-open', [dirname(path)], () => { });
 }
 
+const storeDir = resolve(root, 'native', GAME, 'store', 'listing');
+const listingPath = resolve(root, 'games', GAME, 'store-listing.json');
+const listingLimits = { appName: 30, shortDescription: 80, fullDescription: 4000, category: 100, tags: 500, supportEmail: 320, website: 2048, phone: 100, privacyPolicy: 2048 };
+function readListing() {
+    const raw = fs.existsSync(listingPath) ? fs.readFileSync(listingPath, 'utf8') : '';
+    const fields = raw ? JSON.parse(raw) : {};
+    if (!fields || typeof fields !== 'object' || Array.isArray(fields)) throw new Error('Store listing file must contain a JSON object.');
+    return { fields, revision: createHash('sha256').update(raw).digest('hex'), path: `games/${GAME}/store-listing.json` };
+}
+function saveListing(data) {
+    const current = readListing();
+    if (data.revision !== current.revision) throw new Error('The listing file changed on disk. Reload it before saving.');
+    if (!data.fields || typeof data.fields !== 'object' || Array.isArray(data.fields)) throw new Error('Invalid listing fields.');
+    const next = { ...current.fields };
+    for (const [key, limit] of Object.entries(listingLimits)) {
+        const value = data.fields[key];
+        if (typeof value !== 'string' || Array.from(value).length > limit) throw new Error(`${key} must be text of at most ${limit} characters.`);
+        next[key] = value;
+    }
+    writeJson(listingPath, next);
+    return readListing();
+}
+const storeNames = ['icon', 'feature', ...Array.from({ length: 8 }, (_, index) => `phone-${index + 1}`)];
+function storeFile(id) {
+    if (!storeNames.includes(id)) throw new Error('Unknown store asset.');
+    return resolve(storeDir, `${id}.${id === 'icon' ? 'png' : 'jpg'}`);
+}
+function storeAssets() {
+    return { folder: storeDir, assets: storeNames.filter((id) => fs.existsSync(storeFile(id))) };
+}
+
+async function storeIcon(image) {
+    const raw = await image.ensureAlpha().raw().toBuffer();
+    const size = { width: 512, height: 512, channels: 4 };
+    for (const bits of [8, 6, 5, 4]) {
+        const pixels = Buffer.from(raw);
+        if (bits < 8) {
+            const shift = 8 - bits;
+            for (let index = 0; index < pixels.length; index++) {
+                const level = pixels[index] >> shift;
+                pixels[index] = Math.round(level * 255 / ((1 << bits) - 1));
+            }
+        }
+        const output = await sharp(pixels, { raw: size }).png({ compressionLevel: 9 }).toBuffer();
+        if (output.length <= 1024 * 1024) return output;
+    }
+    throw new Error('Could not compress the icon below Google Play\'s 1 MB limit.');
+}
+
+async function saveStoreAsset(id, data) {
+    const path = storeFile(id);
+    const match = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(data));
+    if (!match) throw new Error('Expected a PNG crop.');
+    const image = sharp(Buffer.from(match[1], 'base64'), { limitInputPixels: 4000000 });
+    const metadata = await image.metadata();
+    const correct = id === 'icon' ? metadata.width === 512 && metadata.height === 512
+        : id === 'feature' ? metadata.width === 1024 && metadata.height === 500
+            : (metadata.width === 1080 && metadata.height === 1920) || (metadata.width === 1920 && metadata.height === 1080);
+    if (!correct) throw new Error('The image does not match the selected asset size.');
+    const output = id === 'icon' ? await storeIcon(image)
+        : await image.flatten({ background: '#ffffff' }).jpeg({ quality: 92, mozjpeg: true }).toBuffer();
+    if (output.length > 8 * 1024 * 1024) throw new Error('Image exceeds Google Play\'s 8 MB limit.');
+    fs.mkdirSync(storeDir, { recursive: true });
+    fs.writeFileSync(path, output);
+    return storeAssets();
+}
+
 // ---------------------------------------------------------------- the server
 
-function body(req) {
+function body(req, limit = 100000) {
     return new Promise((resolveBody, reject) => {
         let text = '';
         req.on('data', (chunk) => {
             text += chunk;
-            if (text.length > 100000) reject(new Error('Too big.'));
+            if (text.length > limit) reject(new Error('Request is too large.'));
         });
         req.on('end', () => {
             try {
@@ -376,6 +448,13 @@ const server = http.createServer(async (req, res) => {
             return send(res, 200, fs.readFileSync(path), 'image/png');
         }
         if (req.method === 'GET' && url.pathname === '/api/state') return send(res, 200, state());
+        if (req.method === 'GET' && url.pathname === '/api/store-listing') return send(res, 200, readListing());
+        if (req.method === 'GET' && url.pathname === '/api/store-assets') return send(res, 200, storeAssets());
+        if (req.method === 'GET' && url.pathname === '/api/store-asset') {
+            const file = storeFile(url.searchParams.get('id'));
+            if (!fs.existsSync(file)) return send(res, 404, { error: 'Asset not found.' });
+            return send(res, 200, fs.readFileSync(file), file.endsWith('.png') ? 'image/png' : 'image/jpeg');
+        }
         if (req.method === 'GET' && url.pathname === '/api/devices') {
             const tools = findTools();
             return send(res, 200, { devices: listDevices(tools), emulators: listEmulators(tools) });
@@ -389,7 +468,15 @@ const server = http.createServer(async (req, res) => {
             return;
         }
         if (req.method === 'POST') {
-            const data = await body(req);
+            const data = await body(req, url.pathname === '/api/store-assets' ? 16 * 1024 * 1024 : 100000);
+            if (url.pathname === '/api/store-listing') return send(res, 200, saveListing(data));
+            if (url.pathname === '/api/store-assets') return send(res, 200, await saveStoreAsset(data.id, data.image));
+            if (url.pathname === '/api/store-folder') {
+                fs.mkdirSync(storeDir, { recursive: true });
+                if (process.platform === 'win32') execFile('explorer', [storeDir], () => { });
+                else execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [storeDir], () => { });
+                return send(res, 200, { ok: true });
+            }
             if (url.pathname === '/api/action') {
                 runAction(data.action, data.target || null);
                 return send(res, 200, { ok: true });
@@ -410,7 +497,7 @@ const server = http.createServer(async (req, res) => {
             }
             if (url.pathname === '/api/reveal') {
                 const app = readApp(root, GAME);
-                const file = data.what === 'aab' ? app.aab : app.apk;
+                const file = data.what === 'aab-test' ? app.aabTest : data.what === 'aab-live' ? app.aabLive : data.what === 'aab' ? app.aab : app.apk;
                 if (file) reveal(file.path);
                 return send(res, 200, { ok: true });
             }

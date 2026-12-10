@@ -3,6 +3,8 @@ import { readFile, writeFile, rename, rm } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
+import { META_API, VEHICLES_API } from './item-editor-meta';
+import { parseVehicleCatalog } from '../vehicles/VehicleTypes';
 import { ITEM_API, isRecord, parseCatalog, parseItem, validItemId, type ItemCatalog } from '../weapons/catalog';
 
 class EditorError extends Error {
@@ -47,7 +49,11 @@ function validateGlb(bytes: Buffer): void {
     }
 }
 
+/** What the editors remember (editor-meta.json, shared with the level editor's server): a section each. */
+const META_SECTIONS = ['level', 'tools'];
+
 export function itemEditor(gameRoot: string): Plugin {
+    const metaFile = resolve(gameRoot, 'editor-meta.json');
     const catalogFile = resolve(gameRoot, 'weapons', 'items.json');
     const assets = resolve(gameRoot, 'weapons', 'assets');
     let writing = false;
@@ -76,6 +82,44 @@ export function itemEditor(gameRoot: string): Plugin {
         name: 'character-item-editor',
         apply: 'serve',
         configureServer(server) {
+            // (The vehicles: the Tool Studio's Vehicles mode reads and saves vehicles/vehicles.json.)
+            const vehiclesFile = resolve(gameRoot, 'vehicles', 'vehicles.json');
+            server.middlewares.use((request, response, next) => {
+                const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+                if (url.pathname !== VEHICLES_API) return next();
+                const handle = async () => {
+                    if (request.method === 'GET') return json(response, parseVehicleCatalog(JSON.parse(await readFile(vehiclesFile, 'utf8'))));
+                    if (request.method !== 'PUT') throw new EditorError(405, 'Method not allowed');
+                    if (request.headers.origin !== `http://${request.headers.host}`) throw new EditorError(403, 'Save vehicles from the local Tool Studio');
+                    let catalog;
+                    try { catalog = parseVehicleCatalog(JSON.parse((await body(request, 1024 * 1024)).toString('utf8'))); }
+                    catch (error) { throw new EditorError(400, error instanceof Error ? error.message : 'Bad vehicles'); }
+                    const temporary = `${vehiclesFile}.tmp`;
+                    await writeFile(temporary, `${JSON.stringify(catalog, null, 2)}\n`, 'utf8');
+                    await rename(temporary, vehiclesFile);
+                    json(response, catalog);
+                };
+                handle().catch((error: unknown) => json(response, { error: error instanceof Error ? error.message : String(error) },
+                    error instanceof EditorError ? error.status : 500));
+            });
+            server.middlewares.use((request, response, next) => {
+                const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+                if (url.pathname !== META_API) return next();
+                const section = url.searchParams.get('section') ?? '';
+                const handle = async () => {
+                    if (!META_SECTIONS.includes(section)) throw new EditorError(400, 'Bad meta section');
+                    const meta: Record<string, unknown> = await readFile(metaFile, 'utf8').then((text) => JSON.parse(text) as Record<string, unknown>).catch(() => ({}));
+                    if (request.method === 'GET') return json(response, meta[section] ?? {});
+                    if (request.method !== 'PUT') throw new EditorError(405, 'Method not allowed');
+                    if (request.headers.origin !== `http://${request.headers.host}`) throw new EditorError(403, 'Save meta from the local editor page');
+                    const value: unknown = JSON.parse((await body(request, 64 * 1024)).toString('utf8'));
+                    if (!isRecord(value)) throw new EditorError(400, 'Meta must be an object');
+                    await writeFile(metaFile, `${JSON.stringify({ ...meta, [section]: value }, null, 2)}\n`, 'utf8');
+                    json(response, { ok: true });
+                };
+                handle().catch((error: unknown) => json(response, { error: error instanceof Error ? error.message : String(error) },
+                    error instanceof EditorError ? error.status : 500));
+            });
             server.middlewares.use((request, response, next) => {
                 const url = new URL(request.url ?? '/', 'http://127.0.0.1');
                 if (url.pathname !== ITEM_API && !url.pathname.startsWith(`${ITEM_API}/assets/`)) return next();

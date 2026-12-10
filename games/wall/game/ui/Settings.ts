@@ -5,10 +5,10 @@
 // erased and the game starts over) and a little console: what the ads have been doing (AdMob up, consent, loaded, failed
 // with its code), to see on the phone itself whether they're working.
 
-import * as PIXI from 'pixi.js';
-import gsap from 'gsap';
 import { Game } from 'core/Game';
 import PlatformHandler from 'core/platforms/PlatformHandler';
+import gsap from 'gsap';
+import * as PIXI from 'pixi.js';
 import { Gameplay } from '../ads/Gameplay';
 import { WallAudio } from '../audio/WallAudio';
 import { WallProgress } from '../data/WallProgress';
@@ -122,12 +122,16 @@ export class SettingsPanel extends PIXI.Container {
     public isOpen = false;
     private readonly dim = new PIXI.Graphics();
     private readonly panel = new PIXI.Container();
+    private readonly diagnosticsHotspot = new PIXI.Container();
     private body = new PIXI.Container();
     private height_ = 400;
     private consoleText?: PIXI.Text;
     private shownLines = '';
     private resetWords?: PIXI.Text;
     private confirmFor = 0;
+    private diagnosticsTaps = 0;
+    private diagnosticsUnlocked = false;
+    private showDiagnostics = false;
 
     public constructor(private readonly onToggle: (open: boolean) => void) {
         super();
@@ -135,7 +139,16 @@ export class SettingsPanel extends PIXI.Container {
         this.dim.eventMode = 'static';
         this.dim.on('pointerdown', (event: PIXI.FederatedPointerEvent) => event.stopPropagation());
         this.dim.on('pointertap', () => this.setOpen(false));
-        this.addChild(this.dim, this.panel);
+        this.diagnosticsHotspot.eventMode = 'static';
+        this.diagnosticsHotspot.hitArea = new PIXI.Rectangle(0, 0, 90, 90);
+        this.diagnosticsHotspot.on('pointerdown', (event: PIXI.FederatedPointerEvent) => event.stopPropagation());
+        this.diagnosticsHotspot.on('pointertap', (event: PIXI.FederatedPointerEvent) => {
+            event.stopPropagation();
+            if (this.diagnosticsUnlocked || ++this.diagnosticsTaps < 5) return;
+            this.diagnosticsUnlocked = true;
+            WallAudio.play('win');
+        });
+        this.addChild(this.dim, this.panel, this.diagnosticsHotspot);
     }
 
     /** The phone app: it can say what the ads have been doing, and the data can be reset. */
@@ -151,7 +164,10 @@ export class SettingsPanel extends PIXI.Container {
         this.onToggle(open);
         WallAudio.play('claim', 0.5, open ? 0.8 : 0.9);
         this.confirmFor = 0;
+        this.diagnosticsTaps = 0;
         if (!open) return;
+        this.diagnosticsHotspot.visible = this.inApp;
+        this.showDiagnostics = this.inApp && this.diagnosticsUnlocked;
         this.build();
         this.reposition();
         gsap.killTweensOf(this.panel.scale);
@@ -164,8 +180,9 @@ export class SettingsPanel extends PIXI.Container {
         this.consoleText = undefined;
         this.resetWords = undefined;
         this.shownLines = '';
-        const rows = 2 + (this.inApp ? 2 : 0);
-        this.height_ = PANEL.header + 30 + rows * ROW.height + (this.inApp ? CONSOLE.height + 60 : 0) + 30 + PANEL.foot;
+        const debugAds = this.inApp && !!import.meta.env.VITE_IAP_TEST;
+        const rows = 2 + (this.inApp ? 1 : 0) + (debugAds ? 1 : 0);
+        this.height_ = PANEL.header + 30 + rows * ROW.height + (this.showDiagnostics ? CONSOLE.height + 60 : 0) + (this.inApp ? 40 : 0) + 30 + PANEL.foot;
         const top = -this.height_ / 2;
         const back = frame('CardFrame03_n_Bg', [30, 29, 30, 33], PANEL.width, this.height_);
         back.tint = COLORS.panel;
@@ -203,10 +220,11 @@ export class SettingsPanel extends PIXI.Container {
         }));
         y += ROW.height;
         if (!this.inApp) return;
-        // Real ads (AdMob) or the mock's: the mock's are quicker to test with.
         const platform = PlatformHandler.instance.platform!;
-        this.row(y, 'ItemIcon_Video', 'ADMOB ADS', new Switch(!platform.adsMocked?.(), (on) => platform.setAdsMocked?.(!on)));
-        y += ROW.height;
+        if (debugAds) {
+            this.row(y, 'ItemIcon_Video', 'ADMOB ADS', new Switch(!platform.adsMocked?.(), (on) => platform.setAdsMocked?.(!on)));
+            y += ROW.height;
+        }
         // RESET DATA: tapped twice.
         const reset = new PIXI.Container();
         reset.addChild(frame('Button01_s_Red', [28, 31, 28, 60], 240, 70, 0.8));
@@ -219,20 +237,27 @@ export class SettingsPanel extends PIXI.Container {
         reset.on('pointertap', () => this.tapReset());
         this.row(y, 'Icon_Exclamation', 'START OVER', reset);
         y += ROW.height / 2 + 20;
-        // The console: what the ads have been doing.
-        const label = text('ADS', 22, 0x9fd4ff, 0x0a1030, 5);
-        label.anchor.set(0, 0.5);
-        label.position.set(-CONSOLE.width / 2, y + 6);
-        const box = frame('BasicFrame_Round12', [12, 12, 12, 12], CONSOLE.width, CONSOLE.height);
-        box.tint = COLORS.consoleBack;
-        box.alpha = 0.9;
-        box.y += y + 30 + CONSOLE.height / 2;
-        this.consoleText = new PIXI.Text('', {
-            fontFamily: 'Consolas, Menlo, monospace', fontSize: CONSOLE.size, fill: 0xbfe3ff, wordWrap: true, wordWrapWidth: CONSOLE.width - 24, breakWords: true, lineHeight: CONSOLE.size + 6,
-        });
-        this.consoleText.position.set(-CONSOLE.width / 2 + 12, y + 30 + 10);
-        this.body.addChild(label, box, this.consoleText);
-        this.updateConsole();
+        if (this.showDiagnostics) {
+            const label = text('DIAGNOSTICS', 22, 0x9fd4ff, 0x0a1030, 5);
+            label.anchor.set(0, 0.5);
+            label.position.set(-CONSOLE.width / 2, y + 6);
+            const box = frame('BasicFrame_Round12', [12, 12, 12, 12], CONSOLE.width, CONSOLE.height);
+            box.tint = COLORS.consoleBack;
+            box.alpha = 0.9;
+            box.y += y + 30 + CONSOLE.height / 2;
+            this.consoleText = new PIXI.Text('', {
+                fontFamily: 'Consolas, Menlo, monospace', fontSize: CONSOLE.size, fill: 0xbfe3ff, wordWrap: true, wordWrapWidth: CONSOLE.width - 24, breakWords: true, lineHeight: CONSOLE.size + 6,
+            });
+            this.consoleText.position.set(-CONSOLE.width / 2 + 12, y + 30 + 10);
+            this.body.addChild(label, box, this.consoleText);
+            this.updateConsole();
+        }
+        const version = text('', 18, 0xbfe3ff, 0x0a1030, 3);
+        version.position.set(0, top + this.height_ - PANEL.foot - 20);
+        this.body.addChild(version);
+        void platform.appVersion?.().then((info) => {
+            if (info && !version.destroyed) write(version, `v${info.version} (${info.build})`, PANEL.width - 60);
+        }).catch((error: unknown) => console.warn('[Settings] version unavailable', error));
     }
 
     /** A row: its icon and words on the left, its control on the right. Its icon, to change. */
@@ -286,6 +311,7 @@ export class SettingsPanel extends PIXI.Container {
         if (!screen || !full || !this.isOpen) return;
         const { width, height, center } = screen;
         this.dim.clear().beginFill(0x070b1c, 0.78).drawRect(full.topLeft.x - 400, full.topLeft.y - 400, full.width + 800, full.height + 800).endFill();
+        this.diagnosticsHotspot.position.copyFrom(full.topLeft);
         this.panel.position.set(center.x, center.y);
         this.panel.scale.set(Math.min(1, (height - 60) / (this.height_ + 30), (width - 30) / PANEL.width));
     }

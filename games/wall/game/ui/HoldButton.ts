@@ -4,8 +4,8 @@
 // punches a second plus IRON GRIP's), where AUTO would; let go anywhere, they stop. Pressed, it sinks and glows, its punches a second over it. There from
 // the first rewind on. Held, it hurries on between walls too (HOLD.rush): ▶▶ in its corner.
 
-import * as PIXI from 'pixi.js';
 import gsap from 'gsap';
+import * as PIXI from 'pixi.js';
 import { RoundFace, sprite, text } from './parts';
 
 export const HOLD_BUTTON = { size: 112, icon: 72 };
@@ -14,7 +14,7 @@ export class HoldButton extends PIXI.Container {
     /** It's held down now (or latched on, with AUTO HOLD). */
     public pressed = false;
     /** AUTO HOLD's had: a tap keeps it on, the next lets it go. */
-    public latching = false;
+    private auto = false;
     private latched = false;
     private readonly lock = sprite('Icon_Lock03', 34);
     private readonly body = new PIXI.Container();
@@ -22,7 +22,32 @@ export class HoldButton extends PIXI.Container {
     /** Its label: HOLD, and its punches a second while it's held. */
     private readonly words = text('HOLD', 26, 0xffffff, 0x5c0f16, 7);
     private pointer: number | null = null;
+    private pointerStartedAt = 0;
+    private latchedAtPress = false;
     private clock = 0;
+
+    public get latching(): boolean {
+        return this.auto;
+    }
+
+    public get holding(): boolean {
+        return this.pointer !== null;
+    }
+
+    public set latching(enabled: boolean) {
+        if (enabled === this.auto) return;
+        this.auto = enabled;
+        if (enabled) {
+            this.latched = true;
+            this.pressed = true;
+            this.pointer = null;
+            this.lock.visible = true;
+        } else if (this.latched) {
+            this.latched = false;
+            this.lock.visible = false;
+            this.release();
+        }
+    }
 
     public constructor() {
         super();
@@ -63,12 +88,11 @@ export class HoldButton extends PIXI.Container {
     }
 
     private press(id: number): void {
-        // (AUTO HOLD: latched on, a tap lets it go.)
+        if (this.pointer !== null) return;
+        this.pointerStartedAt = performance.now();
+        this.latchedAtPress = this.latched;
         if (this.latched) {
-            this.latched = false;
-            this.lock.visible = false;
-            this.pointer = null;
-            this.release();
+            this.pointer = id;
             return;
         }
         if (this.pressed) return;
@@ -80,7 +104,12 @@ export class HoldButton extends PIXI.Container {
 
     private readonly onUp = (event: PointerEvent): void => {
         if (this.pointer === null || event.pointerId !== this.pointer) return;
-        // (AUTO HOLD: let go of, it stays on.)
+        if (this.latchedAtPress && event.type !== 'pointercancel' && performance.now() - this.pointerStartedAt < 300) {
+            this.latched = false;
+            this.lock.visible = false;
+            this.release();
+            return;
+        }
         if (this.latching && this.pressed) {
             this.latched = true;
             this.lock.visible = true;
@@ -91,7 +120,11 @@ export class HoldButton extends PIXI.Container {
     };
 
     private readonly release = (): void => {
-        if (!this.pressed || this.latched) return;
+        if (this.latched) {
+            this.pointer = null;
+            return;
+        }
+        if (!this.pressed) return;
         this.pressed = false;
         this.pointer = null;
         gsap.killTweensOf(this.body.scale);
@@ -111,7 +144,7 @@ export class HoldButton extends PIXI.Container {
         if (!this.visible && this.pressed) this.release();
         this.glow.alpha = this.pressed ? 0.75 + 0.25 * Math.sin(this.clock * 12) : 0;
         // (Held: its label says how fast it's going.)
-        const label = this.pressed ? `${perSecond}/s` : 'HOLD';
+        const label = this.pressed ? `${perSecond}/s` : this.latching ? 'AUTO' : 'HOLD';
         if (this.words.text !== label) this.words.text = label;
     }
 

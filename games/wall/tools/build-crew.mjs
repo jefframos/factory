@@ -4,8 +4,8 @@
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { dedup, flatten, join, prune, quantize, weld } from '@gltf-transform/functions';
-import path from 'node:path';
 import fs from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 
@@ -13,7 +13,19 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
 const models = `${here}/../raw-assets/models`;
 const images = `${here}/../raw-assets/images/ui{tps}`;
-const CREW = ['chick', 'beaver', 'hog', 'monkey', 'cow', 'panda', 'elephant', 'giraffe', 'polar', 'lion'];
+const CREW = ['chick', 'beaver', 'hog', 'monkey', 'cow', 'panda', 'elephant', 'giraffe', 'polar', 'lion', 'fox', 'tiger', 'bunny', 'parrot'];
+const COLORS = {
+    beaver: { '5,2': '#2fb3b0', '7,2': '#1f7f8f', '5,3': '#c8f5ef' },
+    hog: { '5,2': '#5aa8ff', '5,3': '#d6ecff' },
+    monkey: { '5,2': '#df4d9d', '5,3': '#ffd3e9', '1,3': '#ff92be' },
+    cow: { '5,3': '#c9a3ff', '5,2': '#7a55c9' },
+    elephant: { '1,2': '#7fb8ff', '13,3': '#3d6fd6' },
+    fox: { '7,3': '#ff5a3c', '7,2': '#b8283a', '5,3': '#fff0e0' },
+    tiger: { '7,3': '#ff9a3c', '5,3': '#ffe0ef' },
+    bunny: { '5,2': '#a77bff', '7,2': '#6b4fd0', '5,3': '#efe0ff' },
+    parrot: { '3,1': '#2fb38a', '3,3': '#3d7bff', '15,2': '#ffe14d' },
+};
+const selected = process.argv.find((arg) => arg.startsWith('--animals='))?.slice('--animals='.length).split(',');
 const linear = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 const toSrgb = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
@@ -27,13 +39,25 @@ async function crew(name) {
     for (const mesh of root.listMeshes()) for (const primitive of mesh.listPrimitives()) {
         const material = primitive.getMaterial();
         const { data, info } = await sharp(Buffer.from(material.getBaseColorTexture().getImage())).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+        const palette = Object.fromEntries(Object.entries(COLORS[name] ?? {}).map(([cell, hex]) => {
+            const [column, row] = cell.split(',').map(Number);
+            let total = 0;
+            for (let y = row * 128; y < (row + 1) * 128; y++) for (let x = column * 32; x < (column + 1) * 32; x++) {
+                const offset = (y * info.width + x) * 4;
+                total += 0.2126 * data[offset] + 0.7152 * data[offset + 1] + 0.0722 * data[offset + 2];
+            }
+            return [cell, { rgb: [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)), average: Math.max(1, total / (32 * 128)) }];
+        }));
         const uv = primitive.getAttribute('TEXCOORD_0');
         const colors = new Float32Array(uv.getCount() * 3);
         for (let i = 0; i < uv.getCount(); i++) {
             const [u, v] = uv.getElement(i, []);
             const x = Math.min(info.width - 1, Math.max(0, Math.floor((u - Math.floor(u)) * info.width)));
             const y = Math.min(info.height - 1, Math.max(0, Math.floor((v - Math.floor(v)) * info.height)));
-            for (let k = 0; k < 3; k++) colors[i * 3 + k] = linear(data[(y * info.width + x) * 4 + k] / 255);
+            const offset = (y * info.width + x) * 4;
+            const recolor = palette[`${Math.floor(x / 32)},${Math.floor(y / 128)}`];
+            const shade = recolor ? (0.2126 * data[offset] + 0.7152 * data[offset + 1] + 0.0722 * data[offset + 2]) / recolor.average : 1;
+            for (let k = 0; k < 3; k++) colors[i * 3 + k] = linear(Math.min(255, recolor ? recolor.rgb[k] * shade : data[offset + k]) / 255);
         }
         primitive.setAttribute('COLOR_0', doc.createAccessor().setType('VEC3').setArray(colors).setBuffer(buffer));
         for (const semantic of primitive.listSemantics()) if (!['POSITION', 'NORMAL', 'COLOR_0'].includes(semantic)) primitive.setAttribute(semantic, null);
@@ -150,17 +174,17 @@ function box([x0, y0, z0], [x1, y1, z1], color) {
     return quads.flatMap(([a, b, d, e]) => [[a, b, d], [a, d, e]]).map((corners) => ({ p: corners.map(v), c: [c, c, c] }));
 }
 
-for (const name of CREW) {
+for (const name of selected ?? CREW) {
     const doc = await crew(name);
     const list = triangles(doc);
     console.log(name, list.length);
     await icon(name, list, [12, 26, 0]);
 }
-for (const tool of ['hammer', 'axe', 'pickaxe', 'mace', 'battleaxe', 'warhammer', 'sword', 'saber', 'greatsword', 'flame']) {
+if (!selected) for (const tool of ['hammer', 'axe', 'pickaxe', 'mace', 'battleaxe', 'warhammer', 'sword', 'saber', 'greatsword', 'flame']) {
     await icon(tool, triangles(await io.read(`${models}/player{m}/${tool}.glb`)), [10, 20, -38]);
 }
 const brick = [0.87, 0.42, 0.27];
 const mortar = [0.72, 0.31, 0.19];
-await icon('brick', [...box([-1, 0, -0.5], [1, 0.75, 0.5], brick), ...box([-0.7, 0.75, -0.3], [-0.15, 0.78, 0.3], mortar), ...box([0.15, 0.75, -0.3], [0.7, 0.78, 0.3], mortar)], [32, 34, 0], 96);
+if (!selected) await icon('brick', [...box([-1, 0, -0.5], [1, 0.75, 0.5], brick), ...box([-0.7, 0.75, -0.3], [-0.15, 0.78, 0.3], mortar), ...box([0.15, 0.75, -0.3], [0.7, 0.78, 0.3], mortar)], [32, 34, 0], 96);
 // The fists: the posed hand's triangles, if they've been dumped (a list of { p, c }).
-if (process.argv[2]) await icon('fists', JSON.parse(fs.readFileSync(process.argv[2], 'utf8')), [-20, 205, 0]);
+if (process.argv[2] && !process.argv[2].startsWith('--')) await icon('fists', JSON.parse(fs.readFileSync(process.argv[2], 'utf8')), [-20, 205, 0]);

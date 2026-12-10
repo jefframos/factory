@@ -6,9 +6,13 @@ import { pathSurface } from '../game/PathSurface';
 import { FreeController } from '../game/FreeController';
 import { BoulderSpawner, segmentDistanceSquared } from '../game/BoulderSpawner';
 import { Ragdoll } from '../game/Ragdoll';
-import { BoulderCourse, BOULDER_COURSE } from '../game/BoulderCourse';
+import { BoulderCourse } from '../game/BoulderCourse';
+import { GYM_COURSE, courseLayout, simpleSlope } from '../level/CourseShape';
 import { PhysicsWorld } from '../game/Physics';
 import type { CharacterInstance } from '../packs/types';
+import { rampTriangles } from '../level/RampShape';
+import { GymGrass } from '../game/GymGrass';
+import { loopEntrySpeed, loopPad, loopPath, loopTriangles, onBoost, rideLoop } from '../level/LoopShape';
 
 const dt = 1 / 120;
 const idle = new THREE.Vector2();
@@ -219,37 +223,37 @@ test('course awards once at the summit, returns through its portal, retries fail
             scene, physics, controller, character: () => character,
             async trophy() { if (fail) throw new Error('Save failed'); trophies++; },
             trophies: () => trophies, status() {}, report: error => errors.push(error),
-            interrupted() {}, respawned() { respawns++; },
+            interrupted() {}, respawned() { respawns++; }, course: GYM_COURSE,
         });
         const enter = (position: THREE.Vector3) => {
             controller.teleport(position);
             controller.step(dt, idle, 0, physics.colliders());
             course!.step(dt);
         };
-        enter(BOULDER_COURSE.trophy);
+        enter(course!.trophyAt);
         await new Promise(resolve => setImmediate(resolve));
         assert.equal(trophies, 1);
         assert.equal(course.won, true);
         for (let i = 0; i < 10; i++) course.step(dt);
         assert.equal(trophies, 1);
-        enter(BOULDER_COURSE.portal);
-        assert.ok(controller.position.distanceTo(BOULDER_COURSE.start) < 1e-8);
+        enter(course!.portalAt);
+        assert.ok(controller.position.distanceTo(course.start) < 1e-8);
         assert.equal(respawns, 1);
         assert.equal(course.won, false);
         fail = true;
-        enter(BOULDER_COURSE.trophy);
+        enter(course!.trophyAt);
         await new Promise(resolve => setImmediate(resolve));
         assert.equal(course.won, false);
         assert.equal(trophies, 1);
         assert.equal(errors.length, 1);
         fail = false;
         enter(new THREE.Vector3(0, 13, 69));
-        enter(BOULDER_COURSE.trophy);
+        enter(course!.trophyAt);
         await new Promise(resolve => setImmediate(resolve));
         assert.equal(trophies, 2);
         assert.equal(course.won, true);
         enter(new THREE.Vector3(20, -9, 50));
-        assert.ok(controller.position.distanceTo(BOULDER_COURSE.start) < 1e-8);
+        assert.ok(controller.position.distanceTo(course.start) < 1e-8);
         course.spawner.clear();
         for (let i = 0; i < 181; i++) course.step(dt);
         course.spawner.spawn();
@@ -260,7 +264,7 @@ test('course awards once at the summit, returns through its portal, retries fail
         character = {
             root: rig, metrics: { height: 1.7, shoulder: 1.3, shoulderWidth: 0.5, arm: 0.6, hipWidth: 0.3, ankle: 0.1 },
             state: 'idle', busy: false, movementLocked: false, striking: false,
-            playAction() {}, playSwing() {}, setSwingStance() {}, cancelAction() {}, setArmed() {},
+            playAction() {}, playSwing() {}, setSwingStance() {}, cancelAction() {}, setArmed() {}, setSeated() {},
             setHold() {}, holdPoint: () => false, update() {}, dispose() {},
         };
         course.step(dt);
@@ -269,7 +273,7 @@ test('course awards once at the summit, returns through its portal, retries fail
         assert.equal(course.knockedOut, true);
         for (let i = 0; i < 150; i++) course.step(dt);
         assert.equal(course.knockedOut, false);
-        assert.ok(controller.position.distanceTo(BOULDER_COURSE.start) < 1e-8);
+        assert.ok(controller.position.distanceTo(course.start) < 1e-8);
         const root = course.view;
         course.dispose();
         course = undefined;
@@ -281,4 +285,155 @@ test('course awards once at the summit, returns through its portal, retries fail
         if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);
         else Reflect.deleteProperty(globalThis, 'document');
     }
+});
+
+test('a course\'s pieces come from its path: start before the foot facing up it, summit past the top', () => {
+    const gym = courseLayout(GYM_COURSE);
+    // (The gym's original, as it was built before the course was the level's.)
+    assert.deepEqual(gym.start, [0, 0.02, 18]);
+    assert.deepEqual(gym.trophy, [-3.2, 13, 68]);
+    assert.deepEqual(gym.portal, [3.2, 13, 68]);
+    assert.deepEqual(gym.summit.center, [0, 12.5, 67.5]);
+    assert.equal(gym.heading, 0);
+    // (Turned to run along +x: the summit's long side turns with it.)
+    const slope = simpleSlope(5, 5);
+    const turned = courseLayout({ ...slope, path: slope.path.map(({ x, y, z }) => ({ x: z, y, z: -x })) });
+    assert.ok(Math.abs(turned.heading - Math.PI / 2) < 1e-9);
+    assert.deepEqual(turned.summit.size, [9, 1, 12]);
+    assert.throws(() => courseLayout({ path: [{ x: 0, y: 0, z: 0 }], width: 8 }), /at least 2/);
+});
+
+test('ramps: their slope is ground that rises the way they face, their back and sides are walls', () => {
+    for (const turns of [0, 1, 2, 3]) {
+        const ramp = { x: 2, z: -3, w: 3, length: 4, height: 1.2, top: 2, turns };
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(rampTriangles(ramp), 3));
+        const surfaces = new MeshCollision();
+        surfaces.add(new THREE.Mesh(geometry));
+        const angle = turns * Math.PI / 2;
+        const along = (u: number) => [ramp.x + Math.sin(angle) * u, ramp.z + Math.cos(angle) * u] as const;
+        // (Its footprint is 6 long: the slope from -3 to 1, the flat top from 1 to 3.)
+        const [mx, mz] = along(-1);
+        assert.ok(Math.abs(surfaces.ground(mx, mz, 5) - 0.6) < 0.02, `halfway up (turns ${turns}): ${surfaces.ground(mx, mz, 5)}`);
+        const [tx, tz] = along(2);
+        assert.ok(Math.abs(surfaces.ground(tx, tz, 5) - 1.2) < 0.02, `on the top (turns ${turns})`);
+        const [ox, oz] = along(4);
+        assert.equal(surfaces.ground(ox, oz, 5), -Infinity, `past its back (turns ${turns})`);
+        // (Every face points out of the shape: the walkable ones up.)
+        const positions = geometry.getAttribute('position');
+        const centre = new THREE.Vector3(...along(0).flatMap((v, i) => (i === 0 ? [v, 0.4] : [v])) as [number, number, number]);
+        for (let i = 0; i < positions.count; i += 3) {
+            const triangle = new THREE.Triangle(...[0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(positions, i + k)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3]);
+            const middle = triangle.getMidpoint(new THREE.Vector3());
+            assert.ok(triangle.getNormal(new THREE.Vector3()).dot(middle.sub(centre)) > 0, `face ${i / 3} faces out (turns ${turns})`);
+        }
+    }
+});
+
+test('ramps: a controller runs up a level ramp onto its flat top, and its back is a wall from behind', () => {
+    const level = { x: 0, z: 4, w: 3, length: 4, height: 1.2, top: 2, turns: 0 };
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(rampTriangles(level), 3));
+    const surfaces = new MeshCollision();
+    surfaces.add(new THREE.Mesh(geometry));
+    const floor = [{ min: new THREE.Vector3(-50, -1, -50), max: new THREE.Vector3(50, 0, 50), ledge: false }];
+    const up = new FreeController();
+    up.surfaces = surfaces;
+    up.teleport(new THREE.Vector3(0, 0, -1), 0);
+    for (let i = 0; i < 480 && up.position.z < 5.5; i++) up.step(dt, new THREE.Vector2(0, -1), 0, floor);
+    assert.ok(up.position.z > 5 && Math.abs(up.position.y - 1.2) < 0.05, `on top: ${up.position.toArray()}`);
+    const behind = new FreeController();
+    behind.surfaces = surfaces;
+    behind.teleport(new THREE.Vector3(0, 0, 9), Math.PI);
+    for (let i = 0; i < 240; i++) behind.step(dt, new THREE.Vector2(0, -1), Math.PI, floor);
+    assert.ok(behind.position.z > 7 && behind.position.y < 0.1, `stopped by its back: ${behind.position.toArray()}`);
+});
+
+test('ramps: a controller put a little under a slope (a bike parked on one, got back on) climbs out onto it', () => {
+    const level = { x: 0, z: 4, w: 3, length: 4, height: 1.6, top: 2, turns: 0 };
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(rampTriangles(level), 3));
+    const surfaces = new MeshCollision();
+    surfaces.add(new THREE.Mesh(geometry));
+    const floor = [{ min: new THREE.Vector3(-50, -1, -50), max: new THREE.Vector3(50, 0, 50), ledge: false }];
+    const rider = new FreeController();
+    rider.surfaces = surfaces;
+    rider.settings.bodyRadius = 0.4;
+    // (Half way up the slope, 0.8 m high there: put 0.25 m under it, as a parked bike on it is.)
+    rider.teleport(new THREE.Vector3(0, 0.55, 3), 0);
+    rider.step(dt, new THREE.Vector2(0, 0), 0, floor);
+    assert.equal(rider.mode, 'ground');
+    assert.ok(Math.abs(rider.position.y - 0.8) < 0.05, `on the slope: ${rider.position.toArray()}`);
+    for (let i = 0; i < 480 && rider.position.z < 6.2; i++) rider.step(dt, new THREE.Vector2(0, -1), 0, floor);
+    assert.ok(rider.position.z > 6 && Math.abs(rider.position.y - 1.6) < 0.05, `up onto its top: ${rider.position.toArray()}`);
+});
+
+test('loops: the way in and out on the ground, out beside the way in, the track facing its middle', () => {
+    for (const turns of [0, 1, 2, 3]) {
+        const loop = { x: 3, z: -2, radius: 4, w: 3, shift: 4, turns };
+        const path = loopPath(loop);
+        const [first, last] = [path[0], path[path.length - 1]];
+        const angle = turns * Math.PI / 2;
+        const right = [-Math.cos(angle), Math.sin(angle)];
+        assert.deepEqual(first.pos.map((v) => +v.toFixed(3)), [3, 0, -2]);
+        assert.ok(Math.abs(last.pos[0] - (3 + right[0] * 4)) < 1e-3 && Math.abs(last.pos[2] - (-2 + right[1] * 4)) < 1e-3 && Math.abs(last.pos[1]) < 1e-3,
+            `out beside: ${last.pos}`);
+        // (Its top: the radius twice up, upside down.)
+        const top = path.reduce((a, b) => (b.pos[1] > a.pos[1] ? b : a));
+        assert.ok(Math.abs(top.pos[1] - 8) < 0.05 && top.up[1] < -0.99, `top ${top.pos} ${top.up}`);
+        // (The first triangle is the track's inside at its way in: facing up.)
+        const t = loopTriangles(loop, path);
+        const a = new THREE.Vector3(t[0], t[1], t[2]), b = new THREE.Vector3(t[3], t[4], t[5]), c = new THREE.Vector3(t[6], t[7], t[8]);
+        assert.ok(new THREE.Triangle(a, b, c).getNormal(new THREE.Vector3()).y > 0.99, 'inside faces its middle');
+    }
+});
+
+test('loops: fast enough a vehicle goes all the way round; too slow it falls off or rolls back', () => {
+    const loop = { x: 0, z: 0, radius: 4, w: 3, shift: 4, turns: 0 };
+    const path = loopPath(loop);
+    const total = path[path.length - 1].s;
+    const ride = (speed: number) => {
+        const state = { s: 0.01, speed };
+        for (let i = 0; i < 2000; i++) {
+            if (rideLoop(state, path, loop.radius, 20, 1 / 120).fell) return 'fell';
+            if (state.s >= total) return 'round';
+            if (state.s <= 0) return 'back';
+        }
+        return 'stuck';
+    };
+    assert.equal(ride(22), 'round');
+    assert.equal(ride(17), 'fell');
+    assert.equal(ride(9), 'back');
+});
+
+test('boost pads: on the pad by its size and way', () => {
+    const pad = { x: 2, z: 5, w: 3, length: 2, turns: 1 };
+    assert.ok(onBoost(pad, 2.9, 6.4));
+    assert.ok(!onBoost(pad, 2, 6.8), 'its width is across its way (along z when it points +x)');
+    assert.ok(!onBoost(pad, 3.2, 5));
+});
+
+test('loops: their way in has its own boost pad, fast enough to get round, ending where the loop starts', () => {
+    const loop = { x: 34, z: 0, radius: 8, w: 4, shift: 5, turns: 2 };
+    const pad = loopPad(loop)!;
+    assert.ok(pad.speed! >= loopEntrySpeed(8) + 1, `pad ${pad.speed}`);
+    assert.ok(onBoost(pad, 34, 0.2) && onBoost(pad, 34, 2.9) && !onBoost(pad, 34, -0.2), 'just before the way in (it goes -z)');
+    assert.equal(loopPad({ ...loop, boost: 0 }), undefined);
+});
+
+test('grass: a blade cuts what is in its capsule, not past it; all cut, it grows back', () => {
+    const grass = new GymGrass([{ x: 0, z: 0, w: 4, d: 4, cell: 0.5 }]);
+    assert.equal(grass.progress.total, 64);
+    // (A mower at (0, -3) heading +z, its blade 0.6 ahead, radius 0.5: the strip down the middle as it drives through.)
+    let cut = 0;
+    for (let z = -3; z <= 3; z += 0.1) cut += grass.cut(0, z, 0, z + 0.6, 0.5);
+    assert.equal(grass.progress.left, 64 - cut);
+    assert.ok(cut >= 8 && cut <= 24, `a strip about a metre wide: ${cut}`);
+    assert.equal(grass.cut(0, -3, 0, 3, 0.5), 0, 'already cut');
+    assert.equal(grass.cut(5, 5, 6, 6, 0.5), 0, 'nothing out there');
+    grass.cut(0, 0, 0, 0.01, 4);
+    assert.equal(grass.progress.left, 0);
+    for (let i = 0; i < 400; i++) grass.update(1 / 60);
+    assert.equal(grass.progress.left, 64, 'grown back');
+    grass.dispose();
 });

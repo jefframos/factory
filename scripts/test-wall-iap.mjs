@@ -25,6 +25,8 @@ const { WallProgress } = module.exports;
 const products = JSON.parse(fs.readFileSync('games/wall/ui/wall.json', 'utf8')).shop.products;
 
 WallProgress.begin();
+assert.equal(WallProgress.holdButton, false, 'HOLD starts locked before the first rewind');
+assert.equal(WallProgress.holdRateWhile(true), WallProgress.holdRate, 'holding has the normal rate without Auto Hold');
 const initialLevel = WallProgress.punchLevel;
 const owned = ['starter', 'no_ads', 'double_cash', 'auto_hold'];
 assert.equal(WallProgress.applyStoreOwnership(owned), true);
@@ -33,6 +35,9 @@ assert.equal(WallProgress.medals, 15);
 assert.equal(WallProgress.noAds, true);
 assert.equal(WallProgress.boughtMult('cash'), 2);
 assert.equal(WallProgress.autoHold, true);
+assert.equal(WallProgress.holdRateWhile(false), WallProgress.holdRate, 'automatic attacks use the normal rate');
+assert.equal(WallProgress.holdRateWhile(true), WallProgress.holdRate * 4, 'holding with Auto Hold quadruples the attack rate');
+assert.equal(WallProgress.holdButton, true, 'buying Auto Hold unlocks the button before the first rewind');
 assert.equal(WallProgress.applyStoreOwnership(owned), false);
 assert.equal(WallProgress.medals, 15);
 for (const id of ['medals_20', 'medals_60', 'medals_150', 'medals_20']) {
@@ -53,8 +58,48 @@ WallProgress.applyStoreOwnership([]);
 assert.equal(WallProgress.noAds, false);
 assert.equal(WallProgress.boughtMult('cash'), 1);
 assert.equal(WallProgress.autoHold, false);
+assert.equal(WallProgress.holdRateWhile(true), WallProgress.holdRate, 'the speed boost ends when ownership is revoked');
+assert.equal(WallProgress.holdButton, false, 'the button remains locked before rewind if Auto Hold is revoked');
 WallProgress.saveNow();
 console.log('Wall IAP progress checks passed.');
+
+globalThis.addEventListener = () => { };
+globalThis.removeEventListener = () => { };
+const holdStubs = {
+    'pixi.js': 'export class Container { constructor() { this.children = []; this.scale = { set() {} }; this.position = { set() {} }; } addChild(...children) { this.children.push(...children); } on() {} } export class Circle {}',
+    'gsap': 'export default { killTweensOf() {}, to() {} };',
+    './parts': 'import { Container } from "pixi.js"; export class RoundFace extends Container {} export const sprite = () => new Container(); export const text = value => Object.assign(new Container(), { text: value });',
+};
+const holdBundle = await build({
+    entryPoints: ['games/wall/game/ui/HoldButton.ts'], bundle: true, platform: 'node', format: 'cjs', write: false,
+    plugins: [{
+        name: 'wall-hold-stubs',
+        setup(builder) {
+            builder.onResolve({ filter: /.*/ }, ({ path }) => holdStubs[path] ? { path, namespace: 'wall-hold' } : undefined);
+            builder.onLoad({ filter: /.*/, namespace: 'wall-hold' }, ({ path }) => ({ contents: holdStubs[path], loader: 'js' }));
+        },
+    }],
+});
+const holdModule = { exports: {} };
+new Function('module', 'exports', holdBundle.outputFiles[0].text)(holdModule, holdModule.exports);
+const hold = new holdModule.exports.HoldButton();
+hold.latching = true;
+assert.equal(hold.pressed, true, 'Auto Hold starts attacking as soon as the entitlement becomes active');
+hold.press(1);
+assert.equal(hold.holding, true, 'holding the button exposes the speed boost');
+hold.onUp({ pointerId: 1, type: 'pointerup' });
+assert.equal(hold.pressed, false, 'tapping Auto Hold pauses attacks');
+hold.press(2);
+hold.onUp({ pointerId: 2, type: 'pointerup' });
+assert.equal(hold.pressed, true, 'tapping Auto Hold again resumes attacks');
+hold.press(3);
+hold.pointerStartedAt -= 400;
+hold.onUp({ pointerId: 3, type: 'pointerup' });
+assert.equal(hold.pressed, true, 'releasing a long hold leaves automatic attacks running');
+assert.equal(hold.holding, false, 'releasing the button ends the speed boost');
+hold.latching = false;
+assert.equal(hold.pressed, false, 'revoking Auto Hold stops automatic attacks');
+console.log('Wall Auto Hold checks passed.');
 
 const platformStubs = {
     '@capacitor/core': 'export const Capacitor = globalThis.wallIapFixture.capacitor;',

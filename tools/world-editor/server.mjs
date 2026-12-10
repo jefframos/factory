@@ -12,6 +12,8 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { exec } from 'node:child_process';
+import { existsSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -307,6 +309,13 @@ export function startWorldEditor({ game, port, title, settingsFile, api, sharedP
     server.listen(port, () => {
         const address = `http://localhost:${port}`;
         console.log(`[${title}] ${address}`);
+        // (Once a launch: the launcher (tools/editor/run-editor.mjs) runs this under node --watch, which restarts it on
+        // every code change; each restart opened another tab. EDITOR_SESSION marks the launch; a marker file says
+        // its tab is open already.)
+        const session = process.env.EDITOR_SESSION;
+        const marker = session ? path.join(os.tmpdir(), `factory-editor-opened-${session}`) : undefined;
+        if (marker && existsSync(marker)) return;
+        if (marker) writeFileSync(marker, String(Date.now()));
         if (!process.env.NO_OPEN) {
             const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'start ""' : 'xdg-open';
             exec(`${opener} ${address}`);

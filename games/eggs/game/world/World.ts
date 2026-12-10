@@ -112,8 +112,8 @@ interface NatureModel {
 }
 
 /** nature.glb's models by name (Tree_1_A, Bush_2_A, Rock_3_A, Grass_1_A, PalmTree_1, Plant_3...). */
-export async function loadNature(): Promise<Map<string, NatureModel>> {
-    const gltf = await gltfLoader.loadAsync(natureUrl);
+export async function loadNature(url: string = natureUrl): Promise<Map<string, NatureModel>> {
+    const gltf = await gltfLoader.loadAsync(url);
     const models = new Map<string, NatureModel>();
     gltf.scene.updateMatrixWorld(true);
     for (const holder of gltf.scene.children) {
@@ -267,6 +267,11 @@ export class World {
     public readonly walls: { min: THREE.Vector3; max: THREE.Vector3; ledge?: boolean }[] = [];
     /** Egg Run's lava pools (RUN.layout): stepping in sends the player back. */
     public readonly lava: { x0: number; x1: number; z0: number; z1: number }[] = [];
+    /** Egg Run's shallow water (the wide biomes': RUN.layout water): walked through, slower. */
+    public readonly water: { x0: number; x1: number; z0: number; z1: number }[] = [];
+    /** The lane's half-width by distance down it: each biome's own (its plan's width) from its start; a lava gap, the
+     *  biome before's. */
+    private zones: { from: number; half: number }[] = [];
     /** Egg Run's lava strips between biomes (RUN.gap): jumped, not walked round (kept out of `obstacles`). */
     public readonly gaps: { x0: number; x1: number; z0: number; z1: number }[] = [];
     private readonly lavaMeshes: THREE.Mesh[] = [];
@@ -683,12 +688,13 @@ export class World {
     }
 
     private buildLane(biomes: readonly Biome[]): void {
-        const { width } = this.lane;
         const spans = this.spans(biomes);
+        this.zones = spans.map((span, i) => ({ from: i ? span.start : -Infinity, half: (this.mode === 'run' ? planFor(span.id).width : this.lane.width) / 2 }));
         const scatter = new Scatter();
         const rnd = random(7);
         biomes.forEach((biome, i) => {
             const { start: z0, length } = spans[i], z1 = z0 + length;
+            const width = this.halfAt(z0 + 0.1) * 2;
             const apron = this.mode === 'run' ? 90 : 40;
             const ground = new THREE.Mesh(new THREE.PlaneGeometry(width + apron, length, bendSegments(width + apron), bendSegments(length)).rotateX(-Math.PI / 2), matte(biome.color));
             ground.position.set(0, 0, (z0 + z1) / 2);
@@ -701,7 +707,9 @@ export class World {
             const gate = new THREE.Group();
             // (Egg Run: at the near edge of the lava gap before the biome, so a locked one stops you before the lava.)
             const gateZ = this.mode === 'run' && i > 0 ? z0 - RUN.gap.depth : z0;
-            const glass = new THREE.Mesh(new THREE.PlaneGeometry(width + 6, 4, bendSegments(width + 6)), new THREE.MeshBasicMaterial({
+            // (Across the lane where the gate stands: in a lava gap, the biome before's width.)
+            const gateWidth = this.halfAt(gateZ - 0.1) * 2;
+            const glass = new THREE.Mesh(new THREE.PlaneGeometry(gateWidth + 6, 4, bendSegments(gateWidth + 6)), new THREE.MeshBasicMaterial({
                 color: '#ffffff', transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide,
             }));
             glass.position.set(0, 2, gateZ);
@@ -718,26 +726,32 @@ export class World {
                 this.group.add(name);
                 if (this.mode === 'run') this.buildGap(z0);
             }
-            const block = { min: new THREE.Vector3(-width / 2, 0, gateZ - 0.3), max: new THREE.Vector3(width / 2, 4, gateZ + 0.3) };
+            const block = { min: new THREE.Vector3(-gateWidth / 2, 0, gateZ - 0.3), max: new THREE.Vector3(gateWidth / 2, 4, gateZ + 0.3) };
             this.strips.push({ biome, start: z0, end: z1, ground, gate, open: true, block });
-            this.dress(scatter, biome.id, z0, z1, rnd);
+            this.dress(scatter, biome.id, z0, z1, rnd, width);
         });
         if (this.mode === 'run') {
             // (Egg Run: a fence down both sides of the lane, and its end, solid behind.)
-            if (this.layout) this.buildLayout(biomes);
+            if (this.layout) this.buildLayout(biomes, scatter);
             const last = spans[spans.length - 1], end = last.start + last.length, front = HUB.bounds.front;
-            // (A ravine, not a fence: terraced earth walls both sides and across the end (buildRavine).)
+            // (A ravine, not a fence: terraced earth walls both sides and a cliff across the end (buildRavine).)
             this.buildRavine(scatter, biomes, end);
-            for (const x of [-width / 2, width / 2]) {
-                this.walls.push({ min: new THREE.Vector3(x < 0 ? x - 3 : x, 0, front), max: new THREE.Vector3(x < 0 ? x : x + 3, 4, end + 3) });
-            }
-            this.walls.push({ min: new THREE.Vector3(-width / 2 - 3, 0, end), max: new THREE.Vector3(width / 2 + 3, 4, end + 3) });
+            // (Solid both sides, each biome's width (from its start), and across the end: taller than the most wings can
+            // jump, so no one walks out over the terraces.)
+            const tall = 16;
+            this.zones.forEach((zone, k) => {
+                const z0 = k ? zone.from : front, z1 = k < this.zones.length - 1 ? this.zones[k + 1].from : end + 3, x = zone.half;
+                this.walls.push({ min: new THREE.Vector3(-x - 3, 0, z0), max: new THREE.Vector3(-x, tall, z1) });
+                this.walls.push({ min: new THREE.Vector3(x, 0, z0), max: new THREE.Vector3(x + 3, tall, z1) });
+            });
+            const endHalf = this.halfAt(end - 0.1);
+            this.walls.push({ min: new THREE.Vector3(-endHalf - 3, 0, end), max: new THREE.Vector3(endHalf + 3, 40, end + 3) });
             // (Each biome's steps up to its top nest: stone with a grass top, solid.)
             biomes.forEach((biome, i) => {
                 const plan = planFor(biome.id), top = plan.nests.find(n => n.raised)!;
                 const zc = spans[i].start + top.share * spans[i].length, half = RUN.stepDepth / 2;
                 const stone = matte('#9aa3ad'), turf = matte(biome.color);
-                for (const [x0, x1, h] of stepsFor(plan.side)) {
+                for (const [x0, x1, h] of stepsFor(plan.side, plan.stepsShift)) {
                     const block = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, h - 0.12, RUN.stepDepth), stone);
                     block.position.set((x0 + x1) / 2, (h - 0.12) / 2, zc);
                     const grass = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0 + 0.06, 0.12, RUN.stepDepth + 0.06), turf);
@@ -755,7 +769,7 @@ export class World {
      * Egg Run's layout (RUN.layout), each biome's: its stone blocks (the jump course, the tower and its hop block: solid,
      * their edges grabbable, a grass top) and its lava pools (the lava game's lava, bent with the world, a stone rim).
      */
-    private buildLayout(biomes: readonly Biome[]): void {
+    private buildLayout(biomes: readonly Biome[], scatter: Scatter): void {
         const spans = this.spans(biomes);
         biomes.forEach((biome, i) => {
             const spec = RUN.layout[biome.id];
@@ -763,7 +777,12 @@ export class World {
             const { start: z0, length } = spans[i];
             for (const t of spec.blocks) {
                 const tz = z0 + t.share * length;
-                const block = stoneBlock(t.w, t.h, t.d, biome.color);
+                // (The wide biomes' ridges and islands: the biome's earth, its grass on top; spires: its own rock.)
+                const earth = RAVINE.earth[biome.id] ?? RAVINE.earth.meadow, rock = SPIRE_TONES[biome.id] ?? stoneTones;
+                const block = t.kind === 'ridge' ? stoneBlock(t.w, t.h, t.d, earth.grass, earth.layers)
+                    : t.kind === 'island' ? stoneBlock(t.w, t.h, t.d, ISLAND.top, [ISLAND.sand])
+                    : t.kind === 'spire' ? stoneBlock(t.w, t.h, t.d, earth.grass, rock)
+                    : stoneBlock(t.w, t.h, t.d, biome.color);
                 block.position.set(t.x, 0, tz);
                 this.group.add(block);
                 const x0 = t.x - t.w / 2, x1 = t.x + t.w / 2, tz0 = tz - t.d / 2, tz1 = tz + t.d / 2;
@@ -791,7 +810,50 @@ export class World {
                     this.group.add(edge);
                 }
             }
+            // (Shallow water: the lava's surface in blues (waterLook), no rim: the sand runs into it.)
+            for (const pool of spec.water) {
+                const cz = z0 + pool.share * length;
+                const px0 = pool.x - pool.w / 2, px1 = pool.x + pool.w / 2, pz0 = cz - pool.d / 2, pz1 = cz + pool.d / 2;
+                // (The islands and blocks standing in it: foam at their feet, as the lava's glow at the blocks'.)
+                const inside = spec.blocks.filter(b => Math.abs(b.x - pool.x) < (b.w + pool.w) / 2 && Math.abs(z0 + b.share * length - cz) < (b.d + pool.d) / 2)
+                    .map(b => ({ x0: b.x - b.w / 2, x1: b.x + b.w / 2, z0: z0 + b.share * length - b.d / 2, z1: z0 + b.share * length + b.d / 2 }));
+                const water = createLava(pool.w, pool.d, pool.x, cz, (x, z) => Math.max(0, Math.min(x - px0, px1 - x, z - pz0, pz1 - z,
+                    ...inside.map(b => Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(b.z0 - z, 0, z - b.z1))))));
+                bendLava(water, pool.w, pool.d);
+                waterLook(water);
+                water.position.y = 0.04;
+                water.name = 'WaterPool';
+                this.group.add(water);
+                this.lavaMeshes.push(water);
+                this.water.push({ x0: px0, x1: px1, z0: pz0, z1: pz1 });
+            }
+            // (Trees and boulders in the lane: solid round their trunk or body, gone round.)
+            const look = LANE_PROPS[biome.id] ?? LANE_PROPS.lagoon;
+            const rnd = random(31 + i);
+            for (const prop of spec.props) {
+                const x = prop.x, z = z0 + prop.share * length;
+                const tall = prop.kind === 'tree' ? look.treeHeight[0] + rnd() * (look.treeHeight[1] - look.treeHeight[0]) : prop.size;
+                const names = prop.kind === 'tree' ? look.trees : look.rocks;
+                const top = this.topAt(x, z);
+                scatter.model(this.nature.get(names[Math.floor(rnd() * names.length)]), x, z, tall, rnd() * Math.PI * 2, 1, top);
+                const r = prop.kind === 'tree' ? 0.45 : prop.size * 0.42, h = prop.kind === 'tree' ? 3.5 : prop.size * 0.8;
+                this.walls.push({ min: new THREE.Vector3(x - r, top, z - r), max: new THREE.Vector3(x + r, top + h, z + r) });
+                if (!top) this.steps.push({ x0: x - r, x1: x + r, z0: z - r, z1: z + r, h });
+            }
         });
+    }
+
+    /** The lane's half-width at this distance down it (each biome's own; a lava gap, the biome before's). */
+    public halfAt(z: number): number {
+        let half = this.zones[0]?.half ?? this.lane.width / 2;
+        for (const zone of this.zones) if (z >= zone.from) half = zone.half;
+        return half;
+    }
+
+    /** In shallow water (on the ground). */
+    public inWater(p: THREE.Vector3): boolean {
+        if (p.y > 0.35) return false;
+        return this.water.some(w => p.x > w.x0 && p.x < w.x1 && p.z > w.z0 && p.z < w.z1) && this.topAt(p.x, p.z) === 0;
     }
 
     /** Where each biome starts down the lane and how long it is: Egg Run's each its own (BIOME_PLANS), Launch's all alike. */
@@ -812,7 +874,8 @@ export class World {
 
     /** The gap before the biome starting at `z0` (RUN.gap): lava across the lane, a stone bridge along the right wall, stone edges. */
     private buildGap(z0: number): void {
-        const { width } = this.lane;
+        // (Across the biome before's width: the narrower, so its bridge meets that biome's wall.)
+        const width = this.halfAt(z0 - 0.1) * 2;
         const { depth, bridge } = RUN.gap;
         const x0 = -width / 2, x1 = width / 2 - bridge, gz0 = z0 - depth, gz1 = z0;
         const w = x1 - x0, cx = (x0 + x1) / 2, cz = (gz0 + gz1) / 2;
@@ -848,7 +911,6 @@ export class World {
      * side scenery stands on the terraces (ravineTop).
      */
     private buildRavine(scatter: Scatter, biomes: readonly Biome[], end: number): void {
-        const { width } = this.lane;
         const front = HUB.bounds.front, unit = new THREE.BoxGeometry(1, 1, 1);
         const materials = new Map<string, THREE.Material>();
         const mat = (color: string) => { let m = materials.get(color); if (!m) materials.set(color, m = matte(color)); return m; };
@@ -857,42 +919,87 @@ export class World {
         const spans = this.spans(biomes);
         const earth = (z: number) => RAVINE.earth[(spans.find(sp => z < sp.start + sp.length) ?? spans[spans.length - 1])?.id] ?? RAVINE.earth.meadow;
         const deep = RAVINE.reach;
+        // (Where the lane widens (a wide biome's start), a segment is cut in two: each piece its own width.)
+        const cuts = this.zones.slice(1).map(zone => zone.from);
         for (let seg = 0, z = front; z < end; seg++, z += RAVINE.segment) {
             // (Each box only its own strip: overlapping boxes share faces that flicker (z-fighting).)
-            const z1 = Math.min(end, z + RAVINE.segment);
-            const look = earth(z + RAVINE.segment / 2);
-            for (const side of [-1, 1]) {
-                const heights = ravineHeights(seg, side);
-                heights.forEach((h, k) => {
-                    const inner = width / 2 + k * RAVINE.step, outer = k < heights.length - 1 ? inner + RAVINE.step : width / 2 + deep;
-                    const [x0, x1] = side < 0 ? [-outer, -inner] : [inner, outer];
-                    box(look.layers[k % look.layers.length], x0, x1, 0, h - RAVINE.grass, z, z1);
-                    box(look.grass, x0, x1, h - RAVINE.grass, h, z, z1);
-                });
+            const zEnd = Math.min(end, z + RAVINE.segment);
+            const pieces = [z, ...cuts.filter(c => c > z && c < zEnd), zEnd];
+            for (let p = 0; p < pieces.length - 1; p++) {
+                const za = pieces[p], zb = pieces[p + 1], half = this.halfAt((za + zb) / 2);
+                const look = earth(pieces.length > 2 ? (za + zb) / 2 : z + RAVINE.segment / 2);
+                for (const side of [-1, 1]) {
+                    const heights = ravineHeights(seg, side);
+                    heights.forEach((h, k) => {
+                        const inner = half + k * RAVINE.step, outer = k < heights.length - 1 ? inner + RAVINE.step : half + deep;
+                        const [x0, x1] = side < 0 ? [-outer, -inner] : [inner, outer];
+                        box(look.layers[k % look.layers.length], x0, x1, 0, h - RAVINE.grass, za, zb);
+                        box(look.grass, x0, x1, h - RAVINE.grass, h, za, zb);
+                    });
+                }
             }
         }
-        // (Across the far end: the same, stepping back down the lane's length.)
-        const look = earth(end - 1);
-        const across = ravineHeights(999, 1);
+        // (Across the far end: a cliff, the lane's end. The wide biomes' (phase4): tall, in tiers (END_CLIFF), so the lane
+        // is plainly closed; the volcano's has the volcano itself behind it. The first three's: as the sides.)
+        const look = earth(end - 1), lastId = spans[spans.length - 1]?.id ?? '', x = this.halfAt(end - 0.1) + deep;
+        const across = planFor(lastId).width > RUN.lane.width ? END_CLIFF.heights.map((h, k) => h + ravineHeights(999, k)[0] * 0.4) : ravineHeights(999, 1);
+        const step = planFor(lastId).width > RUN.lane.width ? END_CLIFF.step : RAVINE.step;
+        // (In pieces a few metres across: the world's bend moves only a box's corners, so one box the cliff's whole width
+        // would sag in the middle, under what stands on it. Each piece a little higher or lower: rugged.)
+        const wide = planFor(lastId).width > RUN.lane.width, piece = wide ? 4 : 2 * x;
         across.forEach((h, k) => {
-            const z0 = end + k * RAVINE.step, z1 = k < across.length - 1 ? z0 + RAVINE.step : end + deep, x = width / 2 + deep;
-            box(look.layers[k % look.layers.length], -x, x, 0, h - RAVINE.grass, z0, z1);
-            box(look.grass, -x, x, h - RAVINE.grass, h, z0, z1);
+            const z0 = end + k * step, z1 = k < across.length - 1 ? z0 + step : end + deep;
+            const deepCut = wide && k === across.length - 1 ? 6 : z1 - z0;
+            for (let za = z0; za < z1 - 0.01; za += deepCut) {
+                const zb = Math.min(z1, za + deepCut);
+                for (let xa = -x, p = 0; xa < x - 0.01; xa += piece, p++) {
+                    const xb = Math.min(x, xa + piece), top = wide ? h + (ravineHeights(1000 + p, k)[0] - 2.9) * 0.6 : h;
+                    box(look.layers[k % look.layers.length], xa, xb, 0, top - RAVINE.grass, za, zb);
+                    box(look.grass, xa, xb, top - RAVINE.grass, top, za, zb);
+                }
+            }
         });
+        if (wide) this.buildEnd(scatter, lastId, end, across, step);
+    }
+
+    /** On the end cliff's tiers: the biome's rocks and trees; behind it, mountains of its own rock (the volcano's with
+     *  embers on its peaks). */
+    private buildEnd(scatter: Scatter, biome: string, end: number, tiers: number[], step: number): void {
+        const rnd = random(77), look = LANE_PROPS[biome] ?? LANE_PROPS.lagoon, half = this.halfAt(end - 0.1);
+        tiers.forEach((h, k) => {
+            for (let i = 0; i < 9; i++) {
+                const x = (rnd() - 0.5) * (half * 2 + 10), z = end + k * step + 0.6 + rnd() * (step - 1.2);
+                const tree = rnd() < 0.45, names = tree ? look.trees : look.rocks;
+                scatter.model(this.nature.get(names[Math.floor(rnd() * names.length)]), x, z, tree ? look.treeHeight[1] : 1.5 + rnd() * 2, rnd() * 6, 1, h - 0.3);
+            }
+        });
+        // (The mountains: the pack's own rocks, huge, overlapping, a peak in the middle and lower ones either side.)
+        const top = tiers[tiers.length - 1] - 1, rock = () => this.nature.get(look.rocks[Math.floor(rnd() * look.rocks.length)]);
+        for (const [x, z, height] of END_CLIFF.mountains) {
+            scatter.model(rock(), x + (rnd() - 0.5) * 4, end + z, height * (0.9 + rnd() * 0.2), rnd() * 6, 1, top);
+        }
+        if (biome !== 'volcano') return;
+        for (let i = 0; i < 14; i++) {
+            const [x, z, height] = END_CLIFF.mountains[i % 3];
+            scatter.model(this.nature.get(['Rock_Ember_1', 'Rock_Ember_2'][i % 2]), x + (rnd() - 0.5) * 10, end + z + (rnd() - 0.5) * 6,
+                3 + rnd() * 3, rnd() * 6, 1, top + height * 0.72);
+        }
     }
 
     /** How high the ground is at (x, z): a ravine terrace beside Egg Run's lane, else 0. */
     public ravineTop(x: number, z: number): number {
         if (this.mode !== 'run') return 0;
-        const out = Math.abs(x) - this.lane.width / 2, front = HUB.bounds.front;
+        const out = Math.abs(x) - this.halfAt(z), front = HUB.bounds.front;
         if (out < 0 || z < front) return 0;
         const k = Math.min(2, Math.floor(out / RAVINE.step));
         return ravineHeights(Math.floor((z - front) / RAVINE.segment), Math.sign(x))[k];
     }
 
     /** Scenery down both sides of a strip (and a little in it), by biome: library models, plus small flowers. */
-    private dress(scatter: Scatter, biome: string, z0: number, z1: number, rnd: () => number): void {
-        const { width } = this.lane;
+    private dress(scatter: Scatter, biome: string, z0: number, z1: number, rnd: () => number, width: number): void {
+        // (The wide biomes are longer: as much scenery a metre as the first three's.)
+        const more = Math.max(1, (z1 - z0) / 50);
+        const many = (n: number) => Math.round(n * more);
         // (Standing on the ground, or on a ravine terrace beside Egg Run's lane.)
         const put = (model: NatureModel | undefined, x: number, z: number, height: number, yaw = 0) => scatter.model(model, x, z, height, yaw, 1, this.ravineTop(x, z));
         const n = (name: string) => this.nature.get(name);
@@ -932,6 +1039,47 @@ export class World {
             for (let i = 0; i < 18; i++) put(pick(bushes), side(), z(), 0.9 + rnd() * 0.9, yaw());
             const shroom = new THREE.SphereGeometry(0.25, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), cap = matte('#e04b3f');
             for (let i = 0; i < 20; i++) scatter.add('f-shroom', shroom, cap, place(inLane(), 0.12, z(), 0.8 + rnd() * 0.8));
+        } else if (biome === 'lagoon') {
+            // (phase4's lagoon: palms, big leafy plants and bushes along the sides, mossy rocks; starfish on the sand.)
+            for (let i = 0; i < many(18); i++) put(pick(['PalmTree_1', 'PalmTree_2', 'PalmTree_3', 'PalmTree_4']), side(14), z(), 6 + rnd() * 3, yaw());
+            for (let i = 0; i < many(20); i++) put(pick(['Plant_1', 'Plant_3', 'Plant_4']), side(), z(), 1 + rnd() * 0.9, yaw());
+            for (let i = 0; i < many(14); i++) put(pick(bushes), side(), z(), 1.1 + rnd() * 1, yaw());
+            for (let i = 0; i < many(8); i++) put(pick(['Rock_Moss_1', 'Rock_Moss_2']), side(), z(), 0.6 + rnd() * 0.8, yaw());
+            const star = new THREE.ExtrudeGeometry(starShape(0.22, 0.09), { depth: 0.04, bevelEnabled: false }).rotateX(-Math.PI / 2);
+            const stars = ['#ff8a5c', '#ff6fb1', '#ffb02e'].map(c => matte(c));
+            for (let i = 0; i < many(30); i++) {
+                const x = rnd() < 0.7 ? inLane() : side(), zz = z(), c = Math.floor(rnd() * stars.length);
+                const size = 0.7 + rnd() * 0.6;
+                scatter.add(`l-star${c}`, star, stars[c], place(x, this.ravineTop(x, zz) + 0.02, zz, size, size, size, yaw()));
+            }
+        } else if (biome === 'desert') {
+            // (phase4: Quaternius' cacti and sandstone rocks, a few dead trees; nature-more.glb. In Egg Run's lane: the
+            // plan's own (buildLayout), solid.)
+            for (let i = 0; i < many(26); i++) put(pick(['Cactus_1', 'Cactus_2', 'Cactus_3', 'Cactus_5']), side(14), z(), 1.6 + rnd() * 1.8, yaw());
+            for (let i = 0; i < many(12); i++) put(pick(['CactusFlowers_2', 'CactusFlowers_3']), rnd() < 0.4 && this.mode !== 'run' ? inLane() : side(), z(), 0.6 + rnd() * 0.4, yaw());
+            for (let i = 0; i < many(16); i++) put(pick(['Rock_Sand_1', 'Rock_Sand_2', 'Rock_Sand_3']), side(), z(), 0.6 + rnd() * 1.2, yaw());
+            for (let i = 0; i < many(5); i++) put(n('Dead_Tree_3'), side(16), z(), 3 + rnd() * 1.5, yaw());
+        } else if (biome === 'glacier') {
+            for (let i = 0; i < many(24); i++) put(pick(['PineTree_Snow_1', 'PineTree_Snow_2', 'PineTree_Snow_4']), side(16), z(), 5 + rnd() * 2.5, yaw());
+            for (let i = 0; i < many(16); i++) put(pick(['Bush_Snow_1', 'Bush_Snow_2']), side(), z(), 0.8 + rnd() * 0.8, yaw());
+            for (let i = 0; i < many(14); i++) put(pick(['Rock_Snow_1', 'Rock_Snow_2', 'Rock_Snow_3']), side(), z(), 0.6 + rnd() * 1, yaw());
+            for (let i = 0; i < many(5); i++) put(pick(['TreeStump_Snow', 'WoodLog_Snow']), side(), z(), 0.5 + rnd() * 0.3, yaw());
+            // (Little snowballs across the ground.)
+            const ball = new THREE.SphereGeometry(0.18, 10, 8), snow = matte('#ffffff', { flatShading: false, roughness: 0.9 });
+            for (let i = 0; i < many(40); i++) {
+                const x = rnd() < 0.6 ? inLane() : side(), zz = z();
+                scatter.add('g-snow', ball, snow, place(x, this.ravineTop(x, zz) + 0.08, zz, 0.6 + rnd() * 0.8));
+            }
+        } else if (biome === 'volcano') {
+            for (let i = 0; i < many(14); i++) put(pick(['Burnt_Tree_1', 'Burnt_Tree_3']), side(16), z(), 3.5 + rnd() * 2, yaw());
+            for (let i = 0; i < many(22); i++) put(pick(['Rock_Ash_4', 'Rock_Ash_5', 'Rock_Ash_6']), side(), z(), 0.8 + rnd() * 1.6, yaw());
+            for (let i = 0; i < many(8); i++) put(pick(['Rock_Ember_1', 'Rock_Ember_2']), side(), z(), 0.5 + rnd() * 0.6, yaw());
+            // (Glowing embers on the ground.)
+            const ember = new THREE.SphereGeometry(0.12, 8, 6), glow = matte('#ff7a2e', { emissive: '#ff4a12' });
+            for (let i = 0; i < many(40); i++) {
+                const x = rnd() < 0.6 ? inLane() : side(), zz = z();
+                scatter.add('v-ember', ember, glow, place(x, this.ravineTop(x, zz) + 0.05, zz, 0.6 + rnd() * 0.8));
+            }
         } else {
             // (Quaternius' palms, big leafy plants, flowers, mossy rocks and logs; KayKit's bushes between them.)
             for (let i = 0; i < 16; i++) put(pick(['PalmTree_1', 'PalmTree_2', 'PalmTree_3', 'PalmTree_4']), side(14), z(), 6 + rnd() * 3, yaw());
@@ -1115,18 +1263,18 @@ export function disposeTree(root: THREE.Object3D): void {
  * it: courses of grey stone a little inset in turn, a grass top in the biome's colour. Its collider is the plain box.
  */
 const stoneTones = ['#8e959c', '#a2a9af', '#979ea4'];
-function stoneBlock(w: number, h: number, d: number, grass: string): THREE.Group {
+function stoneBlock(w: number, h: number, d: number, grass: string, tones: readonly string[] = stoneTones): THREE.Group {
     const group = new THREE.Group();
     group.name = 'StoneBlock';
     const courses = Math.max(1, Math.round(h / 0.9)), ch = (h - 0.12) / courses;
     for (let c = 0; c < courses; c++) {
         const inset = c % 2 ? 0.05 : 0;
-        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w - inset, ch - 0.02, d - inset), matte(stoneTones[c % stoneTones.length]));
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w - inset, ch - 0.02, d - inset, bendSegments(w), 1, bendSegments(d)), matte(tones[c % tones.length]));
         mesh.position.y = ch * c + ch / 2;
         mesh.castShadow = mesh.receiveShadow = true;
         group.add(mesh);
     }
-    const top = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.12, d + 0.04), matte(grass));
+    const top = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.12, d + 0.04, bendSegments(w), 1, bendSegments(d)), matte(grass));
     top.position.y = h - 0.06;
     top.castShadow = top.receiveShadow = true;
     group.add(top);
@@ -1182,8 +1330,67 @@ const RAVINE = {
         meadow: { layers: ['#c98b52', '#d9a066', '#b97a44'], grass: '#7cc44f' },
         forest: { layers: ['#8a5a3a', '#9c6b45', '#7a4c30'], grass: '#4f9a3c' },
         jungle: { layers: ['#c0623c', '#d4774a', '#a9553a'], grass: '#5fbf4a' },
+        lagoon: { layers: ['#d9be82', '#e8d29a', '#cfae6e'], grass: '#6fcf5a' },
+        desert: { layers: ['#e0b070', '#ecc386', '#d09c5c'], grass: '#f2d394' },
+        glacier: { layers: ['#9fb8cc', '#b8cfe0', '#8aa6bc'], grass: '#f4f9ff' },
+        volcano: { layers: ['#3a2a28', '#4a3632', '#2e2220'], grass: '#5a3a34' },
     } as Record<string, { layers: string[]; grass: string }>,
 };
+
+/** The wide biomes' (phase4) end of the lane: a cliff in tiers (m high, `step` m deep each), mountains of the
+ *  biome's rock behind it. */
+const END_CLIFF = {
+    heights: [6, 10.5, 15, 20], step: 3,
+    /** The mountains behind: [x, m past the lane's end, height] each (the first three: the peaks, embers on the volcano's). */
+    mountains: [[0, 34, 34], [-26, 30, 26], [27, 32, 28], [-12, 40, 30], [13, 42, 31], [-48, 26, 20], [48, 28, 22], [-36, 44, 24],
+        [38, 46, 25], [0, 56, 26]] as [number, number, number][],
+};
+
+/** The wide biomes' spires: their own rock, in courses. */
+const SPIRE_TONES: Record<string, string[]> = {
+    lagoon: ['#a9b2b8', '#c3cacf', '#98a2a9'],
+    desert: ['#d9a35f', '#c98f4a', '#e0b070'],
+    glacier: ['#bfe6ff', '#a8d8f5', '#d6f0ff'],
+    volcano: ['#3a3036', '#2e262b', '#463a40'],
+};
+/** The lagoon's islands: sand, grass on top. */
+const ISLAND = { sand: '#ecd6a0', top: '#7fd06a' };
+/** What stands in a wide biome's lane (World.buildLayout) and on its end cliff: trees (m tall, from-to) and boulders. */
+const LANE_PROPS: Record<string, { trees: string[]; rocks: string[]; treeHeight: [number, number] }> = {
+    lagoon: { trees: ['PalmTree_1', 'PalmTree_2', 'PalmTree_3', 'PalmTree_4'], rocks: ['Rock_Moss_1', 'Rock_Moss_2'], treeHeight: [5.5, 8] },
+    desert: { trees: ['Cactus_1', 'Cactus_2', 'Cactus_3', 'Cactus_5'], rocks: ['Rock_Sand_1', 'Rock_Sand_2', 'Rock_Sand_3'], treeHeight: [2.6, 3.8] },
+    glacier: { trees: ['PineTree_Snow_1', 'PineTree_Snow_2', 'PineTree_Snow_4'], rocks: ['Rock_Snow_1', 'Rock_Snow_2', 'Rock_Snow_3'], treeHeight: [5, 7.5] },
+    volcano: { trees: ['Burnt_Tree_1', 'Burnt_Tree_3'], rocks: ['Rock_Ash_4', 'Rock_Ash_5', 'Rock_Ash_6'], treeHeight: [4, 6] },
+};
+
+/** The lava's surface as shallow water: its colours turned to blues (the cracks: light caustics; by the shore: foam), a
+ *  little see-through, slower. */
+const WATER = { hot: '#1fa9c9', orange: '#45cde0', yellow: '#e8fdff', crust: '#8fe6f2', crustDark: '#5cc9df', cover: [0.08, 0.25], glow: 1, speed: 0.35, alpha: 0.86 };
+function waterLook(mesh: THREE.Mesh): void {
+    const m = mesh.material as THREE.ShaderMaterial, u = m.uniforms;
+    const set = (name: string, hex: string) => {
+        const value = new THREE.Color(hex).getHex(THREE.SRGBColorSpace);
+        (u[name].value as THREE.Vector3).set(((value >> 16) & 255) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255);
+    };
+    set('uHot', WATER.hot); set('uOrange', WATER.orange); set('uYellow', WATER.yellow); set('uCrust', WATER.crust); set('uCrustDark', WATER.crustDark);
+    (u.uCrustCover.value as THREE.Vector2).set(WATER.cover[0], WATER.cover[1]);
+    u.uGlow.value = WATER.glow;
+    const from = 'gl_FragColor = vec4(color, 1.0);';
+    if (!m.fragmentShader.includes(from)) throw new Error('Lava shader changed: the water can\'t be made');
+    m.fragmentShader = m.fragmentShader.replace(from, `gl_FragColor = vec4(color, ${WATER.alpha.toFixed(2)});`);
+    m.transparent = true;
+    m.needsUpdate = true;
+    mesh.onBeforeRender = () => { u.time.value = performance.now() / 1000 * WATER.speed; };
+}
+
+/** A five-pointed star (the lagoon's starfish), `outer` and `inner` radius. */
+function starShape(outer: number, inner: number): THREE.Shape {
+    const points = Array.from({ length: 10 }, (_, i) => {
+        const a = Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? inner : outer;
+        return new THREE.Vector2(Math.cos(a) * r, Math.sin(a) * r);
+    });
+    return new THREE.Shape(points);
+}
 
 /** A ravine segment's three terrace heights (m), uneven: the same for the same segment and side. */
 function ravineHeights(segment: number, side: number): [number, number, number] {

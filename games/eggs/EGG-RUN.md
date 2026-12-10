@@ -2,7 +2,7 @@
 
 Egg Run is the default Eggs game type (it plays with no `?type`; Launch stays at `?type=launch`). It shares the sanctuary, economy, pets, gifts, rebirth and wardrobe with Launch and has its own save. This document describes what the game does today, with the real numbers. Where a number comes from code, the file is named so it can be changed in one place.
 
-The live preset is **phase3** (phase 2b tuned on the first playtest: the first eggs hatch at once, safe while learning, gentler chases; section 17). The numbers below are phase 2's where phase3 doesn't change them (phase 1 plus the plan's step 2A: egg labels and carrying by egg size). Where it differs from the game before the plan (preset **baseline**), the baseline value is given in brackets. Presets are explained in section 17, and the plan's progress is tracked in [egg-plan/egg-run-evolution/PROGRESS.md](egg-plan/egg-run-evolution/PROGRESS.md).
+The live preset is **phase4**: phase3 unchanged (phase 2b tuned on the first playtest: the first eggs hatch at once, safe while learning, gentler chases), plus four more biomes past the jungle (section 3a, 17). The numbers below are phase 2's where phase3 doesn't change them (phase 1 plus the plan's step 2A: egg labels and carrying by egg size). Where it differs from the game before the plan (preset **baseline**), the baseline value is given in brackets. Presets are explained in section 17, and the plan's progress is tracked in [egg-plan/egg-run-evolution/PROGRESS.md](egg-plan/egg-run-evolution/PROGRESS.md).
 
 - Tunables: `game/EggsConfig.ts` (`RUN`, `HUB`, `SHOES`, `HATS`, `WINGS`, `LAUNCH`, `FOLLOW`, `FAKE_PLAYERS`, `EGGS_FX`)
 - Economy: `simulator/config/balance.ts` (`BALANCE`)
@@ -60,6 +60,8 @@ The player always runs: there is no walk speed. Jumps are full height.
 | Meadow | 12 to 42 | 0 (open) | Cow |
 | Forest | 42 to 72 | 100 | Deer |
 | Jungle | 72 to 102 | 400 (baseline 1,200) | Tiger |
+
+- **phase4 adds four more past the jungle** (section 3a): Lagoon (speed 800, Sea Lion), Desert (1,600, Sand Lion), Glacier (3,000, Ice Bear), Volcano (5,000, Magma Mammoth).
 
 - **Locked biome:** a solid, unjumpable gate (4 m high) sits across its start, with a sign showing the speed needed. The ground is greyed out. The gate disappears the moment the biome opens.
 
@@ -128,6 +130,38 @@ A jump reaches 1.22 m (jump speed 7 m/s, gravity 20), so each block is one jump.
 | Meadow top nest | 38 m | 8.5 s |
 | Forest top nest | 67 m | 13 s (at forest speed) |
 | Jungle top nest | 97 m | about 14 s (at jungle speed) |
+
+## 3a. More biomes (phase4)
+
+The game played well, so phase4 changes nothing of phase3: it only adds content past the jungle (`MORE_BIOMES`, `MORE_SPECIES`, `MORE_MILESTONES` in `simulator/config/balance.ts`, added by `eggRunBalance` when the preset has `moreBiomes`). Launch is unaffected.
+
+| Biome | Speed needed | Size | Guardian (ability) | Chase | Ground and scenery |
+|---|---|---|---|---|---|
+| Lagoon | 800 | 64 × 36 m | Sea Lion (charge) | 5.7 m/s | sand and shallow water; palms, leafy plants, mossy rocks, starfish |
+| Desert | 1,600 | 72 × 40 m | Sand Lion (pounce) | 6.2 m/s | sand; cacti, cactus flowers, sandstone rocks, dead trees |
+| Glacier | 3,000 | 78 × 44 m | Ice Bear (charge) | 7 m/s | snow; snowy pines, bushes, rocks, stumps, snowballs |
+| Volcano | 5,000 | 84 × 48 m | Magma Mammoth (charge) | 7.6 m/s | ash; burnt trees, ash and ember rocks, glowing embers |
+
+- **Wider, longer, branching** (`bigPlan` in `game/EggsConfig.ts`; the first three untouched: 30 m wide, as they were). Each biome is wider and longer than the last, and split its own way, so there are several ways through:
+  - **Lagoon:** shallow water down the left with two sand islands (an egg on each, a palm), a cliff on the right with a spire off its end (an egg 5 m up), a second cliff near the end.
+  - **Desert:** three mesas from alternate walls; the way through zigzags between them. An egg on each mesa, a sandstone spire off the middle one (5.6 m).
+  - **Glacier:** two long ice ridges make three ways down; an ice spire off each (5.4 and 5.6 m), a frozen pond on the left.
+  - **Volcano:** two lava rivers across half the lane (jumped, or gone round), a plateau in the middle with an obsidian spire on it (5.2 m), an obsidian ridge on the right with its own spire (5.8 m), lava at the far end.
+- **Eggs up high:** each has the usual six nests, super egg, jump course, tower and steps, plus eggs on the ridges, islands and spires: 6 to 7 of 13 eggs are up high. Everything is climbable: up to ~1.2 m jumped onto, up to ~3.3 m by grabbing the edge. A spire stands about 1 m off a ridge, ~2.5 m above its top. Up high is safe from the guardian (`reachUp`).
+- **Trees and boulders in the lane** (`groves`): placed by a seeded generator clear of the eggs, blocks, pools and steps; solid (walked round; guardians and NPCs go round them too).
+- **Shallow water** (the lagoon, and the glacier's frozen pond): the lava's shader in blues (`waterLook` in `World.ts`: light caustics, foam at the shore and round the islands, a little see-through). Walking through it, the player is slower (`RUN.water.slow` 0.78). It never sends you home.
+- **The end of the lane:** a cliff in four tiers (6 to 20 m) across the volcano's far end, in 4 m pieces, each a little higher or lower (one wide box sagged in the middle under the world's bend, leaving what stood on it floating), with rocks and burnt trees on it, and mountains of huge ash rocks behind with ember rocks on the peaks (a plain cone looked odd). The solid wall there is 40 m tall, and the side walls are 16 m (taller than the most wings can jump).
+- **Tests:** the way through each wide biome is checked on foot (a grid search past the blocks, lava, steps, trees and boulders); every ground egg is reachable; every high egg's block is reachable; each has 5+ eggs up high, one 5 m or more.
+- **Animals:** 12 a biome (48 in all, 80 with the first three), each a library model in the biome's own colours (palette recolours), the rarer ones with a hat (never the Armor, Boxing or Warrior hat: they don't fit an animal's head; `PET_HATS_UNFIT`, checked at startup), the legendaries bigger. Each has three colour variants (the penguins and bears: just their own). Income: Lagoon 55 to 430/s (about 2.2× the jungle), then about 5× the biome before: Desert 125 to 950/s, Glacier 625 to 4,750/s, Volcano 3,100 to 24,000/s.
+  - **Lagoon:** Clownfish, Beach Crab, Tide Chick, Otter, Surf Dog, Pufferfish, Flamingo, Sea Lion, Koi, Pirate Monkey, Golden Koi, Captain Crab. The fish are the animal pack's fish model, first used here.
+  - **Desert:** Sand Bunny, Fennec Fox, Scorpion, Dune Cat, Warthog, Gila Worm, Sand Lion, Cactus Chick, Sun Giraffe, Pharaoh Cat, Golden Scorpion, Mirage Fox.
+  - **Glacier:** Snow Bunny, Emperor Penguin, Arctic Fox, Snow Chick, Husky, Walrus, Ice Bear, Reindeer, Mammoth, Aurora Cat, Crystal Penguin, Frost King.
+  - **Volcano:** Ember Bunny, Lava Crab, Ash Cat, Magma Pig, Cinder Dog, Fire Worm, Obsidian Boar, Phoenix, Magma Mammoth, Inferno Tiger, Volcano King, Blaze Giraffe.
+- **Eggs:** each biome its own pattern pair (lagoon hearts/zigzag, desert diamonds/spots, glacier stars/stripes, volcano zigzag/hearts).
+- **Milestones:** Lagoon open 3K, Desert open 10K, 44 species 200K, Glacier open 50K, 56 species 1M, Volcano open 250K, 68 species 5M, 80 species 15M coins.
+- **Rebirth** still opens with the jungle (`rebirth.opensWith`), as before: going on to the new biomes is the player's choice.
+- **Scenery models:** Quaternius' (library3d) in `assets/models/nature-more.glb` (about 310 KB, 27 models, built by `npm --prefix games/eggs run assets`), fetched beside `nature.glb` (unchanged) and used only with phase4.
+- **Pacing (Egg Run sim, guided player who goes on before rebirthing):** jungle 7:44, lagoon 11:40, desert 17:01, glacier 28:30, volcano 49:39. Desert and glacier arrive when they did before the lagoon (16:52, 28:56); the volcano ~5 min later (the biomes are longer). The lagoon at 650 speed came 22 s after the jungle (no jungle eggs at all), hence 800.
 
 ## 4. Eggs
 
@@ -221,6 +255,8 @@ Measured payoff in the meadow (4,000 rolls each):
 |---|---|---|---|
 | Chase speed | 3.8 m/s | 4.4 m/s | 5.2 m/s |
 
+phase4's: Lagoon (Sea Lion, charge) 5.7 m/s, Desert (Sand Lion, pounce) 6.2 m/s, Glacier (Ice Bear, charge) 7 m/s, Volcano (Magma Mammoth, charge) 7.6 m/s (section 3a).
+
 **Shared values:**
 - Patrol: 1.4 m/s between its nests, pausing 1 to 2.5 s at each.
 - Sight: 7 m, or 10 m when you carry an egg from its biome.
@@ -302,7 +338,7 @@ The first two eggs (the Bunny, then the first chase) pay about 48 speed together
 | | | Pirate Hog (legendary) | 35 | King Panda (legendary) | 175 |
 | | | Queen Bee (legendary) | 40 | Fire Lion (legendary) | 190 |
 
-There are 32 species: meadow 8, then 12 a biome, rows of four in the Index (a bigger biome later adds four more). The rarer ones wear hats. Some reuse a model in their own bright colours, taller the rarer they are (`scale`: 1.1 to 1.3). Each biome earns about 5 times more than the one before.
+There are 32 species (80 with phase4's biomes, section 3a): meadow 8, then 12 a biome, rows of four in the Index (a bigger biome later adds four more). The rarer ones wear hats. Some reuse a model in their own bright colours, taller the rarer they are (`scale`: 1.1 to 1.3). Each biome earns about 5 times more than the one before.
 
 - **Colour variants (Egg Run):** besides its own colours, each species has three more (e.g. White, Blue, Black Bunny), rolled on every catch: 60 / 25 / 11 / 4%, leaning rarer with luck. They earn and sell × 1, 1.25, 1.6, 2.5. The panda, King Panda, penguin and polar bear have only their own, because their bodies use the eyes' colours. The name shows the colour (the reveal card, the hatch tag).
 
@@ -389,7 +425,7 @@ The look multiplies that bonus: golden ×1.5, crystal ×2, rainbow ×3.
 
 ## 9. Rebirth
 
-- **When:** available once the jungle is open, for 1.5M coins. Each rebirth after that costs 3 times more (4.5M, 13.5M, and so on).
+- **When:** available once the jungle is open (phase4 too: not the volcano), for 1.5M coins. Each rebirth after that costs 3 times more (4.5M, 13.5M, and so on).
 - **Resets:** coins, power (speed), luck tier, treadmill tier, faster eggs, coin boost and the opened biomes.
 - **Keeps:** all animals, pen spots, pets, the Book, shoes, hats, auras, wings and clothes.
 - **Gives:** +0.5 to the coin multiplier, +0.25 to the power multiplier, and +1 pet slot.
@@ -506,6 +542,12 @@ The guide resumes from the save. Each step shows a banner, and the steps that ne
 
 The dev panel can also add coins (+1,000 or +1M) and power (+25), open every biome, give the next gift now, reset the save, and switch the game type.
 
+The **Cheats** panel (Egg Run, `?dev`; never saved, all off on reload):
+- **Open all areas:** every biome's gate gone and its nests and guardian live, without the power (the save's power and opened biomes stay as they were). Eggs brought home from there still count.
+- **God mode:** guardians give up when they reach you, and lava does nothing.
+- **Fly:** no gravity or walls; move as usual, Space or E up, Shift or Q down (keyboard), at **Fly speed** (4 to 60 m/s). Off: you fall from where you are.
+- **Go home** and **Go to <biome>** (each biome's start, facing in).
+
 The **Egg Run preset** panel has:
 - one button per preset (it reloads with `?preset=`; reset the save for a clean comparison)
 - live monitors of the session funnel and trips
@@ -570,14 +612,15 @@ The first frame needs only the hub, the character and the meadow. Everything els
 - `phase1`: the first-session changes (section 4, 6, 11).
 - `phase2`: phase 1 plus 2A (egg labels; carry and jump by size).
 - `phase2b`: phase 2 plus six nests a biome, the super eggs, the gentler first chase with the cow kept away, and the deer's charge and the tiger's pounce (2C). Kept as the rollback.
-- `phase3`: phase 2b tuned on the first playtest. The first three eggs hatch at once. The first eggs, and each new biome until its first animal, are safe: no catch, and lava puts you back. Meadow and forest guardians are slower and chases shorter. The super egg's guardian is less fierce, and a lost super egg pays 15 power. This is the live preset (`DEFAULT_RUN_PRESET`, version `eggrun-phase3-1`).
+- `phase3`: phase 2b tuned on the first playtest. The first three eggs hatch at once. The first eggs, and each new biome until its first animal, are safe: no catch, and lava puts you back. Meadow and forest guardians are slower and chases shorter. The super egg's guardian is less fierce, and a lost super egg pays 15 power. Kept as the rollback for phase4.
+- `phase4`: phase3 unchanged plus the lagoon, desert, glacier and volcano (section 3a). This is the live preset (`DEFAULT_RUN_PRESET`, version `eggrun-phase4-2`).
 - With `?dev`, `?preset=<id>` or the dev panel picks another. Without `?dev` the default always plays.
 
 **Session metrics** (`game/RunMetrics.ts`, dev only): kept in memory for one page, never saved or sent.
 - Counted in active seconds only: after the first input, with no pause, hidden tab, ad or open panel.
-- Records the first time of each milestone: first delivery, chase, escape, failure, upgrade, heavy egg, shoes, a full pen, forest and jungle open, first forest and jungle egg.
+- Records the first time of each milestone: first delivery, chase, escape, failure, upgrade, heavy egg, shoes, a full pen, forest, jungle, desert, glacier and volcano open, first forest and jungle egg.
 - Counts pickups, deliveries, chases, escapes, failures (including heavy-egg failures) and gate bumps, super egg pickups, deliveries and failures, and guardian abilities used, plus the treadmill's share of the first 2 minutes. Milestones also record the first super egg picked up and home.
-- Every summary carries the preset's version (now `eggrun-phase3-1`), so results from different tunings never mix.
+- Every summary carries the preset's version (now `eggrun-phase4-2`), so results from different tunings never mix.
 
 **Tests:**
 - `npm --prefix games/eggs test`: 15 rule tests (rewards, one-time flags, saves and migration, luck tables, offline income, Launch isolation, carry by size).

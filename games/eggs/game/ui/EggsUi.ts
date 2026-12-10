@@ -1404,8 +1404,8 @@ export class EggsUi {
         keeps.position.set(w - 20, 360);
         row(360, true, ['PictoIcon_Paw', 'Icon_Castle', 'ItemIcon_Book_1_Purple']);
         c.addChild(resets, keeps);
-        // (The way there: the last biome, then the coins.)
-        const last = b.biomes[b.biomes.length - 1];
+        // (The way there: the rebirth's biome, then the coins.)
+        const last = s.rebirthBiome;
         const barWidth = w - 140;
         const back = this.parts.frame('BasicFrame_Round12', [12, 12, 12, 12], barWidth, 50);
         back.tint = 0x17203a;

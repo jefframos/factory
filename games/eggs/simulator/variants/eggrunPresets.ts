@@ -4,11 +4,11 @@
 // control); 'phase1' is the first-session experiment. A release plays DEFAULT_RUN_PRESET; ?dev can pick another
 // (?preset=<id>, saved nowhere: the dev panel reloads with it). No 3D in here: the economy sim uses it too.
 
-import { APPEARANCES, RARITIES, type Balance, type Size } from '../config/balance';
+import { APPEARANCES, MORE_BIOMES, MORE_MILESTONES, MORE_SPECIES, RARITIES, type Balance, type Size } from '../config/balance';
 import type { RunProgress, SaveData } from '../domain/Sanctuary';
 import { mix, seeded, type Resolved } from '../domain/resolve';
 
-export type RunPresetId = 'baseline' | 'phase1' | 'phase2' | 'phase2b' | 'phase3';
+export type RunPresetId = 'baseline' | 'phase1' | 'phase2' | 'phase2b' | 'phase3' | 'phase4';
 
 export interface RunPreset {
     id: RunPresetId;
@@ -81,6 +81,9 @@ export interface RunPreset {
      * back on the ground beside it; the egg stays in their arms. Never with a super egg.
      */
     safeStart?: { eggs: number; newBiome: boolean; rest: number };
+    /** More biomes past the jungle (MORE_BIOMES: lagoon, desert, glacier, volcano, their animals and milestones). Rebirth still
+     *  opens with the jungle. */
+    moreBiomes?: boolean;
     /** Guardians' chase speed by biome (m/s; the others RUN.chase). */
     chaseSpeed?: Record<string, number>;
 }
@@ -133,6 +136,17 @@ const PHASE3: RunPreset = {
     superEgg: { ...PHASE2B.superEgg!, rage: { react: 0.6, speed: 1, seconds: 6 }, consolation: 15 },
 };
 
+/**
+ * phase3 (unchanged: it played well) plus more content: four more biomes past the jungle, each with 12 animals, its own
+ * guardian, scenery and a wider, branching layout (lagoon, desert, glacier, volcano). Rebirth still opens with the jungle.
+ */
+const PHASE4: RunPreset = {
+    ...PHASE3,
+    id: 'phase4', version: 'eggrun-phase4-2',
+    moreBiomes: true,
+    biomePower: { ...PHASE3.biomePower, lagoon: 800, desert: 1600, glacier: 3000, volcano: 5000 },
+};
+
 /** How long an egg waits to hatch under `preset` (s): 0 when eggs hatch at once. `catches`: eggs home before this one. */
 export function incubateSeconds(preset: RunPreset, size: 'tiny' | 'normal' | 'giant' | 'colossal', isSuper: boolean, catches: number): number {
     const spec = preset.incubate;
@@ -159,10 +173,11 @@ export const RUN_PRESETS: Record<RunPresetId, RunPreset> = {
     phase2: PHASE2,
     phase2b: PHASE2B,
     phase3: PHASE3,
+    phase4: PHASE4,
 };
 
 /** What a release plays (Egg Run is the default game type: registry.ts). */
-export const DEFAULT_RUN_PRESET: RunPresetId = 'phase3';
+export const DEFAULT_RUN_PRESET: RunPresetId = 'phase4';
 
 /**
  * What a biome's super egg holds: one of its three rarest species (odds 4 : 2 : 1, the rarest likeliest), a special look
@@ -204,11 +219,17 @@ export const EGG_RUN_UPGRADES = {
     coinBoost: { per: 0.1, costs: [400, 1200, 3500, 10000, 28000, 80000, 220000, 600000, 1600000, 4000000] },
     /** Colour variants (the game's ANIMALS.variants draws them): the species' own, then three rarer colours. The panda's,
      *  penguin's and polar bear's bodies are their eyes' colours (white, dark): they have just their own. */
-    colorVariants: { weights: [0.6, 0.25, 0.11, 0.04], income: [1, 1.25, 1.6, 2.5], count: { panda: 1, 'king-panda': 1, penguin: 1, polar: 1 } },
+    colorVariants: { weights: [0.6, 0.25, 0.11, 0.04], income: [1, 1.25, 1.6, 2.5], count: { panda: 1, 'king-panda': 1, penguin: 1, polar: 1,
+        'emperor-penguin': 1, 'crystal-penguin': 1, 'ice-bear': 1, 'frost-king': 1 } },
 };
 
 export function eggRunBalance(base: Balance, preset: RunPreset): Balance {
     const p = preset.firstPrices;
+    // (phase4: the biomes past the jungle, their animals and milestones; rebirth still with the jungle.)
+    if (preset.moreBiomes) {
+        base = { ...base, biomes: [...base.biomes, ...MORE_BIOMES], species: [...base.species, ...MORE_SPECIES],
+            milestones: [...base.milestones, ...MORE_MILESTONES], rebirth: { ...base.rebirth, opensWith: base.biomes[base.biomes.length - 1]?.id } };
+    }
     return {
         ...base,
         // (Rewards paid at delivery replace the flat power per catch.)

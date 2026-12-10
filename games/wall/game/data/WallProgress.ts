@@ -368,11 +368,14 @@ export const WallProgress = {
     },
     /** The HOLD button's there: from the first rewind on (a finger held on the wall punches from the start). */
     get holdButton(): boolean {
-        return HOLD.on && state.rewinds > 0;
+        return HOLD.on && (state.rewinds > 0 || this.autoHold);
     },
     /** Hold to punch's punches a second (IRON GRIP adds). */
     get holdRate(): number {
         return HOLD.perSecond + this.relic('grip');
+    },
+    holdRateWhile(holding: boolean): number {
+        return this.holdRate * (this.autoHold && holding ? HOLD.autoHoldMult : 1);
     },
     /** The power-ups' charging time, times this (QUICK CHARGE). */
     get chargeMult(): number {

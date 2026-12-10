@@ -4,7 +4,10 @@
 // browser code is web/public/editor.js, which imports the game's own level/LevelGeometry.ts (types stripped here) so it
 // shows exactly what the game builds.
 
+import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readBody, readJson, send, startWorldEditor, writeJson } from '../../../tools/world-editor/server.mjs';
@@ -19,6 +22,43 @@ const ROADS_DIR = path.join(GAME_DIR, 'assets', 'models', 'roads');
 /** The economy pack (pickups the levels place): its models, and its list (economy/EconomyModelList.ts). */
 const ECONOMY_DIR = path.join(GAME_DIR, 'assets', 'models', 'economy');
 const ECONOMY_LIST = path.join(GAME_DIR, 'economy', 'EconomyModelList.ts');
+/** The vehicles (vehicles/vehicles.json, set up in the Tool Studio) and their models. */
+const VEHICLES_FILE = path.join(GAME_DIR, 'vehicles', 'vehicles.json');
+const VEHICLES_DIR = path.join(GAME_DIR, 'assets', 'models', 'vehicles');
+
+/** The Tool Studio (tools.html) runs on the package's own Vite dev server: it has the item plugin that saves the catalog. */
+const TOOLS_PORT = 8010;
+const TOOLS_URL = `http://127.0.0.1:${TOOLS_PORT}/tools.html`;
+let toolStudio = null;
+
+const portOpen = (port) => new Promise((resolve) => {
+    const socket = net.connect(port, '127.0.0.1');
+    socket.once('connect', () => { socket.destroy(); resolve(true); });
+    socket.once('error', () => resolve(false));
+});
+
+/** Starts the package's dev server (unless it's already running) and waits until it answers. Stopped with the editor. */
+async function startToolStudio() {
+    if (await portOpen(TOOLS_PORT)) return true;
+    if (!toolStudio || toolStudio.exitCode !== null) {
+        const vite = path.join(path.dirname(createRequire(import.meta.url).resolve('vite/package.json')), 'bin', 'vite.js');
+        toolStudio = spawn(process.execPath, [vite, '--config', 'vite.config.ts'], { cwd: GAME_DIR, stdio: ['ignore', 'inherit', 'inherit'] });
+        console.log(`Tool Studio: starting the character dev server on ${TOOLS_URL}`);
+    }
+    for (let tries = 0; tries < 60; tries++) {
+        if (await portOpen(TOOLS_PORT)) return true;
+        if (toolStudio.exitCode !== null) return false;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    return false;
+}
+const stopToolStudio = () => { if (toolStudio && toolStudio.exitCode === null) toolStudio.kill(); };
+process.on('exit', stopToolStudio);
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { stopToolStudio(); process.exit(0); });
+
+/** What the editors remember (editor-meta.json): a section each, `level` (the level editor) and `tools` (the Tool Studio). */
+const META_FILE = path.join(GAME_DIR, 'editor-meta.json');
+const META_SECTIONS = ['level', 'tools'];
 
 const levelFile = (name) => (/^[\w-]+$/.test(name ?? '') ? path.join(LEVELS_DIR, `${name}.json`) : null);
 
@@ -40,6 +80,50 @@ function levelProblem(level) {
         const bad = numbers(stairs, ['x', 'z', 'turns', 'count', 'width', 'rise', 'run'], 'Stairs');
         if (bad) return bad;
     }
+    if (level.pools !== undefined && !Array.isArray(level.pools)) return 'pools must be a list';
+    if (level.course !== undefined) {
+        if (!Array.isArray(level.course?.path) || level.course.path.length < 2) return 'The boulder course needs at least 2 points';
+        for (const point of level.course.path) { const bad = numbers(point, ['x', 'y', 'z'], 'A course point'); if (bad) return bad; }
+        if (!(level.course.width > 0)) return 'The boulder course needs a width';
+    }
+    if (level.traps !== undefined && !Array.isArray(level.traps)) return 'traps must be a list';
+    if (level.ramps !== undefined && !Array.isArray(level.ramps)) return 'ramps must be a list';
+    for (const ramp of level.ramps ?? []) {
+        const bad = numbers(ramp, ['x', 'z', 'w', 'length', 'height'], 'A ramp');
+        if (bad) return bad;
+        if (!(ramp.w > 0 && ramp.length > 0 && ramp.height > 0)) return 'A ramp has no size';
+    }
+    for (const patch of level.grass ?? []) {
+        const bad = numbers(patch, ['x', 'z', 'w', 'd'], 'A grass patch');
+        if (bad) return bad;
+        if (!(patch.w > 0 && patch.d > 0)) return 'A grass patch has no size';
+        if (patch.cell !== undefined && !(patch.cell >= 0.25)) return 'A grass patch\'s cell must be 0.25 or more';
+        if (patch.w * patch.d / (patch.cell ?? 0.5) ** 2 > 40000) return 'A grass patch is too big (40000 clumps at most)';
+    }
+    for (const key of ['loops', 'boosts', 'grass']) {
+        if (level[key] !== undefined && !Array.isArray(level[key])) return `${key} must be a list`;
+    }
+    for (const loop of level.loops ?? []) {
+        const bad = numbers(loop, ['x', 'z', 'radius', 'w'], 'A loop');
+        if (bad) return bad;
+        if (!(loop.radius >= 2 && loop.w > 0)) return 'A loop needs a radius of 2 or more and a width';
+    }
+    for (const boost of level.boosts ?? []) {
+        const bad = numbers(boost, ['x', 'z', 'w', 'length'], 'A boost pad');
+        if (bad) return bad;
+        if (!(boost.w > 0 && boost.length > 0)) return 'A boost pad has no size';
+    }
+    for (const trap of level.traps ?? []) {
+        const bad = numbers(trap, ['x', 'z'], 'A trap');
+        if (bad) return bad;
+        if (!['axe', 'stomper', 'arrows', 'spinner', 'trampoline'].includes(trap.kind)) return `A trap's kind is ${trap.kind}`;
+    }
+    for (const pool of level.pools ?? []) {
+        const bad = numbers(pool, ['x', 'z', 'w', 'd'], 'A pool');
+        if (bad) return bad;
+        if (!(pool.w > 0 && pool.d > 0)) return 'A pool has no size';
+        if (!['water', 'lava'].includes(pool.kind)) return `A pool's kind is ${pool.kind}: water or lava`;
+    }
     if (level.track) {
         const ids = new Set();
         for (const piece of level.track.pieces ?? []) {
@@ -55,6 +139,24 @@ function levelProblem(level) {
 }
 
 async function handle(req, res, url) {
+    if (url.pathname === '/api/editor-meta') {
+        const section = url.searchParams.get('section');
+        if (!META_SECTIONS.includes(section)) { send(res, 400, { error: 'Bad meta section' }); return true; }
+        const meta = await readJson(META_FILE, {});
+        if (req.method === 'GET') { send(res, 200, meta[section] ?? {}); return true; }
+        if (req.method === 'PUT') {
+            const value = await readBody(req);
+            if (!value || typeof value !== 'object' || Array.isArray(value)) { send(res, 400, { error: 'Meta must be an object' }); return true; }
+            await writeJson(META_FILE, { ...meta, [section]: value });
+            send(res, 200, { ok: true });
+            return true;
+        }
+    }
+    if (url.pathname === '/api/tool-studio' && req.method === 'POST') {
+        if (await startToolStudio()) send(res, 200, { url: TOOLS_URL });
+        else send(res, 500, { error: 'The character dev server did not start: see the editor\'s console' });
+        return true;
+    }
     if (url.pathname === '/api/scenes' && req.method === 'GET') {
         const files = (await fs.readdir(LEVELS_DIR).catch(() => [])).filter((file) => file.endsWith('.json')).sort();
         send(res, 200, files.map((file) => file.replace(/\.json$/, '')));
@@ -89,8 +191,12 @@ async function handle(req, res, url) {
         res.end(code);
         return true;
     }
-    if ((url.pathname.startsWith('/roads/') || url.pathname.startsWith('/economy/')) && url.pathname.endsWith('.glb')) {
-        const dir = url.pathname.startsWith('/roads/') ? ROADS_DIR : ECONOMY_DIR;
+    if (url.pathname === '/vehicles/vehicles.json') {
+        send(res, 200, await readJson(VEHICLES_FILE, { version: 1, vehicles: [] }));
+        return true;
+    }
+    if ((url.pathname.startsWith('/roads/') || url.pathname.startsWith('/economy/') || url.pathname.startsWith('/vehicles/')) && url.pathname.endsWith('.glb')) {
+        const dir = url.pathname.startsWith('/roads/') ? ROADS_DIR : url.pathname.startsWith('/vehicles/') ? VEHICLES_DIR : ECONOMY_DIR;
         const file = path.join(dir, path.basename(decodeURIComponent(url.pathname)));
         const content = await fs.readFile(file).catch(() => null);
         if (!content) { send(res, 404, { error: 'No such model' }); return true; }

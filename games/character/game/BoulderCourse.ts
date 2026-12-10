@@ -8,6 +8,8 @@ import { pathSurface } from './PathSurface';
 import { BoulderSpawner } from './BoulderSpawner';
 import { Ragdoll } from './Ragdoll';
 import type { Trap } from 'core/three/traps/Trap';
+import { COURSE_DEFAULTS, courseLayout, courseProgress, type CourseLayout } from '../level/CourseShape';
+import type { LevelCourse } from '../level/LevelTypes';
 
 /** A timed trap on the course (core/three/traps): a touch ragdolls you (as a boulder does), then puts you back at `back`
  * (facing `heading`), not the course's start. `knock`: the shove (across, up; m/s). `fling`: no ragdoll, no going back:
@@ -25,27 +27,28 @@ export interface BoulderCourseHost {
     report(error: unknown): void;
     interrupted(): void;
     respawned(): void;
+    /** The course (the level's: its path, width, summit, boulders). */
+    course: LevelCourse;
 }
 
 export const BOULDER_COURSE = {
-    start: new THREE.Vector3(0, 0.02, 18),
-    trophy: new THREE.Vector3(-3.2, 13, 68),
-    portal: new THREE.Vector3(3.2, 13, 68),
     ragdollSeconds: 2.2,
     immunitySeconds: 1.5,
     /** After a throw (a spinner): no other hit for this long. */
     flingImmunity: 0.6,
 };
 
-/** Example course; mesh walking, spawner and ragdoll are independent reusable modules. */
+/** A boulder course from the level's `course` (its path: level/CourseShape works out the rest); mesh walking, spawner
+ * and ragdoll are independent reusable modules. Its signs are the level's own. */
 export class BoulderCourse {
     public readonly view = new THREE.Group();
     public readonly surfaces = new MeshCollision();
-    public readonly path = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0, 0, 20), new THREE.Vector3(0, 0, 24),
-        new THREE.Vector3(-1.3, 3.5, 35), new THREE.Vector3(1.3, 8, 48),
-        new THREE.Vector3(0, 13, 62), new THREE.Vector3(0, 13, 64),
-    ], false, 'centripetal');
+    public readonly path: THREE.CatmullRomCurve3;
+    /** Where you start (the foot), the trophy, the portal; which way the foot faces. */
+    public readonly start: THREE.Vector3;
+    public readonly trophyAt: THREE.Vector3;
+    public readonly portalAt: THREE.Vector3;
+    private readonly layout: CourseLayout;
     public readonly spawner: BoulderSpawner;
     public won = false;
     private readonly colliders: Collider[] = [];
@@ -66,8 +69,14 @@ export class BoulderCourse {
 
     public constructor(private readonly host: BoulderCourseHost) {
         this.view.name = 'BoulderCourse';
+        const course = host.course;
+        this.path = new THREE.CatmullRomCurve3(course.path.map(({ x, y, z }) => new THREE.Vector3(x, y, z)), false, 'centripetal');
+        const layout = this.layout = courseLayout(course);
+        this.start = new THREE.Vector3(...layout.start);
+        this.trophyAt = new THREE.Vector3(...layout.trophy);
+        this.portalAt = new THREE.Vector3(...layout.portal);
         host.scene.add(this.view);
-        const ramp = new THREE.Mesh(pathSurface(this.path, { width: 9, segments: 100 }),
+        const ramp = new THREE.Mesh(pathSurface(this.path, { width: course.width, segments: 100 }),
             new THREE.MeshStandardMaterial({ color: '#b78459', roughness: 0.9, side: THREE.DoubleSide }));
         ramp.name = 'WalkablePathRamp';
         ramp.receiveShadow = true;
@@ -76,11 +85,11 @@ export class BoulderCourse {
         this.previousSurfaces = host.controller.surfaces;
         if (this.previousSurfaces) for (const mesh of this.previousSurfaces.meshes) this.surfaces.add(mesh);
         host.controller.surfaces = this.surfaces;
-        this.box(new THREE.Vector3(0, 12.5, 67.5), new THREE.Vector3(12, 1, 9), '#6f9e89');
+        this.box(new THREE.Vector3(...layout.summit.center), new THREE.Vector3(...layout.summit.size), '#6f9e89');
         for (const side of [-1, 1]) {
             const edge = this.path.getSpacedPoints(90).map((point, index) => {
                 const tangent = this.path.getTangentAt(index / 90);
-                return point.clone().addScaledVector(new THREE.Vector3(tangent.z, 0, -tangent.x).normalize(), side * 4.5).add(new THREE.Vector3(0, -0.08, 0));
+                return point.clone().addScaledVector(new THREE.Vector3(tangent.z, 0, -tangent.x).normalize(), side * course.width / 2).add(new THREE.Vector3(0, -0.08, 0));
             });
             const rail = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edge), 90, 0.1, 6, false),
                 new THREE.MeshStandardMaterial({ color: '#ffe099' }));
@@ -89,7 +98,7 @@ export class BoulderCourse {
         for (let index = 1; index < 9; index++) {
             const t = index / 9;
             const point = this.path.getPointAt(t), tangent = this.path.getTangentAt(t);
-            const stripe = new THREE.Mesh(new THREE.BoxGeometry(8.7, 0.025, 0.13), new THREE.MeshStandardMaterial({ color: index % 2 ? '#f5cb86' : '#9a704e' }));
+            const stripe = new THREE.Mesh(new THREE.BoxGeometry(course.width - 0.3, 0.025, 0.13), new THREE.MeshStandardMaterial({ color: index % 2 ? '#f5cb86' : '#9a704e' }));
             stripe.position.copy(point).y += 0.018;
             stripe.rotation.y = Math.atan2(tangent.x, tangent.z);
             stripe.rotation.x = -Math.asin(tangent.y);
@@ -97,37 +106,47 @@ export class BoulderCourse {
         }
         const downhill = new THREE.CatmullRomCurve3(this.path.points.slice().reverse().map(point => point.clone()), false, 'centripetal');
         this.spawner = new BoulderSpawner({
-            path: downhill, lanes: [-2.7, 0, 2.7, 0, -2.7, 2.7], interval: 2.4,
-            radius: 0.85, initialSpeed: 2.8, maxSpeed: 10, maxAlive: 9,
+            path: downhill, lanes: [-0.3, 0, 0.3, 0, -0.3, 0.3].map(lane => lane * course.width), interval: (course.boulders ?? COURSE_DEFAULTS.boulders).interval,
+            radius: 0.85, initialSpeed: 2.8, maxSpeed: 10, maxAlive: (course.boulders ?? COURSE_DEFAULTS.boulders).max,
         });
         this.view.add(this.spawner.view);
-        for (const x of [-4.6, 4.6]) this.box(new THREE.Vector3(x, 14.5, 63), new THREE.Vector3(0.5, 3, 0.6), '#6b7282');
-        const arch = new THREE.Mesh(new THREE.BoxGeometry(10, 0.55, 0.7), new THREE.MeshStandardMaterial({ color: '#e38a4c' }));
-        arch.position.set(0, 16, 63);
+        const gate = layout.arch;
+        for (const post of gate.posts) this.box(new THREE.Vector3(...post), new THREE.Vector3(0.5, 3, 0.5), '#6b7282');
+        const arch = new THREE.Mesh(new THREE.BoxGeometry(gate.span, 0.55, 0.7), new THREE.MeshStandardMaterial({ color: '#e38a4c' }));
+        arch.position.set(...gate.beam);
+        arch.rotation.y = Math.atan2(layout.along[0], layout.along[1]);
         this.view.add(arch);
-        this.label('BOULDER RUN', new THREE.Vector3(0, 3.3, 21));
-        this.label('DODGE THE ROCKS - REACH THE TROPHY', new THREE.Vector3(0, 2.5, 21), 6.8);
-        this.label('BOULDER SPAWNER', new THREE.Vector3(0, 17, 63), 6);
         this.buildTrophy();
         const portalMaterial = new THREE.MeshStandardMaterial({ color: '#68dbef', emissive: '#268ebf', emissiveIntensity: 1 });
         this.portalMesh = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.16, 12, 40), portalMaterial);
-        this.portalMesh.position.copy(BOULDER_COURSE.portal).y += 1.25;
+        this.portalMesh.position.copy(this.portalAt).y += 1.25;
+        this.portalMesh.rotation.y = Math.atan2(layout.along[0], layout.along[1]);
         this.view.add(this.portalMesh);
-        this.label('RETURN TO START', BOULDER_COURSE.portal.clone().add(new THREE.Vector3(0, 3, 0)), 4.5);
         const portalPad = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.5, 0.15, 32), portalMaterial);
-        portalPad.position.copy(BOULDER_COURSE.portal).y += 0.075;
+        portalPad.position.copy(this.portalAt).y += 0.075;
         this.view.add(portalPad);
         this.previous.copy(host.controller.position);
     }
 
     public get knockedOut(): boolean { return !!this.ragdoll; }
     public get progress(): number {
-        return THREE.MathUtils.clamp((this.host.controller.position.z - 24) / 40, 0, 1);
+        const p = this.host.controller.position;
+        return courseProgress(this.host.course, p.x, p.z);
+    }
+    /** On or by the course (its ramp or summit): its prompts show. */
+    private get near(): boolean {
+        const p = this.host.controller.position;
+        const reach = this.host.course.width;
+        for (let i = 0; i <= 40; i++) {
+            const point = this.path.getPointAt(i / 40);
+            if (Math.hypot(point.x - p.x, point.z - p.z) < reach) return true;
+        }
+        return p.distanceTo(this.trophyAt) < 8;
     }
     public get prompt(): string {
         if (this.knockedOut) return 'Ouch! Returning to the start...';
         const position = this.host.controller.position;
-        if (position.z < 15) return '';
+        if (!this.near) return '';
         if (this.awarding) return 'Saving your trophy...';
         if (this.won) return 'Trophy collected! Walk into the blue return portal.';
         return this.progress < 1 ? 'Reach the top! Dodge the rolling boulders.' : 'Step onto the golden trophy platform!';
@@ -139,25 +158,6 @@ export class BoulderCourse {
         this.view.add(mesh);
         const half = size.clone().multiplyScalar(0.5);
         this.colliders.push(this.host.physics.addStatic(center.clone().sub(half), center.clone().add(half), false));
-    }
-    private label(words: string, point: THREE.Vector3, width = 5): void {
-        const canvas = document.createElement('canvas');
-        canvas.width = 1024; canvas.height = 128;
-        const context = canvas.getContext('2d');
-        if (!context) throw new Error('Course labels require a 2D canvas');
-        context.fillStyle = '#1c3041';
-        context.fillRect(0, 0, 1024, 128);
-        context.font = 'bold 48px sans-serif';
-        context.fillStyle = '#ffffff';
-        context.textAlign = 'center';
-        context.textBaseline = 'middle';
-        context.fillText(words, 512, 64, 990);
-        const texture = new THREE.CanvasTexture(canvas);
-        texture.colorSpace = THREE.SRGBColorSpace;
-        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture }));
-        sprite.position.copy(point);
-        sprite.scale.set(width, width / 8, 1);
-        this.view.add(sprite);
     }
     private buildTrophy(): void {
         const gold = new THREE.MeshStandardMaterial({ color: '#ffd250', metalness: 0.55, roughness: 0.3 });
@@ -175,12 +175,11 @@ export class BoulderCourse {
             handle.position.set(sign * 0.46, 1.05, 0);
             this.trophyMesh.add(handle);
         }
-        this.trophyMesh.position.copy(BOULDER_COURSE.trophy).y += 0.5;
+        this.trophyMesh.position.copy(this.trophyAt).y += 0.5;
         this.view.add(this.trophyMesh);
         const pad = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.65, 0.18, 32), new THREE.MeshStandardMaterial({ color: '#eac15e' }));
-        pad.position.copy(BOULDER_COURSE.trophy).y += 0.08;
+        pad.position.copy(this.trophyAt).y += 0.08;
         this.view.add(pad);
-        this.label('CLAIM YOUR TROPHY', BOULDER_COURSE.trophy.clone().add(new THREE.Vector3(0, 3, 0)), 5);
     }
     public step(delta: number): void {
         this.clock += delta;
@@ -223,17 +222,17 @@ export class BoulderCourse {
             if (this.ragdoll.remaining <= 0) this.respawn();
         } else {
             if (controller.position.y < -8) this.respawn();
-            const trophyContact = controller.grounded && controller.position.distanceTo(BOULDER_COURSE.trophy) < 1.65;
+            const trophyContact = controller.grounded && controller.position.distanceTo(this.trophyAt) < 1.65;
             if (trophyContact && !this.trophyContact && !this.won && !this.awarding) void this.award();
             this.trophyContact = trophyContact;
-            if (controller.grounded && controller.position.distanceTo(BOULDER_COURSE.portal) < 1.2) {
+            if (controller.grounded && controller.position.distanceTo(this.portalAt) < 1.2) {
                 this.respawn();
                 this.host.status('Teleported to the beginning. Ready for another climb!');
             }
         }
         this.previous.copy(controller.position);
         this.trophyMesh.rotation.y += delta * 0.8;
-        this.trophyMesh.position.y = BOULDER_COURSE.trophy.y + 0.55 + Math.sin(this.clock * 2) * 0.12;
+        this.trophyMesh.position.y = this.trophyAt.y + 0.55 + Math.sin(this.clock * 2) * 0.12;
         this.trophyMesh.visible = !this.won;
         this.portalMesh.rotation.z += delta * 0.45;
     }
@@ -256,6 +255,8 @@ export class BoulderCourse {
         } finally { this.awarding = false; }
     }
     public render(): void { this.ragdoll?.body.render(); }
+    /** The player was moved by the game (a teleport): no boulder sweep from where they were. */
+    public teleported(): void { this.previous.copy(this.host.controller.position); }
     public cancelRagdoll(): void { this.ragdoll?.body.restore(); this.ragdoll = undefined; }
     /** Traps (their views go in the course's): updated each step, a touch knocks you out. */
     public addTraps(traps: readonly CourseTrap[]): void {
@@ -278,8 +279,8 @@ export class BoulderCourse {
             this.host.respawned();
             return;
         }
-        this.host.controller.teleport(BOULDER_COURSE.start, 0);
-        this.previous.copy(BOULDER_COURSE.start);
+        this.host.controller.teleport(this.start, this.layout.heading);
+        this.previous.copy(this.start);
         this.immunity = BOULDER_COURSE.immunitySeconds;
         this.run++;
         this.won = false;

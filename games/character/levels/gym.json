@@ -1,57 +1,98 @@
 {
   "version": 1,
   "name": "Gym",
-  "features": {
-    "boulders": true,
-    "traps": true
-  },
   "ground": {
-    "size": 50,
+    "size": 90,
     "color": "#87aa89",
-    "grid": true
+    "grid": true,
+    "x": 0,
+    "z": -20
+  },
+  "course": {
+    "path": [
+      {
+        "x": 0,
+        "y": 0,
+        "z": 20
+      },
+      {
+        "x": 0,
+        "y": 0,
+        "z": 24
+      },
+      {
+        "x": -1.3,
+        "y": 3.5,
+        "z": 35
+      },
+      {
+        "x": 1.3,
+        "y": 8,
+        "z": 48
+      },
+      {
+        "x": 0,
+        "y": 13,
+        "z": 62
+      },
+      {
+        "x": 0,
+        "y": 13,
+        "z": 64
+      }
+    ],
+    "width": 9,
+    "summit": {
+      "w": 12,
+      "d": 9
+    },
+    "boulders": {
+      "interval": 2.4,
+      "max": 9
+    }
   },
   "blocks": [
     {
+      "x": -25,
+      "z": 24.8,
+      "w": 40,
+      "d": 0.4,
+      "h": 1,
+      "color": "#7d8f95",
+      "ledge": false
+    },
+    {
+      "x": 25,
+      "z": 24.8,
+      "w": 40,
+      "d": 0.4,
+      "h": 1,
+      "color": "#7d8f95",
+      "ledge": false
+    },
+    {
       "x": 0,
-      "z": -24.8,
-      "w": 50,
+      "z": -64.8,
+      "w": 90,
       "d": 0.4,
       "h": 1,
       "color": "#7d8f95",
       "ledge": false
     },
     {
-      "x": -15,
-      "z": 24.8,
-      "w": 20,
-      "d": 0.4,
-      "h": 1,
-      "color": "#7d8f95",
-      "ledge": false
-    },
-    {
-      "x": 15,
-      "z": 24.8,
-      "w": 20,
-      "d": 0.4,
-      "h": 1,
-      "color": "#7d8f95",
-      "ledge": false
-    },
-    {
-      "x": -24.8,
-      "z": 0,
+      "x": -44.8,
+      "z": -20,
       "w": 0.4,
-      "d": 50,
+      "d": 90,
       "h": 1,
       "color": "#7d8f95",
       "ledge": false
     },
     {
-      "x": 24.8,
-      "z": 0,
+      "x": 44.8,
+      "z": -20,
       "w": 0.4,
-      "d": 50,
+      "d": 90,
       "h": 1,
       "color": "#7d8f95",
       "ledge": false
@@ -65,7 +106,7 @@
       "color": "#b9814f"
     },
     {
-      "x": -11.0,
+      "x": -11,
       "z": -10,
       "w": 1.4,
       "d": 1.4,
@@ -168,6 +209,113 @@
       "d": 4,
       "h": 4,
       "color": "#9aa3ad"
+    },
+    {
+      "x": 4.8,
+      "z": -40,
+      "w": 1.4,
+      "d": 1.4,
+      "h": 0.5,
+      "color": "#5b4a42",
+      "ledge": false
+    },
+    {
+      "x": 7.4,
+      "z": -39.2,
+      "w": 1.4,
+      "d": 1.4,
+      "h": 0.5,
+      "color": "#5b4a42",
+      "ledge": false
+    },
+    {
+      "x": 10,
+      "z": -40.4,
+      "w": 1.4,
+      "d": 1.4,
+      "h": 0.5,
+      "color": "#5b4a42",
+      "ledge": false
+    },
+    {
+      "x": 12.6,
+      "z": -39.4,
+      "w": 1.4,
+      "d": 1.4,
+      "h": 0.5,
+      "color": "#5b4a42",
+      "ledge": false
+    },
+    {
+      "x": 15.2,
+      "z": -40,
+      "w": 1.4,
+      "d": 1.4,
+      "h": 0.5,
+      "color": "#5b4a42",
+      "ledge": false
+    },
+    {
+      "x": 10,
+      "z": -58,
+      "w": 5,
+      "d": 5,
+      "h": 0.6,
+      "base": 8,
+      "color": "#9ad1f0"
+    },
+    {
+      "x": -10,
+      "z": -56,
+      "w": 4,
+      "d": 4,
+      "h": 0.6,
+      "base": 11,
+      "color": "#7fc1e8"
+    },
+    {
+      "x": -24,
+      "z": -33,
+      "w": 2.5,
+      "d": 2.5,
+      "h": 1.8,
+      "color": "#d8b8f5",
+      "ledge": false
+    },
+    {
+      "x": -29,
+      "z": -33,
+      "w": 2.5,
+      "d": 2.5,
+      "h": 3.2,
+      "color": "#c9a0f0",
+      "ledge": false
+    },
+    {
+      "x": -34,
+      "z": -33,
+      "w": 2.5,
+      "d": 2.5,
+      "h": 4.8,
+      "color": "#b58ae8",
+      "ledge": false
+    },
+    {
+      "x": -39,
+      "z": -33,
+      "w": 2.5,
+      "d": 2.5,
+      "h": 6.6,
+      "color": "#a073de",
+      "ledge": false
+    },
+    {
+      "x": -6.5,
+      "z": 19.5,
+      "w": 2.4,
+      "d": 2.4,
+      "h": 3,
+      "color": "#61b9cf"
     }
   ],
   "stairs": [
@@ -310,6 +458,219 @@
       "y": 2.6,
       "z": 7.9,
       "rotation": 3.1416
+    },
+    {
+      "text": "SHOWCASE",
+      "x": 0,
+      "y": 3.2,
+      "z": -23
+    },
+    {
+      "text": "WING STAND",
+      "x": -18,
+      "y": 3.6,
+      "z": -31.6
+    },
+    {
+      "text": "STEP ON: NEXT WINGS",
+      "x": -18,
+      "y": 0.35,
+      "z": -30.6
+    },
+    {
+      "text": "SHALLOW WATER",
+      "x": -8,
+      "y": 2.6,
+      "z": -34.6
+    },
+    {
+      "text": "WADING IS SLOW",
+      "x": -8,
+      "y": 1.9,
+      "z": -34.6
+    },
+    {
+      "text": "FLOOR IS LAVA",
+      "x": 10,
+      "y": 2.6,
+      "z": -35.4
+    },
+    {
+      "text": "HOP THE STONES",
+      "x": 10,
+      "y": 1.9,
+      "z": -35.4
+    },
+    {
+      "text": "TREADMILL",
+      "x": 28,
+      "y": 3.2,
+      "z": -31.4
+    },
+    {
+      "text": "STAND STILL ON IT",
+      "x": 28,
+      "y": 2.5,
+      "z": -31.4
+    },
+    {
+      "text": "FLY PAD",
+      "x": 0,
+      "y": 3.6,
+      "z": -50.6
+    },
+    {
+      "text": "HOLD JUMP TO CLIMB",
+      "x": 0,
+      "y": 2.9,
+      "z": -50.6
+    },
+    {
+      "text": "SKY ISLAND",
+      "x": 10,
+      "y": 10.4,
+      "z": -55.4
+    },
+    {
+      "text": "HIGHER ISLAND",
+      "x": -10,
+      "y": 13.4,
+      "z": -53.9
+    },
+    {
+      "text": "2 JUMPS",
+      "x": -24,
+      "y": 3,
+      "z": -31.7
+    },
+    {
+      "text": "3 JUMPS",
+      "x": -29,
+      "y": 4.4,
+      "z": -31.7
+    },
+    {
+      "text": "4 JUMPS",
+      "x": -34,
+      "y": 6,
+      "z": -31.7
+    },
+    {
+      "text": "5 JUMPS",
+      "x": -39,
+      "y": 7.8,
+      "z": -31.7
+    },
+    {
+      "text": "WINGS ONLY",
+      "x": -34,
+      "y": 8.9,
+      "z": -31.7
+    },
+    {
+      "text": "TREASURE ROOM",
+      "x": 33,
+      "y": 4.2,
+      "z": -41.5
+    },
+    {
+      "text": "COINS AND CASH",
+      "x": 33,
+      "y": 2.6,
+      "z": -42.8
+    },
+    {
+      "text": "GEMS AND DIAMONDS",
+      "x": 33,
+      "y": 2.6,
+      "z": -46.8
+    },
+    {
+      "text": "KEYS AND LOCKS",
+      "x": 33,
+      "y": 2.6,
+      "z": -50.8
+    },
+    {
+      "text": "CHESTS",
+      "x": 33,
+      "y": 2.6,
+      "z": -54.8
+    },
+    {
+      "text": "TROPHIES AND MEDALS",
+      "x": 33,
+      "y": 2.6,
+      "z": -58.8
+    },
+    {
+      "text": "LUCK AND POWER",
+      "x": 33,
+      "y": 2.6,
+      "z": -62.2
+    },
+    {
+      "text": "BOULDER RUN",
+      "x": 0,
+      "y": 3.3,
+      "z": 21,
+      "rotation": 3.1416
+    },
+    {
+      "text": "DODGE THE ROCKS",
+      "x": 0,
+      "y": 2.6,
+      "z": 21,
+      "rotation": 3.1416
+    },
+    {
+      "text": "BOULDER SPAWNER",
+      "x": 0,
+      "y": 17,
+      "z": 63,
+      "rotation": 3.1416
+    },
+    {
+      "text": "CLAIM THE TROPHY",
+      "x": -3.2,
+      "y": 16,
+      "z": 68,
+      "rotation": 3.1416
+    },
+    {
+      "text": "RETURN TO START",
+      "x": 3.2,
+      "y": 16,
+      "z": 68,
+      "rotation": 3.1416
+    },
+    {
+      "text": "LOOP",
+      "x": 34,
+      "y": 4.4,
+      "z": 18,
+      "rotation": 0
+    },
+    {
+      "text": "FULL GAS OVER THE PADS",
+      "x": 34,
+      "y": 3.6,
+      "z": 18,
+      "rotation": 0
+    },
+    {
+      "text": "LAWN",
+      "x": 25,
+      "y": 3.4,
+      "z": -9.4,
+      "rotation": 3.1416
+    },
+    {
+      "text": "MOW IT WITH THE MOWER",
+      "x": 25,
+      "y": 2.7,
+      "z": -9.4,
+      "rotation": 3.1416
     }
   ],
   "ladders": [
@@ -334,12 +695,118 @@
       "speedY": 0.4
     }
   ],
+  "pools": [
+    {
+      "x": -8,
+      "z": -40,
+      "w": 12,
+      "d": 10,
+      "kind": "water"
+    },
+    {
+      "x": 10,
+      "z": -40,
+      "w": 14,
+      "d": 8,
+      "kind": "lava"
+    }
+  ],
+  "traps": [
+    {
+      "kind": "axe",
+      "x": 15,
+      "z": 10
+    },
+    {
+      "kind": "stomper",
+      "x": 15,
+      "z": 14.5
+    },
+    {
+      "kind": "arrows",
+      "x": 15,
+      "z": 19
+    },
+    {
+      "kind": "spinner",
+      "x": -15,
+      "z": 15
+    },
+    {
+      "kind": "trampoline",
+      "x": -6.5,
+      "z": 10
+    },
+    {
+      "kind": "trampoline",
+      "x": -6.5,
+      "z": 14.5
+    }
+  ],
+  "ramps": [
+    {
+      "x": 19,
+      "z": -24,
+      "w": 3.5,
+      "length": 3,
+      "height": 0.7,
+      "turns": 3,
+      "color": "#c7a26b"
+    },
+    {
+      "x": 8.75,
+      "z": -24,
+      "w": 3.5,
+      "length": 3.5,
+      "height": 1.2,
+      "top": 3,
+      "turns": 3,
+      "color": "#d98c4a"
+    },
+    {
+      "x": 3.75,
+      "z": -24,
+      "w": 3.5,
+      "length": 3.5,
+      "height": 1.2,
+      "turns": 1,
+      "color": "#d98c4a"
+    },
+    {
+      "x": -6,
+      "z": -24,
+      "w": 3.5,
+      "length": 4,
+      "height": 1.6,
+      "turns": 3,
+      "color": "#7fb3d5"
+    },
+    {
+      "x": -15.5,
+      "z": -24,
+      "w": 3.5,
+      "length": 5,
+      "height": 1.6,
+      "turns": 1,
+      "color": "#7fb3d5"
+    },
+    {
+      "x": -30,
+      "z": -24,
+      "w": 4,
+      "length": 5,
+      "height": 2.4,
+      "turns": 3,
+      "color": "#e0b45a"
+    }
+  ],
   "markers": [
     {
       "kind": "spawn",
-      "x": 0,
+      "x": 33,
       "y": 0,
-      "z": 0
+      "z": -38,
+      "turns": 2
     },
     {
       "kind": "weapons",
@@ -408,6 +875,426 @@
       "x": -5,
       "y": 0,
       "z": 4
+    },
+    {
+      "kind": "wings",
+      "x": -18,
+      "y": 0,
+      "z": -32
+    },
+    {
+      "kind": "pickup",
+      "x": -11,
+      "y": 0,
+      "z": -37.5,
+      "model": "coin"
+    },
+    {
+      "kind": "pickup",
+      "x": -8,
+      "y": 0,
+      "z": -40.5,
+      "model": "coin"
+    },
+    {
+      "kind": "pickup",
+      "x": -5,
+      "y": 0,
+      "z": -43.5,
+      "model": "coin"
+    },
+    {
+      "kind": "pickup",
+      "x": 18.8,
+      "y": 0,
+      "z": -40,
+      "model": "gem-red"
+    },
+    {
+      "kind": "treadmill",
+      "x": 28,
+      "y": 0,
+      "z": -33
+    },
+    {
+      "kind": "fly-pad",
+      "x": 0,
+      "y": 0,
+      "z": -52
+    },
+    {
+      "kind": "pickup",
+      "x": 10,
+      "y": 8.6,
+      "z": -58,
+      "model": "chest-gem"
+    },
+    {
+      "kind": "pickup",
+      "x": -10,
+      "y": 11.6,
+      "z": -56,
+      "model": "gem-circle"
+    },
+    {
+      "kind": "pickup",
+      "x": -24,
+      "y": 1.8,
+      "z": -33,
+      "model": "coin"
+    },
+    {
+      "kind": "pickup",
+      "x": -29,
+      "y": 3.2,
+      "z": -33,
+      "model": "gem"
+    },
+    {
+      "kind": "pickup",
+      "x": -34,
+      "y": 4.8,
+      "z": -33,
+      "model": "gem-blue"
+    },
+    {
+      "kind": "pickup",
+      "x": -39,
+      "y": 6.6,
+      "z": -33,
+      "model": "gem-red"
+    },
+    {
+      "kind": "pickup",
+      "x": 0.5,
+      "y": 0,
+      "z": -35,
+      "model": "coin"
+    },
+    {
+      "kind": "pickup",
+      "x": 0.5,
+      "y": 0,
+      "z": -37,
+      "model": "coin"
+    },
+    {
+      "kind": "pickup",
+      "x": 0.5,
+      "y": 0,
+      "z": -39,
+      "model": "coin"
+    },
+    {
+      "kind": "pickup",
+      "x": 0.5,
+      "y": 0,
+      "z": -41,
+      "model": "coin"
+    },
+    {
+      "kind": "pickup",
+      "x": 0.5,
+      "y": 0,
+      "z": -43,
+      "model": "coin"
+    },
+    {
+      "kind": "pickup",
+      "x": 0.5,
+      "y": 0,
+      "z": -45,
+      "model": "coin"
+    },
+    {
+      "kind": "pickup",
+      "x": 0.5,
+      "y": 0,
+      "z": -47,
+      "model": "coin"
+    },
+    {
+      "kind": "pickup",
+      "x": 28,
+      "y": 0,
+      "z": -44,
+      "model": "coin"
+    },
+    {
+      "kind": "pickup",
+      "x": 30.5,
+      "y": 0,
+      "z": -44,
+      "model": "cash"
+    },
+    {
+      "kind": "pickup",
+      "x": 33,
+      "y": 0,
+      "z": -44,
+      "model": "coin"
+    },
+    {
+      "kind": "pickup",
+      "x": 35.5,
+      "y": 0,
+      "z": -44,
+      "model": "cash"
+    },
+    {
+      "kind": "pickup",
+      "x": 38,
+      "y": 0,
+      "z": -44,
+      "model": "coin"
+    },
+    {
+      "kind": "pickup",
+      "x": 28,
+      "y": 0,
+      "z": -48,
+      "model": "gem"
+    },
+    {
+      "kind": "pickup",
+      "x": 30.5,
+      "y": 0,
+      "z": -48,
+      "model": "gem-red"
+    },
+    {
+      "kind": "pickup",
+      "x": 33,
+      "y": 0,
+      "z": -48,
+      "model": "gem-blue"
+    },
+    {
+      "kind": "pickup",
+      "x": 35.5,
+      "y": 0,
+      "z": -48,
+      "model": "gem-circle"
+    },
+    {
+      "kind": "pickup",
+      "x": 38,
+      "y": 0,
+      "z": -48,
+      "model": "gem"
+    },
+    {
+      "kind": "pickup",
+      "x": 27,
+      "y": 0,
+      "z": -52,
+      "model": "key-bronze"
+    },
+    {
+      "kind": "pickup",
+      "x": 29.4,
+      "y": 0,
+      "z": -52,
+      "model": "key-silver"
+    },
+    {
+      "kind": "pickup",
+      "x": 31.8,
+      "y": 0,
+      "z": -52,
+      "model": "key"
+    },
+    {
+      "kind": "pickup",
+      "x": 34.2,
+      "y": 0,
+      "z": -52,
+      "model": "lock-silver"
+    },
+    {
+      "kind": "pickup",
+      "x": 36.6,
+      "y": 0,
+      "z": -52,
+      "model": "lock"
+    },
+    {
+      "kind": "pickup",
+      "x": 39,
+      "y": 0,
+      "z": -52,
+      "model": "lock-open"
+    },
+    {
+      "kind": "pickup",
+      "x": 28.2,
+      "y": 0,
+      "z": -56,
+      "model": "chest-wood"
+    },
+    {
+      "kind": "pickup",
+      "x": 31.4,
+      "y": 0,
+      "z": -56,
+      "model": "chest"
+    },
+    {
+      "kind": "pickup",
+      "x": 34.6,
+      "y": 0,
+      "z": -56,
+      "model": "chest-premium"
+    },
+    {
+      "kind": "pickup",
+      "x": 37.8,
+      "y": 0,
+      "z": -56,
+      "model": "chest-gem"
+    },
+    {
+      "kind": "pickup",
+      "x": 26.5,
+      "y": 0,
+      "z": -60,
+      "model": "trophy-bronze"
+    },
+    {
+      "kind": "pickup",
+      "x": 29.1,
+      "y": 0,
+      "z": -60,
+      "model": "trophy-silver"
+    },
+    {
+      "kind": "pickup",
+      "x": 31.7,
+      "y": 0,
+      "z": -60,
+      "model": "trophy"
+    },
+    {
+      "kind": "pickup",
+      "x": 34.3,
+      "y": 0,
+      "z": -60,
+      "model": "medal-bronze"
+    },
+    {
+      "kind": "pickup",
+      "x": 36.9,
+      "y": 0,
+      "z": -60,
+      "model": "medal-silver"
+    },
+    {
+      "kind": "pickup",
+      "x": 39.5,
+      "y": 0,
+      "z": -60,
+      "model": "medal-gold"
+    },
+    {
+      "kind": "pickup",
+      "x": 29.1,
+      "y": 0,
+      "z": -63.4,
+      "model": "clover"
+    },
+    {
+      "kind": "pickup",
+      "x": 31.7,
+      "y": 0,
+      "z": -63.4,
+      "model": "clover-gold"
+    },
+    {
+      "kind": "pickup",
+      "x": 34.3,
+      "y": 0,
+      "z": -63.4,
+      "model": "star"
+    },
+    {
+      "kind": "pickup",
+      "x": 36.9,
+      "y": 0,
+      "z": -63.4,
+      "model": "energy"
+    },
+    {
+      "kind": "pickup",
+      "x": 41.8,
+      "y": 0,
+      "z": -61.5,
+      "model": "gold-pile"
+    },
+    {
+      "kind": "pickup",
+      "x": 24.8,
+      "y": 0,
+      "z": -61.8,
+      "model": "gold-pile-small"
+    },
+    {
+      "kind": "pickup",
+      "x": 42.8,
+      "y": 0,
+      "z": -46,
+      "model": "cash-stack"
+    },
+    {
+      "kind": "pickup",
+      "x": 42.8,
+      "y": 0,
+      "z": -48.5,
+      "model": "cash-bundle"
+    },
+    {
+      "kind": "pickup",
+      "x": 42.8,
+      "y": 0,
+      "z": -51,
+      "model": "cash-bills"
+    },
+    {
+      "kind": "pickup",
+      "x": 42.8,
+      "y": 0,
+      "z": -53.5,
+      "model": "cash-roll"
+    },
+    {
+      "kind": "pickup",
+      "x": 42.8,
+      "y": 0,
+      "z": -56,
+      "model": "cash-bill"
+    },
+    {
+      "kind": "vehicle",
+      "x": 30,
+      "y": 0,
+      "z": -26,
+      "model": "lawn-mower",
+      "turns": 3
+    },
+    {
+      "kind": "vehicle",
+      "x": 30,
+      "y": 0,
+      "z": -22.5,
+      "model": "stunt-bike",
+      "turns": 3
+    },
+    {
+      "kind": "vehicle",
+      "x": 38,
+      "y": 0,
+      "z": -24,
+      "model": "race-car",
+      "turns": 3
     }
   ],
   "track": {
@@ -433,5 +1320,34 @@
   "roads": {
     "tile": 15,
     "cells": []
-  }
+  },
+  "loops": [
+    {
+      "x": 34,
+      "z": 0,
+      "radius": 8,
+      "w": 4,
+      "shift": 5,
+      "turns": 2,
+      "color": "#3f8fe0"
+    }
+  ],
+  "boosts": [
+    {
+      "x": 34,
+      "z": 13,
+      "w": 3,
+      "length": 3,
+      "turns": 2,
+      "speed": 32
+    }
+  ],
+  "grass": [
+    {
+      "x": 25,
+      "z": -14,
+      "w": 10,
+      "d": 8
+    }
+  ]
 }

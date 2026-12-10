@@ -204,6 +204,12 @@ export default class CapacitorPlatform implements IPlatformConnection {
         return [...REPORT];
     }
 
+    public async appVersion(): Promise<{ version: string; build: string } | null> {
+        if (!this.native) return null;
+        const { version, build } = await App.getInfo();
+        return { version, build };
+    }
+
     /** Mock ads by choice (the settings), kept on the phone: AdMob stays up, its ads just aren't asked for. */
     private chosenMock = local.get(MOCK_ADS) === '1';
 
@@ -274,17 +280,17 @@ export default class CapacitorPlatform implements IPlatformConnection {
     // ---------------------------------------------------------------- ads
 
     /** An interstitial, if it's time for one (paced) and one's loaded; otherwise nothing (or the mock's nothing). */
-    public async showCommercialBreak(): Promise<void> {
+    public async showCommercialBreak(): Promise<boolean> {
         const now = Date.now();
-        if (now - this.startedAt < INTERSTITIAL.first * 1000 || now - this.lastInterstitial < INTERSTITIAL.every * 1000) return;
+        if (now - this.startedAt < INTERSTITIAL.first * 1000 || now - this.lastInterstitial < INTERSTITIAL.every * 1000) return false;
         if (!this.admob || !this.realInterstitial || this.chosenMock) {
             note('commercial break (mocked)');
             this.lastInterstitial = now;
-            return;
+            return false;
         }
         if (!this.interstitialLoaded) {
             void this.loadInterstitial();
-            return;
+            return false;
         }
         this.lastInterstitial = now;
         this.interstitialLoaded = false;
@@ -292,15 +298,16 @@ export default class CapacitorPlatform implements IPlatformConnection {
         const handles: PluginListenerHandle[] = [];
         try {
             // (Listening before it's shown, so its end isn't missed.)
-            let done = (): void => { };
-            const closed = new Promise<void>((resolve) => { done = resolve; });
-            handles.push(await AdMob.addListener(InterstitialAdPluginEvents.Dismissed, () => done()));
-            handles.push(await AdMob.addListener(InterstitialAdPluginEvents.FailedToShow, () => done()));
+            let done = (_shown: boolean): void => { };
+            const closed = new Promise<boolean>((resolve) => { done = resolve; });
+            handles.push(await AdMob.addListener(InterstitialAdPluginEvents.Dismissed, () => done(true)));
+            handles.push(await AdMob.addListener(InterstitialAdPluginEvents.FailedToShow, () => done(false)));
             await AdMob.showInterstitial();
-            await within(closed, WAIT.show, undefined);
+            return await within(closed, WAIT.show, false);
         } catch (error) {
             note('interstitial failed to show', true, error);
             void this.loadInterstitial();
+            return false;
         } finally {
             for (const handle of handles) void handle.remove();
             SoundManager.instance.restoreSound();

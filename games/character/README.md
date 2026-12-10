@@ -259,6 +259,38 @@ The main scene is a bounded gym (`game/Gym.ts`) with simple AABB physics (`game/
 - **Push crates**: walk into the solid crates to slide them; they collide and stack.
 - **Moving platform**: the blue platform on the right carries a standing player horizontally and vertically.
 
+**Traps** (the level's `traps` list, placed in the level editor; game/GymTraps.ts builds them, level/TrapShapes.ts
+has their posts so the editor draws the same): the axe, stomper and arrows lane, the spinner and the trampolines. The
+boulder course's shape is level/CourseShape.ts (the editor shows it, read-only).
+
+**The showcase** (the gym's south half, past the SHOWCASE sign; `game/GymShowcase.ts`, every piece placed by the
+level's markers and pools, so it's all movable in the level editor). Yellow arrows on the ground (`game/GuideTrail.ts`)
+lead to the nearest station not tried yet:
+
+- **Wing stand** (`wings` marker): each step on the pad puts on the next pair (`game/Wings.ts`, `game/WingConfig.ts`):
+  Angel 2 jumps, Fairy 3, Fire 4, Gold 5, then off. The pair flutters on the back and beats on each air jump.
+  A row of perches (no grabbable edges): 1.8 m needs the double jump; the three **WINGS ONLY** ones (3.2, 4.8 and
+  6.6 m) need Fairy, Fire and Gold. Wings' air jumps are stronger than the bare double jump (1 to 1.15 of a jump's speed).
+  `wingJumps(controller, design, baseJumps)` sets the controller's `maxJumps` and `airJumpScale`.
+- **Shallow water** (a `water` pool): wading is slower (`controller.speedModifiers.set('water', 0.78)`).
+- **Floor is lava** (a `lava` pool, blocks standing in it are stepping stones): touching it puts you back on the last
+  safe ground (`game/SafeSpot.ts`). Both pools use `game/SurfacePool.ts`, the Lava game's molten shader, and blue for water.
+- **Treadmill** (`treadmill` marker, `game/Treadmill.ts`): stand still on the belt and it runs you in place, counting
+  reps; push the stick or jump to step off.
+- **Fly pad** (`fly-pad` marker): seven seconds of flight (`controller.fly`). Hold JUMP to climb, let go to glide down
+  onto the two sky islands.
+- **Pickups** (`pickup` markers): the **treasure room** (south-east, where you start) has every model in the economy pack
+  in labelled rows: coins and cash, gems, keys and locks, chests, trophies and medals, clovers, a star and energy, with
+  cash stacks and gold piles as scenery. Special ones (a `glow` in economy/EconomyModelList: gems, the gem chest, the
+  star, the gold clover) get a halo and sparkles (economy/PickupSparkle.ts, reusable on anything).
+  More on the perches and sky islands, in the water and along a coin trail between the pools. Collected on touch
+  (the status line names it and counts), back after 12 s; `prop` models are scenery and stay.
+- **Carrying the giant egg** slows you through the same speed modifiers (`'carry'`) and turns ledge grabbing off.
+
+Each effect has a switch in the debug overlay's Effects panel (`?debug=1`): guide arrows, wing flutter and flap,
+flowing pools, the belt, the pads' beams. `controller.speedModifiers` is a named set multiplied into the run speed,
+so water, carrying and a game's own boosts never overwrite each other.
+
 Carry and climb poses are an IK layer (`packs/HoldLayer.ts`) applied after animations and swings, so they work
 on every pack. Climbing poses (`ledge`, `ladder`) also place the feet with leg IK and hold a still body pose
 instead of jump/fall. `game/LimbStepper.ts` moves hands and feet one at a time (hand over hand on ledges,
@@ -881,6 +913,72 @@ is normalized to a longest dimension of one unit, then the saved socket-local po
 rotation (degrees), and scale are applied. An item has a default `fit` and overrides in `fits[packId]`.
 Motion, hold pose, speed, trail, and support grip belong to the item; each pack's hand fit is independent.
 Equipment and unsaved fits follow character/customization changes.
+
+**Tool Studio** ([tools.html](./tools.html), [tools.ts](./tools.ts)): hand fits, hold poses, motions and
+trails are set up here, not in the gym. It shows the character alone on a stage (orbit camera, pack picker,
+idle / walk / run preview) with the full item panel beside it; **Save / bake item** writes the catalog the gym
+and every game use. Open http://127.0.0.1:8010/tools.html, or the level editor's **Tools** tab, which shows
+the same page (opening the tab starts the character dev server if it isn't running; it stops with the editor). The gym is for testing
+mechanics: it equips the saved items with `ItemEditor` running headless (no panel).
+
+**Vehicles** ([vehicles/](./vehicles/)): the studio's **Vehicles** mode sets up how a rider looks in each vehicle
+([vehicles.json](./vehicles/vehicles.json)), the character seated in it on the stage: the model
+(`assets/models/vehicles/<model>.glb`, fitted to `height` and turned by `rotationY` so its front is +z), the **seat**
+(where the hips go, in the pack's own sitting clip: `setSeated`, measured on the pose so every pack sits right),
+the **hands** on the wheel (mirrored left to right, reached with the arm IK: the HoldLayer's `seat` pose), and where
+the rider **steps off**. The wheels roll with the distance driven (a model whose tyres are one mesh, like Mow's lawn
+tractor, gets four built wheels in their place, as in Mow). Drag the coloured handles or type. **Rider's camera** previews the chase camera; the driving
+numbers (top speed, reverse, acceleration, braking, turning) are there too. **Save vehicles** writes the file.
+In a level, a `vehicle` marker (its `model`: the vehicle's id; `turns`: its facing) parks one; the level editor shows
+it. In the gym ([GymVehicles.ts](./game/GymVehicles.ts)) walk up and press **F** (DRIVE) to get in: the camera
+becomes a chase camera behind it, **W/S** throttle and reverse, **A/D** steer (the stick likewise), and **F**
+(GET OUT) parks it and steps off. Driving moves the player's own controller, as wide as the vehicle, so walls,
+steps and water work as on foot. The first vehicle is Mow's lawn tractor (the **Lawn Mower**, by the start).
+
+**Bikes:** the **Stunt Bike** ([tools/build-vehicle-models.mjs](./tools/build-vehicle-models.mjs) builds it) is in
+separate named parts, which [Vehicle.ts](./vehicles/Vehicle.ts) drives: `WheelFront` / `WheelBack` spin,
+`SteerPivot` (the raked steering head: bars, fork) turns and the hands follow it, `ForkSlider` and `Swingarm` are the
+front and rear suspension, and `Part_*` pieces (with the wheels, fork, swingarm and body) fly apart in a crash. A real
+model with the same names drops in. Riding one: it leans into turns, pitches up accelerating, down braking, with the
+jump in the air, its springs give on landings, SPACE (HOP on touch) hops. Into something at its `crash.speed` or
+landing at `crash.landing` the rider ragdolls and the bike falls apart; a moment later it's back together and the rider
+beside it. In the studio its rider has **feet on pegs** (a checkbox; off, the sitting clip's legs) and a **turn
+preview** slider (the bars and lean: the hands should follow the grips). Each effect has a switch in Effects (Bikes).
+
+**Cars:** the **Race Car** is the race game's car-17 (`games/race/raw-assets/models/cars{m}/car-17.glb`, copied as
+`assets/models/vehicles/race-car.glb`). The race cars are one mesh whose vertices carry a `_wheel` id (0 the body, 1-4
+a wheel); [Vehicle.ts](./vehicles/Vehicle.ts) splits each wheel off into its own mesh on a pivot at its hub, so the
+wheels roll and the front pair steers. Any other race car drops in the same way. Its drive has two car numbers (the
+studio's Vehicles mode): `bodyRoll` (radians: the body rolls out of turns, squats speeding up, dives braking) and
+`drift` (0 none .. 1 loose: **SPACE** held, the jump button on touch, is the handbrake; the back steps out and it
+slides, its way of going lagging its nose, scrubbing speed, until let go). It never crashes (`crash` 0). Effects (Cars)
+switches each off. It's parked in the gym by the other vehicles.
+
+**Ramps** (the level's `ramps`, [level/RampShape.ts](./level/RampShape.ts); the level editor's 📐 Ramp): a wedge `w` wide
+rising `height` over `length` toward `turns`, then flat for `top` (0: a kicker). They're mesh ground (walked and
+driven on; the sides and back are walls). Off a lip a vehicle flies on up at the rate it was climbing. The gym's ramp
+park runs west from the vehicles: a starter kicker, a table top, a gap jump with its landing, and a big kicker.
+
+**Boost pads and loops** (the level's `boosts` and `loops`, [level/LoopShape.ts](./level/LoopShape.ts); the level
+editor's ⏩ Boost and ➰ Loop). A boost pad pushes a vehicle driven over it its way up to its `speed` (m/s), past the
+vehicle's top speed; it fades back after (8 m/s each second, unless braking). A loop (the race game's kind) starts on
+the ground at its `x`, `z` heading `turns`, goes round a circle `radius` across and comes out `shift` beside the way in
+(+: the rider's right). A vehicle driven into its way in rides the track round (gravity slows it on the way up); it
+needs about sqrt(5 x 20 x radius) m/s going in (28 for radius 8); its way in has its own boost pad giving that (its
+`boost`: the pad's speed, 0 none). On gas its engine pushes along the track: too slow, it climbs as steep as that holds
+and stays (let go: it rolls back out). Stalling higher by its own speed it loses balance (the rider tumbles off, the bike
+falls apart); too slow over the top it falls off. After any crash the rider is back on the vehicle, where it stopped if
+that's stable ground, else on the last stable ground (level under the whole footprint, not a loop or lava; SafeSpot). Round a loop the camera follows the track as the race game's does
+(LOOP_CAM: behind along it, toward its middle, turning over with it). Its track is mesh ground and walls on foot. The
+gym's loop (radius 8) is in the north-east corner, entered heading south over a 32 m/s pad and its own. Effects:
+`BOOST_FX.scroll` (the pads' arrows).
+
+**Grass to mow** (the level's `grass`, [game/GymGrass.ts](./game/GymGrass.ts); the level editor's 🌱 Grass): Mow's grass,
+a patch at a time. Each cell is a clump of real blades swaying in the wind and parted round the player and the blade. A
+vehicle with a `blade` (the mower; the Tool Studio's Vehicles mode, "Cuts grass": where its saw sits and its radius)
+cuts everything from its middle out to the blade, the blade's radius across, as it drives over it: the mowed lawn
+underneath is striped lighter or darker by the way it went, chips fly, the saw spins up. All cut, the patch grows back a
+few seconds later. The gym's patch is just north of the parked mower. Effects: `GRASS_FX` (sway, chips, grow).
 
 Saving/importing is available only through this project's **local dev server**. The project-local Vite
 plugin writes only this catalog/assets folder, checks revisions before saving, and rejects stale-tab

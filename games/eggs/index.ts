@@ -34,6 +34,8 @@ import { AudioChannels } from 'core/audio/AudioChannels';
 import SoundManager from 'core/audio/SoundManager';
 // (The shared lofi loop: tools/audio/render-lofi.mjs.)
 import music from '../character/assets/audio/music-lofi.mp3?url';
+/** Ms after the game is loaded before the music is fetched (it waits for the first tap too). */
+const MUSIC_AFTER = 3000;
 import click from '../character/assets/audio/click.ogg?url';
 import jump from './assets/audio/jump.ogg?url';
 import land from './assets/audio/land.ogg?url';
@@ -68,6 +70,7 @@ import type { Appearance, Rarity, Size } from './simulator/config/balance';
 import { formatBalance } from '../character/economy/WalletHud';
 import { bendScene, updateBend } from './game/world/Bend';
 import { World, foodMesh, loadFoods, loadNature, treadmillMesh } from './game/world/World';
+import natureMoreUrl from './assets/models/nature-more.glb?url';
 import { PenAnimals, Portraits, createAnimal, disposeEgg, eggMesh, preloadAnimal, updateLooks, type AnimalView } from './game/world/Animals';
 import { eggDesignFor, eggTexture } from './game/world/EggDesign';
 import { Launch } from './game/Launch';
@@ -142,6 +145,8 @@ async function start(): Promise<() => void> {
         controls: early(loadControlsAtlas()), eggsAtlas: early(loadEggsAtlas()),
         // (The treats: Launch throws them, so it waits for them; Egg Run only pictures one in the shop: after the first frame.)
         nature: early(loadNature()), foods: running ? undefined : early(loadFoods()),
+        // (Egg Run's phase4 biomes' scenery, side by side with the rest; used only when the preset has them.)
+        natureMore: running ? early(loadNature(natureMoreUrl)) : undefined,
         // (The pack's default look, every field at its default.)
         character: early(blockPack.create(Object.fromEntries(blockPack.fields.map(field => [field.id, field.default])))),
     };
@@ -168,9 +173,13 @@ async function start(): Promise<() => void> {
     const foodsReady = () => foodsLoading ??= loadFoods().then(loaded => { for (const [id, model] of loaded) foods.set(id, model); })
         .catch((error: unknown) => { foodsLoading = undefined; throw error; });
     mark('assets');
+    // (The music (1.35 MB) is fetched only after the game is loaded and has been up a few seconds (MUSIC_AFTER), never
+    // while it loads, even if the player taps the loading screen; a muted player never fetches it.)
+    let musicGo = () => {};
+    const musicAfter = new Promise<void>(resolve => { musicGo = resolve; });
     const audio = new AudioChannels({
         storage: SaveStorage, storageKey: `${NAMESPACE}.audio`, report: reportError,
-        music: { src: music, volume: 0.18 },
+        music: { src: music, volume: 0.18 }, musicAfter,
         sounds: {
             click: { src: click, volume: 0.35 }, jump: { src: jump, volume: 0.2 }, land: { src: land, volume: 0.22 },
             whoosh: { src: whoosh, volume: 0.35 }, pop: { src: pop, volume: 0.4 }, coin: { src: coin, volume: 0.3 },
@@ -271,6 +280,8 @@ async function start(): Promise<() => void> {
         return { image: source, x: texture.frame.x, y: texture.frame.y, w: texture.frame.width, h: texture.frame.height };
     };
     const rivalCount = running && preset?.rivals ? RIVALS.skills.length : 0;
+    // (Not there (a failed fetch): the new biomes go bare rather than the game not starting.)
+    if (preset?.moreBiomes && loads.natureMore) for (const [name, model] of await loads.natureMore.catch((error: unknown) => { reportError(error); return new Map(); })) nature.set(name, model);
     const world = new World(sanctuary.balance.biomes, nature, foods, signIcon, running ? 'run' : 'launch', !!preset?.extraNests, rivalCount);
     for (const wall of world.walls) physics.addStatic(wall.min, wall.max, !!wall.ledge);
     // (Egg Run's lane runs past the field's edge (GROUND.half): a floor under all of it.)
@@ -278,12 +289,16 @@ async function start(): Promise<() => void> {
         const lane = world.lane, end = world.strips[world.strips.length - 1].end + 5;
         physics.addStatic(new THREE.Vector3(-lane.width, -1, lane.start - 2), new THREE.Vector3(lane.width, 0, end), false);
     }
+    /** The dev panel's Cheats (dev only, never saved): every area open without its power, no catch or lava, flying. */
+    const CHEATS = { openAll: false, god: false, fly: false, flySpeed: 14 };
+    /** The biomes shown open: the save's, or (CHEATS.openAll) all. */
+    const openBiomes = () => CHEATS.openAll ? world.strips.map(strip => strip.biome.id) : sanctuary.save.unlocked;
     /** Egg Run: a solid gate across each locked biome (gone when it opens). */
     const gates = new Map<BiomeStrip, Collider>();
     const syncGates = () => {
         if (!running) return;
         for (const strip of world.strips) {
-            const locked = !sanctuary.save.unlocked.includes(strip.biome.id);
+            const locked = !openBiomes().includes(strip.biome.id);
             const gate = gates.get(strip);
             if (locked && !gate) gates.set(strip, physics.addStatic(strip.block.min, strip.block.max, false));
             else if (!locked && gate) {
@@ -629,7 +644,7 @@ async function start(): Promise<() => void> {
             ui?.toast(running && sanctuary.balance.biomes.indexOf(event.biome) > 0 ? `${event.biome.name} open! Follow the path!` : `${event.biome.name} open!`);
             audio.play('level');
             measure('biome', event.biome.id, 'unlock');
-            if (event.biome.id === 'forest' || event.biome.id === 'jungle') metrics?.first(event.biome.id);
+            if (event.biome.id === 'forest' || event.biome.id === 'jungle' || event.biome.id === 'lagoon' || event.biome.id === 'desert' || event.biome.id === 'glacier' || event.biome.id === 'volcano') metrics?.first(event.biome.id);
             void warmUp();
             // (Never inside the tutorial: the first biome after the meadow ends it.)
             if (ADS.breakOnUnlock && sanctuary.balance.biomes.indexOf(event.biome) >= 2) window.setTimeout(() => void gameplay?.commercialBreak(), 2500);
@@ -990,13 +1005,14 @@ async function start(): Promise<() => void> {
     window.addEventListener('resize', resize, options);
     resize();
     visibilityChanged();
-    world.setOpen(sanctuary.save.unlocked);
+    world.setOpen(openBiomes());
     world.setPens(sanctuary.save.placed.length, sanctuary.save.pens);
     renderer.render(scene, camera);
     await platform.firstFrameReady();
     await platform.loadFinished();
     gameplay.ready();
     mark('ready');
+    setTimeout(musicGo, MUSIC_AFTER);
     // (The sky and its clouds: its own small chunk, after the first frame; the flat blue stands in till then.)
     void import('./game/world/Sky').then(({ Sky }) => {
         if (disposed) return;
@@ -1190,6 +1206,17 @@ async function start(): Promise<() => void> {
     const renderPosition = new THREE.Vector3();
     const bendOrigin = new THREE.Vector3(...SPAWN.at).setY(0), bendTarget = new THREE.Vector3();
     const direction = new THREE.Vector2();
+    /** The dev panel's fly mode: up (Space, E) and down (Shift, Q) held. */
+    const flyKeys = { up: 0, down: 0 };
+    const flyKey = (event: KeyboardEvent, held: number) => {
+        if (event.code === 'Space' || event.code === 'KeyE') flyKeys.up = held;
+        else if (event.code === 'ShiftLeft' || event.code === 'ShiftRight' || event.code === 'KeyQ') flyKeys.down = held;
+    };
+    if (dev) {
+        window.addEventListener('keydown', event => flyKey(event, 1), options);
+        window.addEventListener('keyup', event => flyKey(event, 0), options);
+        window.addEventListener('blur', () => { flyKeys.up = flyKeys.down = 0; }, options);
+    }
     const idle = new THREE.Vector2();
     let frame = 0;
     let penKey = '';
@@ -1208,7 +1235,9 @@ async function start(): Promise<() => void> {
         const repping = repClock >= 0;
         const shoeBoost = 1 + SHOES.speed * shoesOwned();
         const auraBoost = eggRun ? auraSpeed(auraWorn) : 1;
-        controller.settings.speed = baseSpeed * shoeBoost * auraBoost * (eggRun ? runSpeed(sanctuary.power) * eggRun.speedScale : 1);
+        // (Egg Run: wading through the lagoon's shallow water, slower: RUN.water.)
+        const wading = eggRun && world.inWater(controller.position) ? RUN.water.slow : 1;
+        controller.settings.speed = baseSpeed * shoeBoost * auraBoost * wading * (eggRun ? runSpeed(sanctuary.power) * eggRun.speedScale : 1);
         if (!stopped) {
             accumulator += delta;
             // (Running always; still while throwing or training.)
@@ -1233,7 +1262,9 @@ async function start(): Promise<() => void> {
             controller.abilities.ledges = !!preset?.extraNests && !eggRun?.carrying;
             while (accumulator >= fixedDelta) {
                 // (On the belt: no physics at all.)
-                if (character && !treading) controller.step(fixedDelta, character.movementLocked || still ? idle : direction, cameraRig.heading, physics.colliders());
+                // (The dev panel's fly mode: no gravity or walls, up and down on keys.)
+                if (CHEATS.fly) controller.fly(fixedDelta, still ? idle : direction, cameraRig.heading, flyKeys.up - flyKeys.down, CHEATS.flySpeed);
+                else if (character && !treading) controller.step(fixedDelta, character.movementLocked || still ? idle : direction, cameraRig.heading, physics.colliders());
                 // (Hanging from an edge: up it goes (once the hang's settled), as in the lava game; no room on top: let go.)
                 if (controller.mode === 'hang') { if (controller.canClimb) controller.jump(); else controller.drop(); }
                 accumulator -= fixedDelta;
@@ -1369,7 +1400,7 @@ async function start(): Promise<() => void> {
             world.setPens(sanctuary.save.placed.length, sanctuary.save.pens);
         }
         world.setStandTreat(sanctuary.save.gearTier);
-        world.setOpen(sanctuary.save.unlocked);
+        world.setOpen(openBiomes());
         syncGates();
         const incoming = launch.incoming;
         const placed = sanctuary.save.placed.filter(id => id !== incoming);
@@ -1578,6 +1609,26 @@ async function start(): Promise<() => void> {
         panel.monitor('Guide', () => step);
         panel.monitor('Rebirth', () => `${sanctuary.save.rebirths}, next ${formatBalance(sanctuary.rebirthCost)}, x${sanctuary.incomeMultiplier.toFixed(2)}`);
         panel.monitor('Pets', () => `${sanctuary.save.following.length}/${sanctuary.followSlots} +${Math.round(sanctuary.followBonus * 100)}%`);
+        // (Cheats, to look round the game: never saved, off on reload.)
+        if (running) {
+            const cheats = DebugOverlay.instance.panel('Cheats', { id: 'eggs.cheats' });
+            cheats.toggle(CHEATS, 'openAll', { label: 'Open all areas (no power needed)', persist: false, onChange: on => {
+                if (eggRun) { eggRun.cheats.openAll = on; if (on) eggRun.loadGuardians().catch(reportError); }
+                world.setOpen(openBiomes());
+                syncGates();
+            } });
+            cheats.toggle(CHEATS, 'god', { label: 'God mode (no catch, no lava)', persist: false, onChange: on => { if (eggRun) eggRun.cheats.god = on; } });
+            cheats.toggle(CHEATS, 'fly', { label: 'Fly (Space/E up, Shift/Q down)', persist: false, onChange: on => {
+                // (Off: falls from where it is.)
+                if (!on) controller.teleport(controller.position.clone(), controller.heading);
+            } });
+            cheats.number(CHEATS, 'flySpeed', { label: 'Fly speed (m/s)', min: 4, max: 60, step: 1, persist: false });
+            cheats.button('Go home', () => controller.teleport(new THREE.Vector3(...SPAWN.at), SPAWN.heading));
+            // (Down the lane: the start of each biome, facing in, a little up when flying.)
+            for (const strip of world.strips) {
+                cheats.button(`Go to ${strip.biome.name}`, () => controller.teleport(new THREE.Vector3(0, CHEATS.fly ? 4 : 0.5, strip.start + 2), 0));
+            }
+        }
         const fx = DebugOverlay.instance.panel('Effects', { id: 'eggs.effects' });
         for (const key of Object.keys(EGGS_FX) as (keyof typeof EGGS_FX)[]) fx.toggle(EGGS_FX, key, { label: key });
     }

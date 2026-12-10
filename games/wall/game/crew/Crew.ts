@@ -8,9 +8,9 @@
 // and the thrown things one each.
 
 import * as THREE from 'three';
+import { fx } from '../config/Effects';
 import { CREW, CREW_ROWS, CrewDef, hash } from '../data/WallConfig';
 import { WallProgress } from '../data/WallProgress';
-import { fx } from '../config/Effects';
 import { WALL_WIDTH } from '../wall/Tunnel';
 
 const MAX_SHOWN = CREW.reduce((sum, def) => sum + def.shows, 0);
@@ -60,6 +60,7 @@ export interface CrewActions {
 
 export class Crew {
     public readonly group = new THREE.Group();
+    public previewAll = false;
     private readonly meshes: (THREE.InstancedMesh | undefined)[] = [];
     private readonly members: Member[] = [];
     private readonly shown: number[] = CREW.map(() => 0);
@@ -120,7 +121,7 @@ export class Crew {
     /** As many as are owned; the new ones drop in (`at once`: they were there already). */
     public refresh(atOnce = false): void {
         CREW.forEach((def, kind) => {
-            const wanted = Math.min(def.shows, WallProgress.owned(def.id));
+            const wanted = Math.min(def.shows, Math.max(WallProgress.owned(def.id), this.previewAll ? 1 : 0));
             while (this.shown[kind] < wanted) this.add(kind, this.shown[kind]++, atOnce);
             if (this.shown[kind] > wanted) {
                 // (A rewind: they've gone.)
@@ -172,7 +173,7 @@ export class Crew {
         let shadow = 0;
         for (const member of this.members) {
             const def = CREW[member.kind];
-            this.step(member, def, delta, active, running);
+            this.step(member, def, delta, active && member.n < WallProgress.owned(def.id), running);
             member.squash = Math.max(0, member.squash - delta * 4);
             member.yaw += (member.yawTo - member.yaw) * (1 - Math.exp(-delta * 9));
             const mesh = this.meshes[member.kind];

@@ -3,6 +3,10 @@ import { createArm, createLeg, solveArm, type Arm } from './ProceduralSwing';
 import type { HoldPose } from './types';
 
 const FADE = 0.18;
+
+/** The poses with world targets for the hands (and feet): hanging, on a ladder, seated. */
+const limbPose = (pose: HoldPose): pose is Extract<HoldPose, { left: THREE.Vector3 }> =>
+    pose.kind === 'ledge' || pose.kind === 'ladder' || pose.kind === 'seat';
 const REACH_TIME = 0.4;
 
 /** Limb IK applied after animation for carrying objects, hanging from ledges and climbing ladders. */
@@ -27,8 +31,8 @@ export class HoldLayer {
     public constructor(private readonly root: THREE.Object3D) {}
 
     public get active(): boolean { return this.pose.kind !== 'none'; }
-    /** Hanging or on a ladder: the host should hold a still body pose instead of jump/fall. */
-    public get climbing(): boolean { return this.pose.kind === 'ledge' || this.pose.kind === 'ladder'; }
+    /** Hanging, on a ladder or seated: the host should hold a still body pose instead of jump/fall. */
+    public get climbing(): boolean { return limbPose(this.pose); }
 
     public set(pose: HoldPose, from?: THREE.Vector3): void {
         const changed = pose.kind !== this.pose.kind;
@@ -36,7 +40,7 @@ export class HoldLayer {
         if (pose.kind === 'none') return;
         this.lastPose = pose;
         this.arms ??= { right: createArm(this.root, 'Right'), left: createArm(this.root, 'Left') };
-        if ((pose.kind === 'ledge' || pose.kind === 'ladder') && pose.leftFoot && pose.rightFoot) {
+        if (limbPose(pose) && pose.leftFoot && pose.rightFoot) {
             this.legs ??= { right: createLeg(this.root, 'Right'), left: createLeg(this.root, 'Left') };
         }
         if (!changed) return;
@@ -72,7 +76,7 @@ export class HoldLayer {
 
     private updateFeet(delta: number): void {
         const pose = this.pose;
-        const feet = (pose.kind === 'ledge' || pose.kind === 'ladder') && pose.leftFoot && pose.rightFoot ? pose : undefined;
+        const feet = limbPose(pose) && pose.leftFoot && pose.rightFoot ? pose : undefined;
         this.footWeight = THREE.MathUtils.clamp(this.footWeight + (feet ? delta : -delta) / FADE, 0, 1);
         const legs = this.legs;
         if (!legs || this.footWeight === 0) {
@@ -99,11 +103,12 @@ export class HoldLayer {
         const side = Math.sign(local(legs.right.upper).x - local(legs.left.upper).x) || -1;
         const weight = THREE.MathUtils.smoothstep(this.footWeight, 0, 1);
         const setWorld = (joint: THREE.Bone, value: THREE.Quaternion, amount: number) => this.setWorld(joint, value, amount);
-        // Knees point forward (toward the wall or ladder) and slightly outward.
+        // Knees point forward (toward the wall or ladder) and slightly outward; seated, up and forward.
+        const lift = pose.kind === 'seat' ? 1.2 : 0;
         solveArm(this.root, legs.right, this.root.localToWorld(this.rightFoot.clone()), undefined,
-            new THREE.Vector3(side * 0.25, 0, 1).applyQuaternion(rotation), weight, false, setWorld);
+            new THREE.Vector3(side * 0.25, lift, 1).applyQuaternion(rotation), weight, false, setWorld);
         solveArm(this.root, legs.left, this.root.localToWorld(this.leftFoot.clone()), undefined,
-            new THREE.Vector3(-side * 0.25, 0, 1).applyQuaternion(rotation), weight, false, setWorld);
+            new THREE.Vector3(-side * 0.25, lift, 1).applyQuaternion(rotation), weight, false, setWorld);
     }
 
     public update(delta: number): void {
@@ -136,7 +141,7 @@ export class HoldLayer {
             const width = Math.max(pose.radius * 0.92, Math.abs(rightShoulder.x - leftShoulder.x) * 0.35);
             rightTarget.set(side * width, middle.y - length * 0.45, middle.z + forward);
             leftTarget.set(-side * width, middle.y - length * 0.45, middle.z + forward);
-        } else if (pose.kind === 'ledge' || pose.kind === 'ladder') {
+        } else if (limbPose(pose)) {
             rightTarget.copy(this.root.worldToLocal(pose.right.clone()));
             leftTarget.copy(this.root.worldToLocal(pose.left.clone()));
         }

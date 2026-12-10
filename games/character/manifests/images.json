@@ -18,6 +18,14 @@
           "src": [
             "customization.webp.json"
           ]
+        },
+        {
+          "alias": [
+            "economy"
+          ],
+          "src": [
+            "economy.webp.json"
+          ]
         }
       ]
     }

@@ -76,6 +76,14 @@ export function readApp(root, game) {
     const plugins = fs.existsSync(nativePackage) ? Object.keys(JSON.parse(fs.readFileSync(nativePackage, 'utf8')).dependencies ?? {}) : [];
     const apk = resolve(dir, 'android/app/build/outputs/apk/debug/app-debug.apk');
     const aab = resolve(dir, 'android/app/build/outputs/bundle/release/app-release.aab');
+    const bundleDir = resolve(dir, 'android/app/build/outputs/play-bundles');
+    const latestBundle = (mode) => {
+        if (!fs.existsSync(bundleDir)) return null;
+        const files = fs.readdirSync(bundleDir).filter((name) => new RegExp(`^app-${mode}-ads-v\\d+\\.aab$`).test(name))
+            .map((name) => resolve(bundleDir, name))
+            .map((path) => ({ path, at: fs.statSync(path).mtimeMs, size: fs.statSync(path).size }));
+        return files.sort((left, right) => right.at - left.at)[0] ?? null;
+    };
     const signing = readSigning(resolve(dir, 'android/keystore.properties'));
     return {
         dir,
@@ -91,6 +99,8 @@ export function readApp(root, game) {
         plugins: plugins.map((name) => ({ name, version: installedVersion(root, name) })),
         apk: fs.existsSync(apk) ? { path: apk, at: fs.statSync(apk).mtimeMs, size: fs.statSync(apk).size } : null,
         aab: fs.existsSync(aab) ? { path: aab, at: fs.statSync(aab).mtimeMs, size: fs.statSync(aab).size } : null,
+        aabTest: latestBundle('test'),
+        aabLive: latestBundle('live'),
         signing,
     };
 }

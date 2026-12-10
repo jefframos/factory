@@ -30,7 +30,7 @@ export interface IPlatformConnection {
 
     initialize(): Promise<void>;
 
-    showCommercialBreak(): Promise<void>;
+    showCommercialBreak(): Promise<void | boolean>;
     showRewardedVideo(rewardId?: string): Promise<boolean>;
 
     setPlayerScore(score: number): Promise<void>;
@@ -96,6 +96,7 @@ export interface IPlatformConnection {
     testAd?(kind: 'interstitial' | 'rewarded'): Promise<boolean>;
     /** The platform's recent status lines (e.g. the phone app's AdMob: started, loaded, failed with its code), for a settings console. */
     diagnostics?(): string[];
+    appVersion?(): Promise<{ version: string; build: string } | null>;
     /** What's owned for good, by id (a reinstall, another device): the game marks those of its one-time products as had. */
     restorePurchases?(): Promise<string[]>;
 

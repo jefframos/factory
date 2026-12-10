@@ -83,10 +83,13 @@ export class PlaygroundGui {
             if (!node) throw new Error(`Missing debug controls: ${selector}`);
             return node;
         };
-        group('Character', get('#appearance-panel'));
+        const appearance = document.querySelector('#appearance-panel');
+        if (appearance) group('Character', appearance);
         const lab = document.querySelector('.hair-lab');
         if (lab) group('Hair lab', lab);
         for (const id of ['pack']) group('Character', get(`#${id}`));
+        // (The item authoring panel: only on the Tool Studio's page (tools.html); the gym has none.)
+        if (!document.querySelector('#item-fields')) { this.mirrorCamera(group, get); return; }
         for (const id of ['weapon', 'item-preview-speed']) group('Equipment', get(`#${id}`));
         for (const id of ['use-weapon', 'roll', 'item-stop', 'item-record', 'item-translate', 'item-rotate', 'item-reset-fit', 'item-export', 'item-save']) {
             group('Equipment', get(`#${id}`));
@@ -103,13 +106,19 @@ export class PlaygroundGui {
         group('Item authoring', get('#item-fields'));
         group('Item fit', get('#item-transform'));
         group('Import', get('#item-import-fields'));
-        for (const id of ['camera-mode', 'distance', 'height']) group('Camera', get(`#${id}`));
-        this.panel('Camera').button('Reset position', () => (get('#reset') as HTMLButtonElement).click());
-        group('Wardrobe theme', get('#wardrobe-color').closest('details')!);
         this.panel('Equipment').toggle(this.handles, 'visible', {
             label: 'Show item handles', persist: false,
             onChange: (visible) => this.itemEditing(visible),
         });
+        this.mirrorCamera(group, get);
+    }
+
+    /** The camera and wardrobe theme controls (the gym's page). */
+    private mirrorCamera(group: (name: string, root: Element) => void, get: (selector: string) => Element): void {
+        if (!document.querySelector('#camera-mode')) return;
+        for (const id of ['camera-mode', 'distance', 'height']) group('Camera', get(`#${id}`));
+        this.panel('Camera').button('Reset position', () => (get('#reset') as HTMLButtonElement).click());
+        group('Wardrobe theme', get('#wardrobe-color').closest('details')!);
     }
     public dispose(): void {
         if (this.timer !== undefined) window.clearInterval(this.timer);

@@ -3,6 +3,9 @@ import type { Collider } from './Physics';
 import type { CharacterMetrics } from '../packs/types';
 import type { MeshCollision } from './MeshCollision';
 
+/** How far under a mesh's walkable top the controller is still put back on it (m; more: it's under it, not in it). */
+const SINK_REACH = 0.5;
+
 export const CONTROLLER_SETTINGS = {
     speed: 4.5,
     gravity: 20,
@@ -93,6 +96,17 @@ export class FreeController {
         this.abilities = { jump: true, ledges: true, ladders: true, roll: true, ...abilities };
     }
 
+    /**
+     * Named speed factors, multiplied together onto settings.speed (each system its own: shoes, a carried load, wading
+     * in water...), so none overwrites another's. `speedModifiers.set('water', 0.78)`; delete (or 1) to clear.
+     */
+    public readonly speedModifiers = new Map<string, number>();
+    /** All the speed modifiers multiplied. */
+    public get speedFactor(): number {
+        let factor = 1;
+        for (const value of this.speedModifiers.values()) factor *= value;
+        return factor;
+    }
     public readonly position = new THREE.Vector3();
     /** Horizontal velocity actually travelled during the last step. */
     public readonly velocity = new THREE.Vector3();
@@ -195,6 +209,22 @@ export class FreeController {
         this.jumpsUsed = 1;
     }
 
+    /**
+     * Moved by something else this step (a vehicle round a loop): to `position`, facing `heading`, in the air with no
+     * fall of its own; drawn between where it was and there as after a step. teleport() (or a step) takes it back.
+     */
+    public carry(position: THREE.Vector3, heading: number, delta: number): void {
+        this.previous.copy(this.position);
+        this.previousHeading = this.heading;
+        this.velocity.subVectors(position, this.position).divideScalar(Math.max(delta, 1e-6)).setY(0);
+        this.position.copy(position);
+        this.heading = heading;
+        this.verticalVelocity = 0;
+        this.mode = 'air';
+        this.grounded = false;
+        this.supportCollider = undefined;
+    }
+
     /** Lets go of a ledge or ladder. */
     public drop(): void {
         if (this.mode !== 'hang' && this.mode !== 'ladder') return;
@@ -254,6 +284,28 @@ export class FreeController {
         this.grounded = false;
     }
 
+    /**
+     * Debug flight (a game's dev panel): no gravity, no collisions. Moves along the camera's ground directions as step()
+     * does, `vertical` up (+1) or down (-1), at `speed` m/s; never below the floor (y 0). teleport() lands it again.
+     */
+    public fly(delta: number, input: Readonly<THREE.Vector2>, cameraHeading: number, vertical: number, speed: number): void {
+        this.previous.copy(this.position);
+        this.previousHeading = this.heading;
+        const magnitude = Math.min(1, input.length());
+        if (magnitude >= 0.08) {
+            const x = -Math.cos(cameraHeading) * input.x - Math.sin(cameraHeading) * input.y;
+            const z = Math.sin(cameraHeading) * input.x - Math.cos(cameraHeading) * input.y;
+            const length = Math.hypot(x, z) || 1;
+            this.position.x += x / length * speed * magnitude * delta;
+            this.position.z += z / length * speed * magnitude * delta;
+            this.heading = Math.atan2(x, z);
+        }
+        this.position.y = Math.max(0, this.position.y + vertical * speed * delta);
+        this.velocity.set(0, 0, 0);
+        this.mode = 'air';
+        this.grounded = false;
+    }
+
     public step(delta: number, input: Readonly<THREE.Vector2>, cameraHeading: number, colliders: readonly Collider[] = []): void {
         if (!Number.isFinite(delta) || delta <= 0) throw new Error('Controller delta must be positive and finite');
         this.previous.copy(this.position);
@@ -292,7 +344,7 @@ export class FreeController {
     private stepFree(delta: number, intent: number, colliders: readonly Collider[]): void {
         this.movement = intent;
         if (intent > 0) {
-            this.desired.copy(this.direction).multiplyScalar(intent * this.settings.speed);
+            this.desired.copy(this.direction).multiplyScalar(intent * this.settings.speed * this.speedFactor);
             this.position.addScaledVector(this.desired, delta);
             const target = Math.atan2(this.direction.x, this.direction.z);
             const difference = Math.atan2(Math.sin(target - this.heading), Math.cos(target - this.heading));
@@ -303,6 +355,7 @@ export class FreeController {
             this.shove.multiplyScalar(Math.exp(-(this.mode === 'ground' ? 7 : 1.2) * delta));
         } else this.shove.set(0, 0, 0);
         this.resolveHorizontal(colliders, this.mode === 'ground' ? this.settings.stepHeight : 0.02);
+        if (this.surfaces) this.unsink(this.surfaces);
         if (this.surfaces) this.verticalVelocity = this.surfaces.resolve(this.position, this.height, this.settings.bodyRadius, this.verticalVelocity);
         const limit = this.settings.radius;
         this.position.x = THREE.MathUtils.clamp(this.position.x, -limit, limit);
@@ -407,6 +460,24 @@ export class FreeController {
         const dx = this.position.x - THREE.MathUtils.clamp(this.position.x, box.min.x, box.max.x);
         const dz = this.position.z - THREE.MathUtils.clamp(this.position.z, box.min.z, box.max.z);
         return { distance: Math.hypot(dx, dz), dx, dz };
+    }
+
+    /**
+     * Sunk into a mesh (a slope rose faster than the ground step followed it, or a fall carried it into one): back up
+     * onto its top. Else the slope over it is a ceiling to the mesh walls and pins it inside the solid.
+     */
+    private unsink(surfaces: MeshCollision): void {
+        const top = surfaces.ground(this.position.x, this.position.z, this.position.y + Math.max(this.settings.stepHeight, SINK_REACH));
+        if (top <= this.position.y + 1e-4) return;
+        this.position.y = top;
+        if (this.mode === 'air' && this.verticalVelocity <= 0) {
+            // (Falling into it: a landing on it.)
+            this.landingSpeed = -this.verticalVelocity;
+            this.landings++;
+            this.verticalVelocity = 0;
+            this.mode = 'ground';
+            this.consumeJump();
+        }
     }
 
     private support(colliders: readonly Collider[], maxTop: number): number {

@@ -21,6 +21,31 @@ The as-built numbers live in [games/eggs/EGG-RUN.md](../../EGG-RUN.md); this fil
 
 **Egg Run is the default game type** from 2026-12-08, at the owner's request (`DEFAULT_TYPE = 'eggrun'` in `simulator/variants/registry.ts`). Launch is still at `?type=launch`, with its own save and unchanged tuning.
 
+## 2026-12-10: phase4-2, bigger branching biomes, the lagoon, a closed end
+
+The owner played phase4: the new biomes look good but are empty and boring, the volcano's end is underwhelming (open to the sky). Asked: close the end with a wall; further biomes bigger and wider with branching ways, more trees and obstacles, more verticality (eggs up high); a shallow-water biome with the lava's shader in blue; the first three untouched. Version `eggrun-phase4-2`.
+
+- [x] **Wider and longer** (`bigPlan`): Lagoon 64 × 36, Desert 72 × 40, Glacier 78 × 44, Volcano 84 × 48 m (were 30 wide, 60-68 long). The lane's width per biome in World (`halfAt`): ground, gate, gap, ravine, walls, guardians.
+- [x] **Branching:** ridges split each biome its own way (lagoon cliffs and water, desert zigzag mesas, glacier three ways, volcano lava rivers round a plateau). Trees and boulders in the lane, solid (seeded groves).
+- [x] **Verticality:** 6-7 eggs of 13 on blocks; a spire with an egg 5-5.8 m up in each.
+- [x] **Lagoon** between the jungle and the desert: 12 animals (fish model first used), Sea Lion guardian (charge), shallow water slows (0.78), islands.
+- [x] **The end:** tiered cliff 6-20 m, the volcano behind it; walls 40 m (end) and 16 m (sides).
+- [x] **Gates:** lagoon 800, desert 1,600, glacier 3,000, volcano 5,000 (sim: 11:40, 17:01, 28:30, 49:39; desert and glacier as before).
+- Tests: 31 pass (new: the wide biomes walkable through, every egg reachable, eggs up high). Typecheck passes. **Not played in the browser yet.**
+- [x] **After a look:** the Armor, Boxing and Warrior hats don't fit an animal's head: off every species (tiger, frost deer and four new ones), `PET_HATS_UNFIT` checked at startup. The end's plain cone replaced by mountains of huge ash rocks; the end cliff in 4 m pieces (one wide box sagged under the bend: things on it floated). The Cheats panel's open-all now loads every biome's guardian (only the unlocked ones and the next had loaded: empty biomes).
+
+## 2026-12-10: phase4, more biomes (content only)
+
+The owner: the game performed well, change nothing, but it needs more content. New preset `phase4` (version `eggrun-phase4-1`), the default: phase3 exactly, plus three biomes past the jungle. `phase3` is the rollback.
+
+- [x] **Desert, Glacier, Volcano** (EGG-RUN.md section 3a): speed 1,000 / 2,500 / 4,500; 60, 64, 68 m long; guardians Sand Lion (pounce), Ice Bear (charge), Magma Mammoth (charge) at 6.2, 7, 7.6 m/s; each its own layout (six nests, super egg, course, tower, steps, 2-4 lava pools near the end).
+- [x] **36 new animals** (12 a biome), library models in new palette colours, hats on the rarer ones, three colour variants each (penguins and bears: their own only). Income ~5× per biome.
+- [x] **Scenery:** Quaternius cacti, snowy pines, burnt trees and rocks in a new `nature-more.glb` (~310 KB, lazy beside nature.glb). `nature.glb`, `foods.glb` and the UI atlas rebuilt byte-identical.
+- [x] **Unchanged on purpose:** phase3's tuning (a test checks phase4 equals phase3 but the biomes), Launch, and rebirth, which still opens with the jungle (`rebirth.opensWith`).
+- [x] **Metrics:** desert / glacier / volcano open milestones (RunMetrics), analytics by preset version.
+- **Sim** (a player who goes on before rebirthing; simulated time): guided desert 16:52, glacier 28:56, volcano 44:58; active 14:39 / 24:04 / 40:59; novice 23:17 / 39:26 / 66:53. First tries 2,000 / 4,000 / 8,000 left guided players 30 min after the jungle and no one reached the volcano in 150 min.
+- Tests: 30 pass (new: phase4 is phase3 plus the biomes; every new biome complete; rebirth with the jungle). Typecheck and build pass. **Not played in the browser yet:** look at the new biomes' colours and scenery, and the animals' recolours.
+
 ## 2026-12-09: shop tabs for shoes and hats, wing stands with a double jump
 
 The owner asked to move the shoes into the shop, put a wings shop where the shoe stands were (wings give a double jump), and sell hats in the shop too.

@@ -25,3 +25,12 @@
 .field input[type=color] { width: 48px; height: 24px; padding: 0; border: none; background: none; }
 .row-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .section-title { margin: 14px 0 4px; font-weight: 600; }
+/* The tabs: the level, and the Tool Studio (an iframe of the character package's dev server's tools.html). */
+.tab-bar { display: flex; gap: 4px; margin-left: 12px; }
+.tab-bar button.active { background: var(--accent-dim); border-color: var(--accent); }
+#editor[hidden] { display: none; }
+#toolsTab { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+#toolsTab[hidden] { display: none; }
+#toolsBar { padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--border); }
+#toolsBar code { padding: 1px 4px; border-radius: 4px; background: var(--raised); }
+#toolsFrame { flex: 1; width: 100%; border: 0; background: #a9cce0; }

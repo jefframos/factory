@@ -178,10 +178,15 @@ export class Sanctuary {
     }
     /** Rebirth is open (the last biome reached) and affordable. */
     public get canRebirth(): boolean { return this.rebirthOpen && this.coins >= this.rebirthCost; }
-    /** The last biome is open: rebirth shows. */
+    /** The biome rebirth opens with (rebirth.opensWith, else the last). */
+    public get rebirthBiome(): Biome | undefined {
+        const b = this.balance;
+        return b.biomes.find(x => x.id === b.rebirth.opensWith) ?? b.biomes[b.biomes.length - 1];
+    }
+    /** That biome is open: rebirth shows. */
     public get rebirthOpen(): boolean {
-        const last = this.balance.biomes[this.balance.biomes.length - 1];
-        return !!last && this.state.unlocked.includes(last.id);
+        const biome = this.rebirthBiome;
+        return !!biome && this.state.unlocked.includes(biome.id);
     }
 
     /**
@@ -209,7 +214,7 @@ export class Sanctuary {
 
     /**
      * Starts again, stronger: coins, power, treats, training, faster eggs, coin boost and biomes back to the start; the animals, pens, pets, book
-     * and milestones kept. Refused until the last biome is open ('locked') and the coins are there ('coins').
+     * and milestones kept. Refused until the rebirth biome (rebirthBiome) is open ('locked') and the coins are there ('coins').
      */
     public rebirth(): Result<number> {
         if (!this.rebirthOpen) return no('locked');

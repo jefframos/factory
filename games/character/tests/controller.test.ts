@@ -14,6 +14,9 @@ import { FACE_EYE_CENTERS, FACE_EYE_PIXEL, FACE_TEXTURE_SIZE, faceArtworkOffset,
 import { Aura, torsoPosition } from '../customization/Aura';
 import type { CharacterLook, CharacterPack } from '../packs/types';
 import { progressionRatio } from '../game/Progression';
+import { WINGS, wingDesign, wingJumps } from '../game/WingConfig';
+import { SafeSpot } from '../game/SafeSpot';
+import { parseVehicle, parseVehicleCatalog, VEHICLE_DEFAULTS } from '../vehicles/VehicleTypes';
 
 test('portable progression supports empty/full/overflow meters and rejects invalid input', () => {
     assert.equal(progressionRatio({ label: 'XP', value: 0, max: 100 }), 0);
@@ -457,4 +460,91 @@ test('Restaurant has real retargeted clips for all controller actions and every 
             }
         }
     }
+});
+
+test('speed modifiers stack (water x carry) and removing one restores the pace', () => {
+    const run = (setup: (player: FreeController) => void) => {
+        const player = new FreeController();
+        setup(player);
+        for (let i = 0; i < 240; i++) player.step(1 / 120, new THREE.Vector2(0, -1), 0, [floor]);
+        return Math.hypot(player.position.x, player.position.z);
+    };
+    const base = run(() => undefined);
+    const water = run((player) => player.speedModifiers.set('water', 0.78));
+    const both = run((player) => { player.speedModifiers.set('water', 0.78); player.speedModifiers.set('carry', 0.6); });
+    assert.ok(Math.abs(water / base - 0.78) < 0.03, `water ${water / base}`);
+    assert.ok(Math.abs(both / base - 0.78 * 0.6) < 0.03, `both ${both / base}`);
+    const player = new FreeController();
+    player.speedModifiers.set('water', 0.5);
+    player.speedModifiers.delete('water');
+    assert.equal(player.speedFactor, 1);
+});
+
+/** The highest the feet get: every jump at the top of the last (the best anyone can do). */
+function bestHeight(player: FreeController): number {
+    const still = new THREE.Vector2();
+    let best = 0;
+    player.jump();
+    for (let i = 0; i < 1200; i++) {
+        player.step(1 / 120, still, 0, [floor]);
+        best = Math.max(best, player.position.y);
+        if (player.mode === 'air' && player.verticalVelocity <= 0 && player.airJumps < player.settings.maxJumps - 1) player.jump();
+        if (player.grounded && i > 10) break;
+    }
+    return best;
+}
+
+test('the gym\'s wing perches (1.8, 3.2, 4.8, 6.6 m) need a double jump, then fairy, fire and gold wings', () => {
+    const reach = (id?: string, base = 2) => {
+        const player = new FreeController();
+        wingJumps(player, wingDesign(id), base);
+        return bestHeight(player);
+    };
+    const single = reach(undefined, 1), none = reach(), angel = reach('angel'), fairy = reach('fairy'), fire = reach('fire'), gold = reach('gold');
+    const needs = (height: number, below: number, above: number, what: string) =>
+        assert.ok(below < height && above > height + 0.4, `${what}: ${below} < ${height} < ${above}`);
+    needs(1.8, single, none, '2 jumps');
+    needs(3.2, Math.max(none, angel), fairy, '3 jumps');
+    needs(4.8, fairy, fire, '4 jumps');
+    needs(6.6, fire, gold, '5 jumps');
+    assert.equal(WINGS.designs.length, 4);
+    // (Angel wings: the gym's two jumps, but a stronger second one.)
+    assert.ok(angel > none + 0.1);
+});
+
+test('SafeSpot keeps the last safe ground and puts the player back there', () => {
+    const player = new FreeController();
+    let hazard = false;
+    const safe = new SafeSpot(player, () => !hazard);
+    assert.equal(safe.restore(), false, 'nowhere yet');
+    player.teleport(new THREE.Vector3(2, 0, 3), 1);
+    for (let i = 0; i < 30; i++) { player.step(1 / 120, new THREE.Vector2(), 0, [floor]); safe.update(); }
+    hazard = true;
+    player.teleport(new THREE.Vector3(9, 0, 9), 0);
+    for (let i = 0; i < 30; i++) { player.step(1 / 120, new THREE.Vector2(), 0, [floor]); safe.update(); }
+    assert.equal(safe.restore(), true);
+    assert.ok(Math.abs(player.position.x - 2) < 1e-6 && Math.abs(player.position.z - 3) < 1e-6);
+    assert.equal(player.heading, 1);
+});
+
+test('vehicles: the saved catalog parses, gaps take the defaults, bad ids and duplicates are refused', () => {
+    const saved = parseVehicleCatalog(JSON.parse(readFileSync(resolve(__dirname, '../vehicles/vehicles.json'), 'utf8')));
+    assert.ok(saved.vehicles.some((vehicle) => vehicle.id === 'lawn-mower' && vehicle.model === 'lawn-tractor'));
+    for (const vehicle of saved.vehicles) {
+        assert.ok(readdirSync(resolve(__dirname, '../assets/models/vehicles')).includes(`${vehicle.model}.glb`), `${vehicle.model}.glb is there`);
+        // (The hands above the seat and ahead of the hips.)
+        assert.ok(vehicle.hands.y > vehicle.seat.y && vehicle.hands.z > vehicle.seat.z);
+    }
+    const bike = saved.vehicles.find((vehicle) => vehicle.id === 'stunt-bike');
+    assert.ok(bike && bike.drive.lean > 0 && bike.drive.hop > 0 && bike.crash.speed > 0 && bike.feet, 'the stunt bike leans, hops, crashes, has pegs');
+    assert.equal(saved.vehicles.find((vehicle) => vehicle.id === 'lawn-mower')?.crash.speed, 0, 'the mower never crashes');
+    const sparse = parseVehicle({ id: 'cart', model: 'lawn-tractor', drive: { speed: 9 } });
+    assert.equal(sparse.label, 'cart');
+    assert.equal(sparse.drive.speed, 9);
+    assert.equal(sparse.drive.turn, VEHICLE_DEFAULTS.drive.turn);
+    assert.deepEqual(sparse.seat, VEHICLE_DEFAULTS.seat);
+    assert.equal(sparse.feet, undefined);
+    assert.deepEqual(sparse.suspension, VEHICLE_DEFAULTS.suspension);
+    assert.throws(() => parseVehicle({ id: 'Bad Id', model: 'lawn-tractor' }));
+    assert.throws(() => parseVehicleCatalog({ version: 1, vehicles: [{ id: 'a', model: 'm' }, { id: 'a', model: 'm' }] }));
 });

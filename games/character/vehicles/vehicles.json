@@ -1,0 +1,137 @@
+{
+  "version": 1,
+  "vehicles": [
+    {
+      "id": "lawn-mower",
+      "label": "Lawn Mower",
+      "model": "lawn-tractor",
+      "height": 1.25,
+      "rotationY": 0,
+      "seat": {
+        "x": 0,
+        "y": 0.62,
+        "z": -0.42
+      },
+      "hands": {
+        "x": 0.17,
+        "y": 1.08,
+        "z": 0.05
+      },
+      "exit": {
+        "x": 1.3,
+        "z": -0.3
+      },
+      "camera": {
+        "distance": 7,
+        "height": 3.2
+      },
+      "drive": {
+        "speed": 7,
+        "reverse": 3,
+        "accel": 6,
+        "brake": 12,
+        "turn": 2.2,
+        "turnFrom": 2.5,
+        "lean": 0,
+        "hop": 0
+      },
+      "blade": {
+        "x": 0,
+        "y": 0.1,
+        "z": 1.3,
+        "radius": 0.55
+      }
+    },
+    {
+      "id": "stunt-bike",
+      "label": "Stunt Bike",
+      "model": "stunt-bike",
+      "height": 1.184,
+      "rotationY": 0,
+      "seat": {
+        "x": 0,
+        "y": 0.97,
+        "z": -0.24
+      },
+      "hands": {
+        "x": 0.35,
+        "y": 1.12,
+        "z": 0.32
+      },
+      "feet": {
+        "x": 0.22,
+        "y": 0.44,
+        "z": -0.1
+      },
+      "exit": {
+        "x": 0.9,
+        "z": -0.2
+      },
+      "camera": {
+        "distance": 6,
+        "height": 2.6
+      },
+      "drive": {
+        "speed": 13,
+        "reverse": 3,
+        "accel": 9,
+        "brake": 16,
+        "turn": 2.6,
+        "turnFrom": 3,
+        "lean": 0.55,
+        "hop": 6.5
+      },
+      "suspension": {
+        "travel": 0.14,
+        "stiffness": 160,
+        "damping": 12
+      },
+      "crash": {
+        "speed": 7,
+        "landing": 15
+      }
+    },
+    {
+      "id": "race-car",
+      "label": "Race Car",
+      "model": "race-car",
+      "height": 1.8,
+      "rotationY": 0,
+      "seat": {
+        "x": 0,
+        "y": 0.38,
+        "z": -0.35
+      },
+      "hands": {
+        "x": 0.17,
+        "y": 0.88,
+        "z": 0.4
+      },
+      "exit": {
+        "x": 2.2,
+        "z": -0.2
+      },
+      "camera": {
+        "distance": 10,
+        "height": 4
+      },
+      "drive": {
+        "speed": 18,
+        "reverse": 5,
+        "accel": 9,
+        "brake": 18,
+        "turn": 1.9,
+        "turnFrom": 4,
+        "lean": 0,
+        "hop": 0,
+        "bodyRoll": 0.07,
+        "drift": 0.8
+      },
+      "suspension": {
+        "travel": 0.1,
+        "stiffness": 160,
+        "damping": 14
+      }
+    }
+  ]
+}

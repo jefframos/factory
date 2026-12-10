@@ -72,6 +72,23 @@ export class CameraRig {
     private followY = 0;
     private anchorY = 0;
     private readonly framed = new THREE.Vector3();
+    /**
+     * A transition (getting in or out of a vehicle): from where the camera was (`from`) to where the rig puts it now,
+     * eased over `seconds`; the rig's own pose (`own`) kept apart, so its smoothing goes on from that, not the blend.
+     */
+    private blend?: { from: THREE.Vector3; fromQuaternion: THREE.Quaternion; time: number; seconds: number };
+    private readonly own = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
+
+    /** Eases from the camera's pose now to the rig's over `seconds` (call after changing its mode, distance or height). */
+    public transition(seconds = 0.9): void {
+        if (seconds <= 0) { this.blend = undefined; return; }
+        this.blend = { from: this.camera.position.clone(), fromQuaternion: this.camera.quaternion.clone(), time: 0, seconds };
+        this.own.position.copy(this.camera.position);
+        this.own.quaternion.copy(this.camera.quaternion);
+    }
+
+    /** A transition is under way. */
+    public get transitioning(): boolean { return !!this.blend; }
 
     public constructor(
         private readonly camera: THREE.PerspectiveCamera,
@@ -152,7 +169,7 @@ export class CameraRig {
         if (mode === 'orbit') {
             this.orbit.target.copy(position).y += 1.1;
             this.orbit.update();
-        } else if (mode === 'rear') this.rear.heading = current;
+        } else if (mode === 'rear') { this.rear.heading = current; this.rear.reset(); }
         else if (mode === 'third') this.yaw = Number.isFinite(current) ? current : heading;
     }
 
@@ -177,6 +194,26 @@ export class CameraRig {
     public update(
         source: THREE.Vector3, heading: number, delta: number, colliders: readonly Collider[], snap = false, grounded = true,
     ): void {
+        const blend = this.blend;
+        // (Transitioning: the rig goes on from its own pose (the camera was left at the blend).)
+        if (blend) { this.camera.position.copy(this.own.position); this.camera.quaternion.copy(this.own.quaternion); }
+        this.place(source, heading, delta, colliders, snap, grounded);
+        if (!blend) return;
+        if (snap) { this.blend = undefined; return; }
+        this.own.position.copy(this.camera.position);
+        this.own.quaternion.copy(this.camera.quaternion);
+        blend.time += delta;
+        const t = Math.min(1, blend.time / blend.seconds);
+        // (Smooth in and out.)
+        const k = t * t * (3 - 2 * t);
+        this.camera.position.lerpVectors(blend.from, this.own.position, k);
+        this.camera.quaternion.slerpQuaternions(blend.fromQuaternion, this.own.quaternion, k);
+        if (t >= 1) this.blend = undefined;
+    }
+
+    private place(
+        source: THREE.Vector3, heading: number, delta: number, colliders: readonly Collider[], snap: boolean, grounded: boolean,
+    ): void {
         const position = this.framed.copy(source);
         position.y = this.followHeight(source.y, grounded, delta, snap);
         if (this.mode === 'orbit') {
@@ -191,7 +228,7 @@ export class CameraRig {
             this.rear.height = this.height;
             this.rear.update(this.camera, position, heading, delta, snap);
             this.target.copy(position).y += 1.1;
-            this.camera.position.copy(this.shorten(this.target, this.camera.position, colliders));
+            this.camera.position.copy(this.overBlock(this.target, this.camera.position, colliders, delta, snap));
             return;
         }
         const fixed = FIXED[this.mode];
@@ -215,6 +252,34 @@ export class CameraRig {
         this.look.lerp(this.target, snap ? 1 : 1 - Math.exp(-this.limits.lookRate * delta));
         if (snap) this.look.copy(this.target);
         this.camera.lookAt(this.look);
+    }
+
+    /** The chase camera's rise over something in its way (0 its own height .. 1 nearly overhead), eased. */
+    private lift = 0;
+    private readonly lifted = new THREE.Vector3();
+
+    /**
+     * The chase camera kept out of the way of what's between it and the player: pulled in only a little, it rises up
+     * over it instead (as steep as it needs, eased in and out), at its full distance, so it never ends up in the
+     * player's head. Then pulled in front of what's still in the way.
+     */
+    private overBlock(target: THREE.Vector3, wanted: THREE.Vector3, colliders: readonly Collider[], delta: number, snap: boolean): THREE.Vector3 {
+        const back = this.lifted.copy(wanted).sub(target);
+        const length = back.length();
+        const flat = Math.hypot(back.x, back.z);
+        if (length < 1e-3 || flat < 1e-3) return this.shorten(target, wanted, colliders);
+        const from = Math.atan2(back.y, flat);
+        const at = (lift: number) => {
+            const elevation = THREE.MathUtils.lerp(from, Math.max(from, 1.35), lift);
+            return new THREE.Vector3(back.x / flat * Math.cos(elevation) * length, Math.sin(elevation) * length, back.z / flat * Math.cos(elevation) * length).add(target);
+        };
+        let need = 1;
+        for (const lift of [0, 0.3, 0.55, 0.8]) {
+            if (this.shorten(target, at(lift), colliders).distanceTo(target) >= length * 0.7) { need = lift; break; }
+        }
+        // (Up quickly, down slowly: no bobbing past a post.)
+        this.lift = snap ? need : this.lift + (need - this.lift) * (1 - Math.exp(-(need > this.lift ? 8 : 2.5) * delta));
+        return this.shorten(target, at(this.lift), colliders);
     }
 
     /** Pulls the camera in front of walls between it and the player. */

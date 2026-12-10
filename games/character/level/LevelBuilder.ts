@@ -6,10 +6,15 @@
 import * as THREE from 'three';
 import { solveRoads } from 'core/roads/RoadGrid';
 import { loader } from '../packs/runtime';
-import { ECONOMY_MODELS, EconomyPickup, loadEconomyModel, type EconomyModelName } from '../economy/EconomyModels';
+import { ECONOMY_MODELS, EconomyPickup, economyGlow, loadEconomyModel, type EconomyModelName } from '../economy/EconomyModels';
 import type { Collider, PhysicsWorld } from '../game/Physics';
 import { ROAD_KIT, levelBoxes, toLocal, type LevelBox, type SolvedPiece } from './LevelGeometry';
-import type { LevelMarker, LevelMover, MarkerKind, SceneLevel } from './LevelTypes';
+import type { LevelBoost, LevelLoop, LevelMarker, LevelMover, LevelPool, MarkerKind, SceneLevel } from './LevelTypes';
+import { createSurfacePool } from '../game/SurfacePool';
+import { courseOf } from './CourseShape';
+import { RAMP_DEFAULTS, rampTriangles } from './RampShape';
+import { makeSignPlate } from './SignPlate';
+import { LOOP_DEFAULTS, boostFrame, loopPad, loopPath, loopTriangles, type LoopSample } from './LoopShape';
 
 const levels = import.meta.glob<SceneLevel>('../levels/*.json', { eager: true, import: 'default' });
 const roadModels = import.meta.glob<string>('../assets/models/roads/*.glb', { query: '?url', import: 'default' });
@@ -18,7 +23,10 @@ const roadModels = import.meta.glob<string>('../assets/models/roads/*.glb', { qu
 export function loadLevel(name = new URLSearchParams(location.search).get('level') ?? 'gym'): SceneLevel {
     const level = levels[`../levels/${name}.json`];
     if (!level) throw new Error(`Unknown level: ${name} (levels/${name}.json)`);
-    return structuredClone(level);
+    const copy = structuredClone(level);
+    // (An old level's fixed boulder course: the gym's original, now the level's own.)
+    copy.course = courseOf(copy);
+    return copy;
 }
 
 /** Grabbable edges get a yellow lip (just proud of the top, no z-fighting) from this high. */
@@ -26,8 +34,20 @@ const LIP_FROM = 1.2;
 const LIP_COLOR = '#ffd34d';
 
 export interface BuiltMover { def: LevelMover; mesh: THREE.Mesh; collider: Collider }
+/** A pool's surface (game/SurfacePool): the game decides what it does (game/GymShowcase: water slows, lava sends back). */
+export interface BuiltPool { def: LevelPool; mesh: THREE.Mesh }
+/** How high the pools' surfaces sit (just over the ground and its grid). */
+export const POOL_TOP = 0.02;
 /** A pickup marker's model (the economy pack's), spinning on its spot: the game collects it (`collected`, hide it). */
 export interface BuiltPickup { marker: LevelMarker; model: EconomyModelName; pickup: EconomyPickup; collected: boolean }
+
+/** A loop built: its def, its path (vehicles ride it: game/GymVehicles.ts), its mesh (walked on: MeshCollision). */
+export interface BuiltLoop { def: LevelLoop; path: LoopSample[]; mesh: THREE.Mesh }
+/** A boost pad built (its arrows scroll its way: BOOST_FX). */
+export interface BuiltBoost { def: LevelBoost; mesh: THREE.Mesh }
+
+/** The boost pads' look: their arrows scroll along (off: still). */
+export const BOOST_FX = { scroll: true };
 
 export class LevelScene {
     public readonly group = new THREE.Group();
@@ -35,6 +55,12 @@ export class LevelScene {
     /** The track's pieces, solved (none: no track). */
     public readonly trackPieces: readonly SolvedPiece[];
     public readonly movers: BuiltMover[] = [];
+    public readonly pools: BuiltPool[] = [];
+    /** The ramps' meshes: the game walks and drives on them (MeshCollision: their slopes ground, their sides walls). */
+    public readonly ramps: THREE.Mesh[] = [];
+    /** The loops (their meshes are ground and walls too, as the ramps). */
+    public readonly loops: BuiltLoop[] = [];
+    public readonly boosts: BuiltBoost[] = [];
     /** The pickup markers' models, as they load. */
     public readonly pickups: BuiltPickup[] = [];
     /** Pickups loaded (they load after the rest). */
@@ -49,7 +75,8 @@ export class LevelScene {
     public constructor(public readonly level: SceneLevel, physics: PhysicsWorld) {
         this.group.name = `Level:${level.name}`;
         const half = level.ground.size / 2;
-        physics.addStatic(new THREE.Vector3(-half, -1, -half), new THREE.Vector3(half, 0, half), false);
+        const [gx, gz] = [level.ground.x ?? 0, level.ground.z ?? 0];
+        physics.addStatic(new THREE.Vector3(gx - half, -1, gz - half), new THREE.Vector3(gx + half, 0, gz + half), false);
         const { boxes, track } = levelBoxes(level);
         this.boxes = boxes;
         this.trackPieces = track?.pieces ?? [];
@@ -66,6 +93,19 @@ export class LevelScene {
                 new THREE.Vector3(def.x + def.w / 2, def.y + def.h / 2, def.z + def.d / 2), false);
             this.movers.push({ def, mesh, collider });
         }
+        for (const def of level.pools ?? []) this.pool(def);
+        for (const def of level.ramps ?? []) {
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(rampTriangles(def), 3));
+            geometry.computeVertexNormals();
+            const mesh = new THREE.Mesh(geometry, this.material(def.color ?? RAMP_DEFAULTS.color));
+            mesh.name = 'Ramp';
+            mesh.castShadow = mesh.receiveShadow = true;
+            this.group.add(mesh);
+            this.ramps.push(mesh);
+        }
+        for (const def of level.loops ?? []) this.loop(def);
+        for (const def of level.boosts ?? []) this.boost(def);
         this.roads = this.buildRoads();
         this.pickupsReady = this.buildPickups();
     }
@@ -75,7 +115,8 @@ export class LevelScene {
             const model = (marker.model && marker.model in ECONOMY_MODELS ? marker.model : 'coin') as EconomyModelName;
             const object = await loadEconomyModel(model, marker.size);
             if (this.disposed) return;
-            const pickup = new EconomyPickup(object, ECONOMY_MODELS[model].kind === 'prop' ? 0 : undefined);
+            const prop = ECONOMY_MODELS[model].kind === 'prop';
+            const pickup = new EconomyPickup(object, prop ? 0 : undefined, prop ? undefined : economyGlow(model));
             if (ECONOMY_MODELS[model].kind === 'prop') pickup.spinSpeed = pickup.bobHeight = 0;
             pickup.view.position.set(marker.x, marker.y, marker.z);
             this.group.add(pickup.view);
@@ -106,6 +147,57 @@ export class LevelScene {
             collider.min.set(x - def.w / 2, y - def.h / 2, def.z - def.d / 2);
             collider.max.set(x + def.w / 2, y + def.h / 2, def.z + def.d / 2);
         }
+        if (BOOST_FX.scroll) for (const { mesh } of this.boosts) (mesh.material as THREE.MeshBasicMaterial).map!.offset.y = -this.time * 1.6;
+    }
+
+    private loop(def: LevelLoop): void {
+        const path = loopPath(def);
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(loopTriangles(def, path), 3));
+        geometry.computeVertexNormals();
+        const mesh = new THREE.Mesh(geometry, this.material(def.color ?? LOOP_DEFAULTS.color));
+        mesh.name = 'Loop';
+        mesh.castShadow = mesh.receiveShadow = true;
+        this.group.add(mesh);
+        this.loops.push({ def, path, mesh });
+        // (Its way in's own boost pad.)
+        const pad = loopPad(def);
+        if (pad) this.boost(pad);
+    }
+
+    /** A boost pad: a dark plate, bright chevrons along its way (a canvas texture, repeated along it). */
+    private boost(def: LevelBoost): void {
+        const canvas = document.createElement('canvas');
+        canvas.width = 128;
+        canvas.height = 128;
+        const g = canvas.getContext('2d');
+        if (!g) throw new Error('2D canvas is unavailable for boost pads');
+        g.fillStyle = '#1b2540';
+        g.fillRect(0, 0, 128, 128);
+        g.strokeStyle = '#ffcf3a';
+        g.lineWidth = 20;
+        g.lineCap = 'round';
+        g.lineJoin = 'round';
+        g.beginPath();
+        // (A chevron pointing up the texture: its way.)
+        g.moveTo(20, 96);
+        g.lineTo(64, 40);
+        g.lineTo(108, 96);
+        g.stroke();
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+        texture.repeat.set(1, Math.max(1, Math.round(def.length / def.w * 2)));
+        texture.anisotropy = 4;
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(def.w, def.length), new THREE.MeshBasicMaterial({ map: texture }));
+        // (Flat on the ground; the plane's +y (the texture's up) along its way.)
+        const { forward } = boostFrame(def);
+        mesh.rotation.set(-Math.PI / 2, Math.atan2(forward[0], forward[1]) + Math.PI, 0, 'YXZ');
+        mesh.position.set(def.x, 0.025, def.z);
+        mesh.receiveShadow = true;
+        mesh.name = 'Boost';
+        this.group.add(mesh);
+        this.boosts.push({ def, mesh });
     }
 
     public material(color: string): THREE.MeshStandardMaterial {
@@ -135,6 +227,28 @@ export class LevelScene {
             lip.position.set(lx, top - 0.027, lz);
             this.group.add(lip);
         }
+    }
+
+    /** A pool: its surface (the stones standing in it: brighter, more molten at their feet). */
+    private pool(def: LevelPool): void {
+        const [x0, x1, z0, z1] = [def.x - def.w / 2, def.x + def.w / 2, def.z - def.d / 2, def.z + def.d / 2];
+        const inside = this.boxes.filter(box => box.min[0] < x1 && box.max[0] > x0 && box.min[2] < z1 && box.max[2] > z0 && box.min[1] < 0.5);
+        const distance = (x: number, z: number) => {
+            let d = Math.min(x - x0, x1 - x, z - z0, z1 - z);
+            for (const box of inside) d = Math.min(d, Math.hypot(Math.max(box.min[0] - x, 0, x - box.max[0]), Math.max(box.min[2] - z, 0, z - box.max[2])));
+            return Math.max(0, d);
+        };
+        const mesh = createSurfacePool(def.kind, def.w, def.d, def.x, def.z, distance);
+        mesh.position.y = POOL_TOP;
+        mesh.name = `Pool:${def.kind}`;
+        this.group.add(mesh);
+        this.pools.push({ def, mesh });
+    }
+
+    /** The pool a spot is in (on the ground, within `margin` of it; a negative margin: that far inside). */
+    public poolAt(x: number, y: number, z: number, margin = 0, kind?: LevelPool['kind']): LevelPool | undefined {
+        if (y > 0.35) return undefined;
+        return this.pools.find(({ def }) => (!kind || def.kind === kind) && Math.abs(x - def.x) <= def.w / 2 + margin && Math.abs(z - def.z) <= def.d / 2 + margin)?.def;
     }
 
     private async buildRoads(): Promise<void> {
@@ -173,31 +287,14 @@ export class LevelScene {
                 if (child.material instanceof THREE.MeshBasicMaterial) { child.material.map?.dispose(); child.material.dispose(); }
             }
         });
+        for (const { pickup } of this.pickups) pickup.dispose();
+        for (const { mesh } of this.pools) { (mesh.userData.free as () => void)(); mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose(); }
         this.unitBox.dispose();
         for (const material of this.materials.values()) material.dispose();
     }
 }
 
-/** A floating sign: its text on a dark rounded plate (2.4 x 0.6). */
+/** A floating sign: its text on a plate 0.6 m tall, as wide as its text (level/SignPlate.ts). */
 export function makeSign(text: string, x: number, y: number, z: number, rotation = 0): THREE.Mesh {
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 128;
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('2D canvas is unavailable for signs');
-    context.fillStyle = 'rgba(23, 37, 61, 0.85)';
-    context.beginPath();
-    context.roundRect(4, 4, 504, 120, 28);
-    context.fill();
-    context.fillStyle = '#fff6de';
-    context.font = 'bold 64px system-ui, sans-serif';
-    context.textAlign = 'center';
-    context.textBaseline = 'middle';
-    context.fillText(text, 256, 68);
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.6), new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide }));
-    mesh.position.set(x, y, z);
-    mesh.rotation.y = rotation;
-    return mesh;
+    return makeSignPlate(text, x, y, z, rotation, 0.6);
 }
