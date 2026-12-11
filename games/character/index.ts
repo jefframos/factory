@@ -47,7 +47,7 @@ import { BoulderCourse } from './game/BoulderCourse';
 import { BOOST_FX, loadLevel } from './level/LevelBuilder';
 import { WardrobeParts } from './customization/parts';
 import { GymShowcase } from './game/GymShowcase';
-import { CHASE_TILT, GymVehicles, SLOPE_SPEED, VEHICLE_FX, VEHICLE_GRIND, VEHICLE_RAIL } from './game/GymVehicles';
+import { CHASE_TILT, GymVehicles, SLOPE_SPEED, VEHICLE_FX, VEHICLE_GRIND, VEHICLE_RAIL, VEHICLE_REVERSE } from './game/GymVehicles';
 import { GRASS_FX, GymGrass } from './game/GymGrass';
 import { MeshCollision } from './game/MeshCollision';
 import { PICKUP_FX } from './economy/PickupSparkle';
@@ -427,6 +427,8 @@ async function start(): Promise<() => void> {
         fx.toggle(VEHICLE_FX, 'bodyRoll', { label: 'Cars: body roll and pitch' });
         fx.toggle(VEHICLE_FX, 'drift', { label: 'Cars: handbrake drift' });
         fx.toggle(VEHICLE_FX, 'followGround', { label: 'Tilt with the ground' });
+        fx.number(VEHICLE_REVERSE, 'delay', { min: 0, max: 1.5, step: 0.05, label: 'Reverse after stopped (s)' });
+        fx.number(VEHICLE_REVERSE, 'accel', { min: 0.1, max: 2, step: 0.05, label: 'Reverse acceleration (x gas)' });
         fx.number(SLOPE_SPEED, 'downhillTop', { min: 0, max: 3, step: 0.1, label: 'Downhill top speed gain' });
         fx.number(SLOPE_SPEED, 'gravity', { min: 0, max: 2, step: 0.05, label: 'Downhill pull (x g)' });
         fx.number(SLOPE_SPEED, 'carryFade', { min: 0.5, max: 12, step: 0.25, label: 'Momentum fade (m/s each s)' });

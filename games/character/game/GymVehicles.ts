@@ -94,6 +94,11 @@ export const VEHICLE_RAIL = { ...RAIL_GRIND, capture: 0.8, above: 1.1, below: 0.
 
 export const CHASE_TILT = { amount: 0.6, span: 5, rate: 2, airRate: 0.8 };
 
+/**
+ * Brake / reverse (S, the back pedal): going forward it brakes to a stop; held on, stopped for `delay` (s), it backs up
+ * at `accel` x its acceleration.
+ */
+export const VEHICLE_REVERSE = { delay: 0.35, accel: 0.7 };
 export const VEHICLE_FX = { lean: true, suspension: true, steerBars: true, breakApart: true, bodyRoll: true, drift: true, followGround: true };
 
 export interface VehicleHost {
@@ -145,6 +150,8 @@ export class GymVehicles {
     /** The ground's slope along the ride, measured long (CHASE_TILT.span) and eased: the chase camera's tilt (nose up +). */
     private chasePitch = 0;
     private slopeRoll = 0;
+    /** How long brake / reverse has been held stopped (or backing up) (s): past VEHICLE_REVERSE.delay it backs up. */
+    private reverseHeld = 0;
     /** The handbrake held (SPACE / the jump button, a car's: index.ts). */
     public handbrake = false;
     /** Its way of going (radians, as the heading): its heading, but for a slide (the handbrake: DRIFT). */
@@ -270,6 +277,7 @@ export class GymVehicles {
         this.railSnap.set(0, 0, 0);
         this.travel = parked.heading;
         this.handbrake = false;
+        this.reverseHeld = 0;
         Object.assign(this.spring, { front: 0, rear: 0, frontSpeed: 0, rearSpeed: 0 });
         // (Not solid now: the controller is its body, as wide as it is.)
         parked.collider.min.set(0, -1e4, 0);
@@ -372,9 +380,13 @@ export class GymVehicles {
         this.grind.tick(delta);
         if (this.grind.active) { this.stepGrind(parked, delta, THREE.MathUtils.clamp(input.x, -1, 1)); return true; }
         const { drive, crash, suspension } = parked.vehicle.def;
-        controller.settings.maxJumps = 1;
+        // (Its hops: as many as the rider's jumps (wings worn: a double jump on the bike too).)
+        controller.settings.maxJumps = this.before?.maxJumps ?? 1;
         const before = this.speed;
         const throttle = THREE.MathUtils.clamp(-input.y, -1, 1);
+        // (Brake / reverse held: braking to a stop going forward; stopped (or backing up) and held on, it backs up.)
+        this.reverseHeld = throttle < 0 && this.speed <= 0.05 ? this.reverseHeld + delta : 0;
+        const backing = throttle < 0 && this.reverseHeld >= VEHICLE_REVERSE.delay;
         const steer = THREE.MathUtils.clamp(input.x, -1, 1);
         // (The slope it's going along (sine; + up): from how fast it's been climbing for its speed, on the ground going forward.)
         const grade = controller.mode === 'ground' && this.speed > 0.5 ? THREE.MathUtils.clamp(this.climb / Math.hypot(this.climb, this.speed), -1, 1) : 0;
@@ -383,11 +395,11 @@ export class GymVehicles {
         const top = drive.speed * Math.max(0.2, 1 + SLOPE_SPEED.downhillTop * down - SLOPE_SPEED.uphillTop * up);
         const pull = SLOPE_SPEED.gravity * 9.81 * down;
         // (Coasting down a slope: gravity alone takes it on toward the slope's top speed.)
-        const target = throttle > 0 ? throttle * top : throttle < 0 ? throttle * drive.reverse : down > 0.02 ? top : 0;
+        const target = throttle > 0 ? throttle * top : throttle < 0 ? (backing ? throttle * drive.reverse : 0) : down > 0.02 ? top : 0;
         // (Speeding up the way it's going: its acceleration; slowing or turning back: its brakes.)
         const speeding = Math.abs(target) > Math.abs(this.speed) && (this.speed === 0 || Math.sign(target) === Math.sign(this.speed));
         // (Past its usual top down a slope, only gravity speeds it up (momentum); below it, the engine and gravity.)
-        const speedUp = (throttle > 0 && this.speed < drive.speed ? drive.accel : 0) + pull;
+        const speedUp = (throttle > 0 && this.speed < drive.speed ? drive.accel : backing ? drive.accel * VEHICLE_REVERSE.accel : 0) + pull;
         if (pull > 0 && speeding && this.speed >= drive.speed) this.overspeedFade = SLOPE_SPEED.carryFade;
         // Speeding up: that. Past its top here, not braking (a boost pad, a hill's momentum): fading back slowly.
         // Coasting down a hill: rolling, slowing only as its momentum fades. Else (braking, coasting on the level): brakes.
