@@ -1,8 +1,8 @@
 // GymShowcase.ts: the gym's stations for the movement features that came from Eggs, each standing where the level puts
 // it (levels/*.json, made in the level editor), so another game can lift any of them:
 //   - wing stand (`wings` marker): step on the pad for the next pair (Wings.ts): more jumps, flutter, a flap each air jump;
-//   - pools (the level's `pools`, SurfacePool.ts): water slows (the controller's speed modifier 'water'), lava sends you
-//     back to the last safe spot (SafeSpot.ts);
+//   - pools (the level's `pools`, SurfacePool.ts): water slows (the controller's speed modifier 'water'), lava and poison
+//     kill and send you back to the last safe spot (SafeSpot.ts);
 //   - treadmill (`treadmill` marker, Treadmill.ts): stop on the belt and it runs you in place, counting reps;
 //   - fly pad (`fly-pad` marker): a timed flight (FreeController.fly): hold jump to climb, let go to glide down;
 //   - pickups (`pickup` markers): collected on touch, back after a while;
@@ -14,8 +14,9 @@ import type { CharacterInstance } from '../packs/types';
 import type { FreeController } from './FreeController';
 import type { PhysicsWorld } from './Physics';
 import type { LevelScene } from '../level/LevelBuilder';
-import type { LevelMarker } from '../level/LevelTypes';
+import { DEADLY_POOLS, type LevelMarker, type LevelPool } from '../level/LevelTypes';
 import { SafeSpot } from './SafeSpot';
+import { SharkPool } from './SharkPool';
 import { Treadmill } from './Treadmill';
 import { Wings } from './Wings';
 import { WINGS, wingJumps } from './WingConfig';
@@ -28,7 +29,7 @@ export const SHOWCASE = {
     pad: { radius: 0.95, height: 0.08 },
     /** Wading: the speed's share in water. */
     water: { slow: 0.78 },
-    /** Lava: how far inside its edge counts (m); a safe spot stays this far from any (m). */
+    /** Lava and poison: how far inside the edge counts (m); a safe spot stays this far from any (m). */
     lava: { inside: 0.15, margin: 0.6 },
     /** Flight: how long (s), how fast (m/s), the glide down (share of the speed) and the highest it goes (m). */
     fly: { seconds: 7, speed: 6, sink: 0.3, ceiling: 14 },
@@ -52,7 +53,7 @@ export interface ShowcaseHost {
     /** Back to the start (lava with no safe spot yet). */
     home(): void;
     /** Put back at a spot as a moment (RespawnDrop: dropped in, the controls off a beat); none: a plain teleport. */
-    dropIn?(position: THREE.Vector3, heading: number): void;
+    dropIn?(position: THREE.Vector3, heading: number, cause: 'lava' | 'poison' | 'shark'): void;
     /** Dying already (the lava's death under way): no more of it. */
     dying?(): boolean;
 }
@@ -83,6 +84,8 @@ export class GymShowcase {
     private time = 0;
     private textPrompt = '';
     private disposed = false;
+    /** Each shark pool's sharks. */
+    private readonly sharks = new Map<LevelPool, SharkPool>();
 
     public constructor(private readonly host: ShowcaseHost) {
         this.view.name = 'GymShowcase';
@@ -90,8 +93,16 @@ export class GymShowcase {
         const level = host.level;
         this.wings = new Wings(host.report);
         this.guide = new GuideTrail(this.view);
-        const lava = () => level.pools.filter(pool => pool.def.kind === 'lava');
-        this.safe = new SafeSpot(host.controller, p => !level.poolAt(p.x, p.y, p.z, SHOWCASE.lava.margin, 'lava'));
+        const lava = () => level.pools.filter(pool => DEADLY_POOLS.includes(pool.def.kind));
+        // (Shark water: its sharks, steering round the blocks standing in it.)
+        for (const { def } of level.pools) {
+            if (def.kind !== 'shark') continue;
+            const [x0, x1, z0, z1] = [def.x - def.w / 2, def.x + def.w / 2, def.z - def.d / 2, def.z + def.d / 2];
+            const standing = level.boxes.filter(box => box.min[0] < x1 && box.max[0] > x0 && box.min[2] < z1 && box.max[2] > z0 && box.min[1] < 0.5)
+                .map(box => ({ x0: box.min[0], x1: box.max[0], z0: box.min[2], z1: box.max[2] }));
+            this.sharks.set(def, new SharkPool(host.scene, def, standing));
+        }
+        this.safe = new SafeSpot(host.controller, p => !level.poolAt(p.x, p.y, p.z, SHOWCASE.lava.margin, DEADLY_POOLS));
         for (const marker of level.markers('wings')) this.wingPads.push(this.pad(marker, '#b990f4', 'wings'));
         for (const marker of level.markers('fly-pad')) this.flyPads.push(this.pad(marker, '#61c3ff', 'fly'));
         for (const marker of level.markers('treadmill')) {
@@ -111,7 +122,7 @@ export class GymShowcase {
             // (Lava: the guide goes to its near side; water, into it.)
             this.stations.push({ id, at: new THREE.Vector3(id === 'lava' ? def.x - def.w / 2 - 1 : def.x, 0, def.z), tried: false });
         }
-        // (What the guide goes round: anything too tall to step over, and the lava.)
+        // (What the guide goes round: anything too tall to step over, and the lava and poison.)
         const blocking: Rect[] = level.boxes.filter(box => box.max[1] - Math.max(0, box.min[1]) > 0.4 && box.min[1] < 2)
             .map(box => ({ x0: box.min[0], x1: box.max[0], z0: box.min[2], z1: box.max[2] }));
         for (const { def } of lava()) blocking.push({ x0: def.x - def.w / 2, x1: def.x + def.w / 2, z0: def.z - def.d / 2, z1: def.z + def.d / 2 });
@@ -177,6 +188,8 @@ export class GymShowcase {
     /** Running on a treadmill (the game draws the character at `treadSpot`, running in place). */
     public get treading(): Treadmill | undefined { return this.treadmills.find(mill => mill.running); }
     public get isFlying(): boolean { return this.flying > 0; }
+    /** A shark's jaws have shut on the player (hide them). */
+    public get swallowed(): boolean { return [...this.sharks.values()].some(sharks => sharks.swallowed); }
 
     /**
      * Each fixed step, instead of the controller's step when it returns true (on a treadmill, flying). `direction`: the
@@ -219,20 +232,29 @@ export class GymShowcase {
     public fixedUpdate(delta: number): void {
         const { controller, level } = this.host;
         const p = controller.position;
-        // (Water: slower while wading.)
-        const wading = !this.flying && !!level.poolAt(p.x, p.y, p.z, 0, 'water');
+        // (Water, shark water: slower while wading.)
+        const wading = !this.flying && !!level.poolAt(p.x, p.y, p.z, 0, ['water', 'shark']);
         if (wading) { controller.speedModifiers.set('water', SHOWCASE.water.slow); this.tried('water'); }
         else controller.speedModifiers.delete('water');
-        // (Lava: back to safe ground.)
-        if (!this.host.dying?.() && !this.flying && controller.mode !== 'hang' && p.y < 0.1 && level.poolAt(p.x, p.y, p.z, -SHOWCASE.lava.inside, 'lava')) {
+        // (Lava, poison: back to safe ground at once. Shark water: when its shark gets them (SharkPool.hunt: a moment's
+        // grace, then it charges; out of the water first and it gives up).)
+        const inside = !this.host.dying?.() && !this.flying && controller.mode !== 'hang' && p.y < 0.1
+            ? level.poolAt(p.x, p.y, p.z, -SHOWCASE.lava.inside, DEADLY_POOLS) : undefined;
+        let caught = false;
+        for (const [pool, sharks] of this.sharks) caught = sharks.hunt(inside === pool ? p : undefined, delta) || caught;
+        const deadly = inside && (inside.kind !== 'shark' || caught) ? inside : undefined;
+        if (deadly) {
+            const cause = deadly.kind === 'poison' || deadly.kind === 'shark' ? deadly.kind : 'lava';
+            // (Shark water: a shark comes up under them.)
+            if (cause === 'shark') this.sharks.get(deadly)?.attack(p);
             this.host.sound('click');
             if (!this.safe.known) this.host.home();
-            else if (this.host.dropIn) this.host.dropIn(this.safe.position, this.safe.heading);
+            else if (this.host.dropIn) this.host.dropIn(this.safe.position, this.safe.heading, cause);
             else this.safe.restore();
-            this.host.status('Too hot! Back to safe ground.');
+            this.host.status(cause === 'shark' ? 'Shark attack! Back to safe ground.' : cause === 'poison' ? 'Toxic! Back to safe ground.' : 'Too hot! Back to safe ground.');
         } else this.safe.update();
         // (On a stone standing in the lava: tried.)
-        if (controller.grounded && p.y > 0.2 && level.poolAt(p.x, 0, p.z, 0, 'lava')) this.tried('lava');
+        if (controller.grounded && p.y > 0.2 && level.poolAt(p.x, 0, p.z, 0, DEADLY_POOLS)) this.tried('lava');
         for (const pad of this.wingPads) if (this.entered(pad)) this.nextWings(pad);
         for (const pad of this.flyPads) if (this.entered(pad)) this.takeOff();
         this.collect(delta);
@@ -323,6 +345,7 @@ export class GymShowcase {
             }
         }
         for (const mill of this.treadmills) { mill.animated = this.fx.belt; mill.update(delta); }
+        for (const sharks of this.sharks.values()) sharks.update(delta);
         for (const { mesh } of this.host.level.pools) (mesh.userData.setMoving as (on: boolean) => void)(this.fx.poolMotion);
         const mill = this.treading;
         this.textPrompt = this.flying > 0 ? `FLYING ${Math.ceil(this.flying)}s: HOLD JUMP TO CLIMB`
@@ -353,6 +376,7 @@ export class GymShowcase {
         this.wings.dispose();
         this.guide.dispose();
         for (const mill of this.treadmills) mill.dispose();
+        for (const sharks of this.sharks.values()) sharks.dispose();
         this.view.removeFromParent();
         this.view.traverse(o => {
             if (!(o instanceof THREE.Mesh)) return;

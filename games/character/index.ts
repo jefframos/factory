@@ -45,6 +45,8 @@ import { RewardFeedback } from './economy/RewardFeedback';
 import { ChestOpening } from './economy/ChestOpening';
 import { BoulderCourse } from './game/BoulderCourse';
 import { BOOST_FX, loadLevel } from './level/LevelBuilder';
+import { DEADLY_POOLS } from './level/LevelTypes';
+import { SHARKS } from './game/SharkPool';
 import { WardrobeParts } from './customization/parts';
 import { GymShowcase } from './game/GymShowcase';
 import { CHASE_TILT, GymVehicles, SLOPE_SPEED, VEHICLE_FX, VEHICLE_GRIND, VEHICLE_RAIL, VEHICLE_REVERSE } from './game/GymVehicles';
@@ -157,7 +159,7 @@ async function start(): Promise<() => void> {
     // (Set up with the scene, below; read by the jump handlers, so declared before them.)
     let respawnDrop: RespawnDrop | undefined;
     /** Dead, about to be put back (lava, a fall; not a ragdoll's: those are the course's and the vehicles'): frozen meanwhile. */
-    let dying: { kind: 'lava' | 'fall'; remaining: number; then: () => void } | undefined;
+    let dying: { kind: 'lava' | 'poison' | 'shark' | 'fall'; remaining: number; then: () => void } | undefined;
     const hud = new PlayHud({
         move: (x, y) => input.setAnalog(x, y),
         jump: () => { if (input.enabled && !equipment.frozen && !character?.busy && !gym.heavy && !respawnDrop?.locked && !dying) {
@@ -291,12 +293,12 @@ async function start(): Promise<() => void> {
     const skull = new DeathSkull(scene);
     // (Lava: gone in a puff of smoke, the body hidden till it's put back.)
     const smoke = new SmokePuff(scene);
-    const die = (kind: 'lava' | 'fall', then: () => void) => {
+    const die = (kind: 'lava' | 'poison' | 'shark' | 'fall', then: () => void) => {
         if (dying) return;
         dying = { kind, remaining: DEATH.wait, then };
         skull.show(0.08);
         footRails.reset();
-        if (kind === 'lava') smoke.burst(controller.position, controller.height);
+        if (kind === 'lava' || kind === 'poison') smoke.burst(controller.position, controller.height, kind);
     };
     const heads = new WeakMap<object, THREE.Object3D | undefined>();
     /** Over the character's head (its head bone; none: its height over its feet). */
@@ -315,7 +317,7 @@ async function start(): Promise<() => void> {
         scene, level: gym.scene, physics: gym.physics, controller, character: () => character,
         status: setStatus, report: reportError, sound: (name) => audio.play(name),
         baseJumps: () => DEMO_PLAY.maxJumps, home: () => respawn(),
-        dropIn: (position, heading) => die('lava', () => drop.start(position, heading)),
+        dropIn: (position, heading, cause) => die(cause, () => drop.start(position, heading)),
         dying: () => !!dying,
     });
     // (The player starts on the level's spawn marker, facing its way (else the track's start and way; else 0, 0 facing +Z).)
@@ -346,7 +348,7 @@ async function start(): Promise<() => void> {
     const stableGround = (p: THREE.Vector3, reach: number): boolean => {
         if (loopAreas.some((a) => p.x >= a.x0 && p.x <= a.x1 && p.z >= a.z0 && p.z <= a.z1)) return false;
         const r = Math.max(controller.settings.bodyRadius, reach) + 0.25;
-        if (gym.scene.poolAt(p.x, p.y, p.z, r, 'lava')) return false;
+        if (gym.scene.poolAt(p.x, p.y, p.z, r, DEADLY_POOLS)) return false;
         for (const [dx, dz] of [[0, 0], [r, r], [r, -r], [-r, r], [-r, -r], [r, 0], [-r, 0], [0, r], [0, -r]]) {
             if (Math.abs(groundAt(p.x + dx, p.z + dz, p.y + 0.3) - p.y) > 0.12) return false;
         }
@@ -415,7 +417,7 @@ async function start(): Promise<() => void> {
         fx.toggle(showcase.fx, 'guide', { label: 'Guide arrows' });
         fx.toggle(showcase.fx, 'wingFlutter', { label: 'Wings: flutter' });
         fx.toggle(showcase.fx, 'wingFlap', { label: 'Wings: flap on air jumps' });
-        fx.toggle(showcase.fx, 'poolMotion', { label: 'Water and lava: flowing' });
+        fx.toggle(showcase.fx, 'poolMotion', { label: 'Pools: flowing' });
         fx.toggle(showcase.fx, 'belt', { label: 'Treadmill: belt runs' });
         fx.toggle(showcase.fx, 'pads', { label: 'Pads: beams and spinning' });
     });
@@ -468,6 +470,19 @@ async function start(): Promise<() => void> {
         fx.number(RAGDOLL, 'jointDamping', { min: 0, max: 80, step: 1, label: 'Joint damping' });
         fx.number(RAGDOLL, 'spin', { min: 0, max: 20, step: 0.5, label: 'Random spin on a knock (rad/s)' });
         fx.number(RAGDOLL, 'thickness', { min: 0.5, max: 2, step: 0.05, label: 'Body thickness (next one)' });
+    });
+    section('Shark water', (fx) => {
+        fx.number(SHARKS, 'speed', { min: 0.3, max: 5, step: 0.1, label: 'Fins: speed (m/s)' });
+        fx.number(SHARKS, 'turn', { min: 0.3, max: 5, step: 0.1, label: 'Fins: turning (rad/s)' });
+        fx.number(SHARKS, 'margin', { min: 0.2, max: 2, step: 0.05, label: 'Fins: keep off edges and blocks (m)' });
+        fx.number(SHARKS, 'apart', { min: 0.5, max: 5, step: 0.1, label: 'Fins: keep apart (m)' });
+        fx.number(SHARKS, 'perArea', { min: 10, max: 200, step: 5, label: 'Fins: one per (m²)' });
+        fx.number(SHARKS, 'grace', { min: 0, max: 3, step: 0.05, label: 'Hunt: grace before it charges (s)' });
+        fx.number(SHARKS, 'chase', { min: 1, max: 10, step: 0.1, label: 'Hunt: charge speed (m/s)' });
+        fx.number(SHARKS, 'reach', { min: 0.3, max: 2, step: 0.05, label: 'Hunt: bites within (m)' });
+        fx.number(SHARKS, 'maxHunt', { min: 1, max: 15, step: 0.5, label: 'Hunt: gets you anyway after (s)' });
+        fx.number(SHARKS, 'leap', { min: 6, max: 20, step: 0.5, label: 'Breach: leap (m/s up)' });
+        fx.number(SHARKS, 'size', { min: 0.6, max: 2, step: 0.05, label: 'Shark size (x)' });
     });
     section('Death and respawn', (fx) => {
         fx.number(DEATH, 'wait', { min: 0.2, max: 4, step: 0.1, label: 'Death: back after (s; lava, falls)' });
@@ -1062,7 +1077,8 @@ async function start(): Promise<() => void> {
             character.root.rotation.y = renderHeading;
             if (stance) { character.root.rotation.y = stance.yaw; character.root.position.y -= stance.drop; }
             // (Dead in lava: gone (in the smoke).)
-            character.root.visible = dying?.kind !== 'lava';
+            // (Taken by a shark: there till its jaws shut.)
+            character.root.visible = !dying || dying.kind === 'fall' || (dying.kind === 'shark' && !showcase.swallowed);
             if (!equipment.frozen && !paused && !course?.knockedOut) {
                 gym.update(simulationDelta);
                 // (After the gym's update, which sets the hands' hold each frame: the seat's wins.)
@@ -1100,7 +1116,7 @@ async function start(): Promise<() => void> {
         wasKnockedOut = knockedOut;
         smoke.update(paused ? 0 : simulationDelta);
         // (In lava the body's gone: the skull over where its head was.)
-        skull.update(paused ? 0 : simulationDelta, dying?.kind === 'lava'
+        skull.update(paused ? 0 : simulationDelta, dying && dying.kind !== 'fall'
             ? skullAt.copy(controller.position).setY(controller.position.y + controller.height * 0.9) : headOf(skullAt));
         if (grass) {
             // (Parted round the player, and round a mower's blade.)

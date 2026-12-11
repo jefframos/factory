@@ -33,7 +33,7 @@ const SNAP = 0.25;
 const UNDO_LIMIT = 100;
 const MARKER_COLORS = { spawn: '#ffffff', weapons: '#e0b45a', eggs: '#f2a7c3', 'giant-egg': '#f2c14e', crate: '#c98f52',
     target: '#e58a4d', npc: '#f18536', 'hat-shop': '#b990f4', pickup: '#ffd24b', wings: '#d9b8ff', treadmill: '#e04b3f', 'fly-pad': '#61c3ff', vehicle: '#4cc95a' };
-const POOL_COLORS = { water: '#3fb7d9', lava: '#ff4a12' };
+const POOL_COLORS = { water: '#3fb7d9', lava: '#ff4a12', poison: '#6fdc2a', shark: '#1d5f9e' };
 const TRAP_COLORS = { post: '#6b7282', axe: '#c9ced6', stomper: '#8a5a44', arrows: '#e0b45a', spinner: '#ff6b5e', trampoline: '#ff5e9a' };
 const SELECT_COLOR = '#4c8dff';
 
@@ -1050,7 +1050,7 @@ function renderInspector() {
         title.textContent = 'Pool';
         fields.append(selectField(item, 'kind', 'Kind', POOL_KINDS.map((kind) => [kind, kind])), numberField(item, 'x', 'x'), numberField(item, 'z', 'z'),
             numberField(item, 'w', 'Width (x)', 0.25, { min: 0.5 }), numberField(item, 'd', 'Depth (z)', 0.25, { min: 0.5 }),
-            el('p', { class: 'muted small' }, 'Water slows whoever wades in it; lava sends them back to where they last stood safely. Blocks standing in lava are stepping stones.'));
+            el('p', { class: 'muted small' }, 'Water slows whoever wades in it; lava, poison and shark water (sharks swim round in it) kill, then put them back where they last stood safely. Blocks standing in them are stepping stones (sharks steer round them).'));
     } else if (list === 'course') {
         title.textContent = 'Boulder course';
         item.summit ??= { w: 12, d: 9 };

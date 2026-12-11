@@ -13,9 +13,12 @@ export const SMOKE_PUFF = {
     life: 0.9,
     speed: 2.6,
     size: 1.1,
-    /** Hot to cold. */
+    /** Hot to cold (lava). */
     hot: '#ff8a3c',
     color: '#d9d4cf',
+    /** Poison's: acid green to a sickly haze. */
+    poisonHot: '#9dff4a',
+    poisonColor: '#b7cf9e',
 };
 
 /** A soft round puff, white (tinted per sprite). */
@@ -42,6 +45,7 @@ export class SmokePuff {
     private readonly texture = puffTexture();
     private readonly hot = new THREE.Color();
     private readonly cold = new THREE.Color();
+    private kind: 'lava' | 'poison' = 'lava';
 
     public constructor(scene: THREE.Scene) {
         for (let i = 0; i < SMOKE_PUFF.count; i++) {
@@ -53,8 +57,9 @@ export class SmokePuff {
         scene.add(this.group);
     }
 
-    /** A burst at `at` (feet), up a body `height` tall. */
-    public burst(at: THREE.Vector3, height: number): void {
+    /** A burst at `at` (feet), up a body `height` tall: lava's colours or poison's. */
+    public burst(at: THREE.Vector3, height: number, kind: 'lava' | 'poison' = 'lava'): void {
+        this.kind = kind;
         const { speed, life, size } = SMOKE_PUFF;
         this.puffs.forEach((puff, i) => {
             const angle = (i / this.puffs.length) * Math.PI * 2 + Math.random() * 0.5;
@@ -70,8 +75,8 @@ export class SmokePuff {
     }
 
     public update(delta: number): void {
-        this.hot.set(SMOKE_PUFF.hot);
-        this.cold.set(SMOKE_PUFF.color);
+        this.hot.set(this.kind === 'poison' ? SMOKE_PUFF.poisonHot : SMOKE_PUFF.hot);
+        this.cold.set(this.kind === 'poison' ? SMOKE_PUFF.poisonColor : SMOKE_PUFF.color);
         for (const puff of this.puffs) {
             if (puff.age >= puff.life) continue;
             puff.age += delta;

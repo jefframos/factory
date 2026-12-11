@@ -328,10 +328,11 @@ export class LevelScene {
         this.pools.push({ def, mesh });
     }
 
-    /** The pool a spot is in (on the ground, within `margin` of it; a negative margin: that far inside). */
-    public poolAt(x: number, y: number, z: number, margin = 0, kind?: LevelPool['kind']): LevelPool | undefined {
+    /** The pool a spot is in (on the ground, within `margin` of it; a negative margin: that far inside), of `kind` (or kinds). */
+    public poolAt(x: number, y: number, z: number, margin = 0, kind?: LevelPool['kind'] | readonly LevelPool['kind'][]): LevelPool | undefined {
         if (y > 0.35) return undefined;
-        return this.pools.find(({ def }) => (!kind || def.kind === kind) && Math.abs(x - def.x) <= def.w / 2 + margin && Math.abs(z - def.z) <= def.d / 2 + margin)?.def;
+        const kinds = typeof kind === 'string' ? [kind] : kind;
+        return this.pools.find(({ def }) => (!kinds || kinds.includes(def.kind)) && Math.abs(x - def.x) <= def.w / 2 + margin && Math.abs(z - def.z) <= def.d / 2 + margin)?.def;
     }
 
     private async buildRoads(): Promise<void> {

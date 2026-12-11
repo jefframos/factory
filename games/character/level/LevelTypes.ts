@@ -82,10 +82,13 @@ export interface LevelTrack {
     pieces: TrackPiece[];
 }
 
-/** A pool on the ground: its middle (x, z), `w` across x, `d` along z. Water (game/SurfacePool's, in blues) slows whoever
- * wades in it; lava sends them back to where they last stood safely (game/SafeSpot). */
-export type PoolKind = 'water' | 'lava';
-export const POOL_KINDS: readonly PoolKind[] = ['water', 'lava'];
+/** A pool on the ground: its middle (x, z), `w` across x, `d` along z (its look: game/SurfacePool). Water slows whoever
+ * wades in it; lava, poison and shark water (deep, sharks' fins cutting about it: game/SharkPool) kill, then put them
+ * back where they last stood safely (game/SafeSpot). */
+export type PoolKind = 'water' | 'lava' | 'poison' | 'shark';
+export const POOL_KINDS: readonly PoolKind[] = ['water', 'lava', 'poison', 'shark'];
+/** The pools that kill. */
+export const DEADLY_POOLS: readonly PoolKind[] = ['lava', 'poison', 'shark'];
 export interface LevelPool { x: number; z: number; w: number; d: number; kind: PoolKind }
 
 /** A trap (core/three/traps; game/GymTraps builds them, level/TrapShapes has their posts): a swinging `axe` on a
