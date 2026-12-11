@@ -927,7 +927,7 @@ mechanics: it equips the saved items with `ItemEditor` running headless (no pane
 (where the hips go, in the pack's own sitting clip: `setSeated`, measured on the pose so every pack sits right),
 the **hands** on the wheel (mirrored left to right, reached with the arm IK: the HoldLayer's `seat` pose), and where
 the rider **steps off**. The wheels roll with the distance driven (a model whose tyres are one mesh, like Mow's lawn
-tractor, gets four built wheels in their place, as in Mow). Drag the coloured handles or type. **Rider's camera** previews the chase camera; the driving
+tractor, gets four built wheels in their place, as in Mow). Drag the coloured handles or type. **Rider's camera** previews the chase camera, which is the vehicle's **kind**'s (car, bike or mower: `cameras` in vehicles.json, one for every vehicle of the kind; the studio's "Chase camera" box picks the kind and edits its camera); the driving
 numbers (top speed, reverse, acceleration, braking, turning) are there too. **Save vehicles** writes the file.
 In a level, a `vehicle` marker (its `model`: the vehicle's id; `turns`: its facing) parks one; the level editor shows
 it. In the gym ([GymVehicles.ts](./game/GymVehicles.ts)) walk up and press **F** (DRIVE) to get in: the camera

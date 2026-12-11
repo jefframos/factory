@@ -12,6 +12,20 @@
 
 export interface VehiclePoint { x: number; y: number; z: number }
 
+/** What kind of vehicle it is: its chase camera is its kind's (the catalog's `cameras`), shared by every one of them. */
+export type VehicleKind = 'car' | 'bike' | 'mower';
+export const VEHICLE_KINDS: readonly VehicleKind[] = ['car', 'bike', 'mower'];
+
+/** The chase camera: how far behind, how high (m). */
+export interface VehicleCamera { distance: number; height: number }
+
+/** Each kind's chase camera, when the catalog doesn't say. */
+export const CAMERA_DEFAULTS: Record<VehicleKind, VehicleCamera> = {
+    car: { distance: 12, height: 4.6 },
+    bike: { distance: 7.5, height: 3.1 },
+    mower: { distance: 8.5, height: 3.7 },
+};
+
 export interface VehicleDrive {
     /** Top speed forward, and backward (m/s). */
     speed: number;
@@ -46,6 +60,8 @@ export interface VehicleBlade { x: number; y: number; z: number; radius: number 
 export interface VehicleDef {
     id: string;
     label: string;
+    /** Its kind (its chase camera's the kind's). Unsaid: a bike with pegs, a mower with a blade, else a car. */
+    kind: VehicleKind;
     /** The model: assets/models/vehicles/<model>.glb. */
     model: string;
     /** Fitted this tall (m), turned this much (radians) so its front is +z. */
@@ -59,8 +75,6 @@ export interface VehicleDef {
     feet?: VehiclePoint;
     /** Where the rider steps off (the left side; the right mirrored, then behind, when that's blocked). */
     exit: { x: number; z: number };
-    /** The chase camera: how far behind, how high. */
-    camera: { distance: number; height: number };
     drive: VehicleDrive;
     suspension: VehicleSuspension;
     crash: VehicleCrash;
@@ -68,15 +82,14 @@ export interface VehicleDef {
     blade?: VehicleBlade;
 }
 
-export interface VehicleCatalog { version: 1; vehicles: VehicleDef[] }
+export interface VehicleCatalog { version: 1; vehicles: VehicleDef[]; cameras: Record<VehicleKind, VehicleCamera> }
 
-export const VEHICLE_DEFAULTS: Omit<VehicleDef, 'id' | 'label' | 'model'> = {
+export const VEHICLE_DEFAULTS: Omit<VehicleDef, 'id' | 'label' | 'model' | 'kind'> = {
     height: 1.25,
     rotationY: 0,
     seat: { x: 0, y: 0.62, z: -0.42 },
     hands: { x: 0.17, y: 1.08, z: 0.05 },
     exit: { x: 1.3, z: -0.3 },
-    camera: { distance: 7, height: 3.2 },
     drive: { speed: 7, reverse: 3, accel: 6, brake: 12, turn: 2.2, turnFrom: 2.5, lean: 0, hop: 0, bodyRoll: 0, drift: 0 },
     suspension: { travel: 0.12, stiffness: 140, damping: 14 },
     crash: { speed: 0, landing: 0 },
@@ -100,20 +113,20 @@ export function parseVehicle(value: unknown): VehicleDef {
     if (typeof model !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(model)) throw new Error(`Vehicle ${id}: bad model ${String(model)}`);
     const d = VEHICLE_DEFAULTS;
     const exit = isObject(value.exit) ? value.exit : {};
-    const camera = isObject(value.camera) ? value.camera : {};
     const drive = isObject(value.drive) ? value.drive : {};
     const numbers = <T extends object>(from: Record<string, unknown>, fallback: T): T =>
         Object.fromEntries(Object.entries(fallback).map(([key, base]) => [key, Math.max(0, number(from[key], base as number))])) as T;
     return {
         id, model,
         label: typeof label === 'string' && label ? label : id,
+        kind: VEHICLE_KINDS.includes(value.kind as VehicleKind) ? value.kind as VehicleKind
+            : isObject(value.feet) ? 'bike' : isObject(value.blade) ? 'mower' : 'car',
         height: Math.max(0.1, number(value.height, d.height)),
         rotationY: number(value.rotationY, d.rotationY),
         seat: point(value.seat, d.seat),
         hands: point(value.hands, d.hands),
         ...(isObject(value.feet) ? { feet: point(value.feet, { x: 0.2, y: 0.4, z: 0 }) } : {}),
         exit: { x: number(exit.x, d.exit.x), z: number(exit.z, d.exit.z) },
-        camera: { distance: Math.max(1, number(camera.distance, d.camera.distance)), height: number(camera.height, d.camera.height) },
         drive: numbers(drive, d.drive),
         suspension: numbers(isObject(value.suspension) ? value.suspension : {}, d.suspension),
         crash: numbers(isObject(value.crash) ? value.crash : {}, d.crash),
@@ -129,5 +142,10 @@ export function parseVehicleCatalog(value: unknown): VehicleCatalog {
         if (ids.has(vehicle.id)) throw new Error(`Two vehicles share the id ${vehicle.id}`);
         ids.add(vehicle.id);
     }
-    return { version: 1, vehicles };
+    const cameras = isObject(value.cameras) ? value.cameras : {};
+    const camera = (kind: VehicleKind): VehicleCamera => {
+        const c = isObject(cameras[kind]) ? cameras[kind] as Record<string, unknown> : {};
+        return { distance: Math.max(1, number(c.distance, CAMERA_DEFAULTS[kind].distance)), height: number(c.height, CAMERA_DEFAULTS[kind].height) };
+    };
+    return { version: 1, vehicles, cameras: { car: camera('car'), bike: camera('bike'), mower: camera('mower') } };
 }

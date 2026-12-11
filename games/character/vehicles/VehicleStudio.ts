@@ -10,7 +10,7 @@ import { TransformControls } from 'three/examples/jsm/controls/TransformControls
 import type { CharacterInstance } from '../packs/types';
 import { VEHICLES_API } from '../tools/item-editor-meta';
 import { Vehicle, VEHICLE_MODELS } from './Vehicle';
-import { BLADE_DEFAULTS, parseVehicle, parseVehicleCatalog, VEHICLE_DEFAULTS, type VehicleDef, type VehiclePoint } from './VehicleTypes';
+import { BLADE_DEFAULTS, CAMERA_DEFAULTS, parseVehicle, parseVehicleCatalog, VEHICLE_DEFAULTS, VEHICLE_KINDS, type VehicleCamera, type VehicleDef, type VehicleKind, type VehiclePoint } from './VehicleTypes';
 
 export interface VehicleStudioHost {
     scene: THREE.Scene;
@@ -30,8 +30,7 @@ const POINTS: readonly { id: PointId; label: string; color: string }[] = [
     { id: 'exit', label: 'Getting out (beside it)', color: '#6fe07a' },
 ];
 /** The numbers in the panel: [group, key, label, step]. */
-const NUMBERS: readonly [('camera' | 'drive' | 'suspension' | 'crash'), string, string, number][] = [
-    ['camera', 'distance', 'Distance behind (m)', 0.25], ['camera', 'height', 'Height (m)', 0.1],
+const NUMBERS: readonly [('drive' | 'suspension' | 'crash'), string, string, number][] = [
     ['drive', 'speed', 'Top speed (m/s)', 0.5], ['drive', 'reverse', 'Reverse speed (m/s)', 0.5],
     ['drive', 'accel', 'Acceleration (m/s²)', 0.5], ['drive', 'brake', 'Braking (m/s²)', 0.5],
     ['drive', 'turn', 'Turning (rad/s)', 0.1], ['drive', 'turnFrom', 'Full turning from (m/s)', 0.25],
@@ -40,7 +39,7 @@ const NUMBERS: readonly [('camera' | 'drive' | 'suspension' | 'crash'), string, 
     ['suspension', 'travel', 'Travel (m)', 0.01], ['suspension', 'stiffness', 'Stiffness', 10], ['suspension', 'damping', 'Damping', 1],
     ['crash', 'speed', 'Crash into things at (m/s; 0 never)', 0.5], ['crash', 'landing', 'Crash landing at (m/s down; 0 never)', 0.5],
 ];
-const GROUP_TITLES = { camera: 'Chase camera', drive: 'Driving', suspension: 'Suspension (a ForkSlider / Swingarm)', crash: 'Crashing (falls apart)' };
+const GROUP_TITLES = { drive: 'Driving', suspension: 'Suspension (a ForkSlider / Swingarm)', crash: 'Crashing (falls apart)' };
 const round = (value: number) => Math.round(value * 100) / 100;
 
 function element<T extends HTMLElement>(id: string, type: { new(): T }): T {
@@ -51,6 +50,8 @@ function element<T extends HTMLElement>(id: string, type: { new(): T }): T {
 
 export class VehicleStudio {
     private vehicles: VehicleDef[] = [];
+    /** Each kind's chase camera (shared by every vehicle of the kind: vehicles.json's `cameras`). */
+    private cameras: Record<VehicleKind, VehicleCamera> = structuredClone(CAMERA_DEFAULTS);
     private current?: VehicleDef;
     private vehicle?: Vehicle;
     private building = 0;
@@ -89,7 +90,9 @@ export class VehicleStudio {
         try {
             const response = await fetch(VEHICLES_API);
             if (!response.ok) throw new Error(`${response.status}`);
-            this.vehicles = parseVehicleCatalog(await response.json()).vehicles;
+            const catalog = parseVehicleCatalog(await response.json());
+            this.vehicles = catalog.vehicles;
+            this.cameras = catalog.cameras;
         } catch {
             // (Not the package's dev server (no vehicle API). Not imported here as a fallback: Vite would reload the
             // studio on every save.)
@@ -168,7 +171,7 @@ export class VehicleStudio {
         // (Its blade where it's set, spinning as it would cutting.)
         this.vehicle.updateBlade(1 / 60, true, 1);
         if (this.chase) {
-            const { distance, height } = this.vehicle.def.camera;
+            const { distance, height } = this.cameras[this.vehicle.def.kind];
             const camera = this.host.camera;
             camera.position.set(0, height, -distance);
             camera.lookAt(0, 1.1, 0);
@@ -297,7 +300,20 @@ export class VehicleStudio {
         help.textContent = 'Drag the handle on the stage, or type (m, in the vehicle: +z its front, +x its left). The seat is where the hips sit (the pack\'s sitting pose does the legs). Hands and getting out: the left side; the right mirrors it.';
         rider.append(legend, label('Edit', which), xyz, pegsLabel, help);
         fields.push(rider);
-        for (const group of ['camera', 'drive', 'suspension', 'crash'] as const) {
+        // (Its kind, and the kind's chase camera: every vehicle of the kind has it.)
+        const chase = document.createElement('fieldset');
+        const chaseTitle = document.createElement('legend');
+        chaseTitle.textContent = 'Chase camera (every one of its kind)';
+        const kind = document.createElement('select');
+        kind.append(...VEHICLE_KINDS.map((value) => new Option(value, value)));
+        kind.value = def.kind;
+        kind.addEventListener('change', () => { def.kind = kind.value as VehicleKind; this.changed(); this.renderFields(); });
+        const camera = this.cameras[def.kind];
+        chase.append(chaseTitle, label('Kind', kind),
+            label('Distance behind (m)', number(camera.distance, 0.25, (value) => { camera.distance = Math.max(1, value); }, 1)),
+            label('Height (m)', number(camera.height, 0.1, (value) => { camera.height = value; })));
+        fields.push(chase);
+        for (const group of ['drive', 'suspension', 'crash'] as const) {
             const set = document.createElement('fieldset');
             const title = document.createElement('legend');
             title.textContent = GROUP_TITLES[group];
@@ -398,7 +414,7 @@ export class VehicleStudio {
 
     private async save(): Promise<void> {
         try {
-            const catalog = parseVehicleCatalog({ version: 1, vehicles: this.vehicles });
+            const catalog = parseVehicleCatalog({ version: 1, vehicles: this.vehicles, cameras: this.cameras });
             const response = await fetch(VEHICLES_API, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(catalog) });
             const body = await response.json().catch(() => ({})) as { error?: string };
             if (!response.ok) throw new Error(body.error ?? response.statusText);

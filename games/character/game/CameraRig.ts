@@ -169,7 +169,7 @@ export class CameraRig {
         if (mode === 'orbit') {
             this.orbit.target.copy(position).y += 1.1;
             this.orbit.update();
-        } else if (mode === 'rear') { this.rear.heading = current; this.rear.reset(); }
+        } else if (mode === 'rear') { this.rear.heading = current; this.rear.reset(); this.reach = -1; this.lift = 0; }
         else if (mode === 'third') this.yaw = Number.isFinite(current) ? current : heading;
     }
 
@@ -257,6 +257,11 @@ export class CameraRig {
     /** The chase camera's rise over something in its way (0 its own height .. 1 nearly overhead), eased. */
     private lift = 0;
     private readonly lifted = new THREE.Vector3();
+    /** How far from the player the chase camera is (m), eased: in fast, out slower, never at once (a jump off a ramp's
+     *  lip is in its way for a few frames: a small dip, not a snap in and back). */
+    private reach = -1;
+    /** Easing the chase camera in front of what's in its way (/s): in, out. */
+    public static readonly REACH_RATES = { pullIn: 9, letOut: 3 };
 
     /**
      * The chase camera kept out of the way of what's between it and the player: pulled in only a little, it rises up
@@ -279,7 +284,12 @@ export class CameraRig {
         }
         // (Up quickly, down slowly: no bobbing past a post.)
         this.lift = snap ? need : this.lift + (need - this.lift) * (1 - Math.exp(-(need > this.lift ? 8 : 2.5) * delta));
-        return this.shorten(target, at(this.lift), colliders);
+        const lifted = at(this.lift);
+        const clear = this.shorten(target, lifted, colliders).distanceTo(target);
+        const { pullIn, letOut } = CameraRig.REACH_RATES;
+        if (snap || this.reach < 0) this.reach = clear;
+        else this.reach += (clear - this.reach) * (1 - Math.exp(-(clear < this.reach ? pullIn : letOut) * delta));
+        return lifted.sub(target).setLength(Math.min(this.reach, length)).add(target);
     }
 
     /** Pulls the camera in front of walls between it and the player. */

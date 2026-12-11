@@ -34,7 +34,7 @@ import { loopAxes, onBoost, rideLoop, sampleAt, type LoopSample } from '../level
 import type { CameraMode, CameraRig } from './CameraRig';
 import { Ragdoll } from './Ragdoll';
 import { Vehicle } from '../vehicles/Vehicle';
-import { vehicleDef } from '../vehicles/catalog';
+import { vehicleCamera, vehicleDef } from '../vehicles/catalog';
 
 /** How near (m, past its side) the player gets in. */
 const REACH = 1.1;
@@ -52,6 +52,8 @@ const LOOP_ENGINE = 0.8;
 const STANDING_TURN = 0.4;
 /** A loop takes a vehicle on its track anywhere this far past its way in (m) (not only crossing it). */
 const LOOP_CATCH = 1.5;
+/** Steering round a loop: it moves across its track this fast (m/s at full lock, once going `turnFrom`), between its rails. */
+const LOOP_STEER = 3.5;
 /**
  * The handbrake (a car's `drift`, 0..1): how fast its way of going swings round to its nose gripping (/s) and on the
  * handbrake (/s, less the looser it is); how much faster it turns sliding; the most its way lags its nose (radians); the
@@ -119,7 +121,10 @@ export class GymVehicles {
     private camS = 0;
     private readonly cam = { pos: new THREE.Vector3(), look: new THREE.Vector3(), up: new THREE.Vector3(), rigLook: new THREE.Vector3(), dir: new THREE.Vector3() };
     /** Round a loop: which, how far along it (m), how fast (m/s along it; less than 0 rolling back). */
-    private looping?: { loop: BuiltLoop; s: number; speed: number; previous: number };
+    private looping?: { loop: BuiltLoop; s: number; speed: number; previous: number; across: number; previousAcross: number };
+    /** Where it's drawn across the loop's track (m, + the rider's right), the frame's blend; the loop camera's. */
+    private renderAcross = 0;
+    private camAcross = 0;
     /** Where it's drawn round the loop (between the fixed steps' `previous` and `s`, at the frame's blend). */
     private renderS = 0;
     /** The boost pad it's on (its sound once, getting on it). */
@@ -238,8 +243,9 @@ export class GymVehicles {
         this.host.stow(true);
         if (camera.mode === 'third' || camera.mode === 'rear') {
             camera.setMode('rear', controller.position, parked.heading);
-            camera.distance = parked.vehicle.def.camera.distance;
-            camera.height = parked.vehicle.def.camera.height;
+            const chase = vehicleCamera(parked.vehicle.def.kind);
+            camera.distance = chase.distance;
+            camera.height = chase.height;
         }
         // (Eased from where the camera was to the chase camera behind it.)
         camera.transition(CAMERA_TRANSITION);
@@ -312,7 +318,7 @@ export class GymVehicles {
         const { controller, physics } = this.host;
         if (this.crash || this.looping) this.travel = parked.heading;
         if (this.crash) { this.stepCrash(delta); return true; }
-        if (this.looping) { this.stepLoop(parked, delta, THREE.MathUtils.clamp(-input.y, -1, 1)); return true; }
+        if (this.looping) { this.stepLoop(parked, delta, THREE.MathUtils.clamp(-input.y, -1, 1), THREE.MathUtils.clamp(input.x, -1, 1)); return true; }
         const { drive, crash, suspension } = parked.vehicle.def;
         controller.settings.maxJumps = 1;
         const before = this.speed;
@@ -333,9 +339,9 @@ export class GymVehicles {
         const loose = THREE.MathUtils.clamp(drive.drift, 0, 1);
         const sliding = VEHICLE_FX.drift && loose > 0 && this.handbrake && controller.mode === 'ground' && this.speed > DRIFT.from;
         parked.heading -= steer * drive.turn * (grip * rolling + (1 - grip) * STANDING_TURN) * (sliding ? 1 + DRIFT.turn * loose : 1) * delta;
-        // (A car's way of going swings round to its nose: at once gripping, slowly sliding, not at all in the air. Anything
-        // else goes where it points.)
-        const swing = controller.mode !== 'ground' ? 0 : sliding ? DRIFT.slide * (1 - 0.6 * loose) : DRIFT.grip;
+        // (A car's way of going swings round to its nose: at once gripping (in the air too, as the race game's: steering
+        // off a ramp still moves it sideways), slowly sliding. Anything else goes where it points.)
+        const swing = sliding ? DRIFT.slide * (1 - 0.6 * loose) : DRIFT.grip;
         if (loose > 0 && VEHICLE_FX.drift) this.travel += angleTo(this.travel, parked.heading) * (1 - Math.exp(-swing * delta));
         else this.travel = parked.heading;
         const slip = THREE.MathUtils.clamp(angleTo(parked.heading, this.travel), -DRIFT.maxSlip, DRIFT.maxSlip);
@@ -515,8 +521,12 @@ export class GymVehicles {
             if (facing < 0.3) continue;
             parked.heading = Math.atan2(heading[0], heading[2]);
             const s = Math.max(0.01, Math.min(u, LOOP_CATCH));
-            this.looping = { loop, s, speed: this.speed * facing, previous: s };
+            // (Across its track where it came on, kept between its rails.)
+            const room = this.loopRoom(parked, loop);
+            const offset = THREE.MathUtils.clamp(across, -room, room);
+            this.looping = { loop, s, speed: this.speed * facing, previous: s, across: offset, previousAcross: offset };
             this.renderS = s;
+            this.renderAcross = this.camAcross = offset;
             this.camLoop = loop;
             this.roll = this.pitch = this.bars = this.slopePitch = this.slopeRoll = 0;
             this.place(parked, sampleAt(loop.path, this.looping.s), 1 / 120);
@@ -530,11 +540,17 @@ export class GymVehicles {
      * off over the top. Too slow on gas it climbs as steep as its engine holds and stays (stuck, steady); let go, it rolls
      * back out.
      */
-    private stepLoop(parked: Parked, delta: number, throttle: number): void {
+    private stepLoop(parked: Parked, delta: number, throttle: number, steer: number): void {
         const ride = this.looping!;
         const { path, def } = ride.loop;
         const { drive } = parked.vehicle.def;
         ride.previous = ride.s;
+        // (Steering: across its track (the rider's right +), more the faster it goes, between its rails; the bars turn.)
+        ride.previousAcross = ride.across;
+        const room = this.loopRoom(parked, ride.loop);
+        const grip = THREE.MathUtils.clamp(Math.abs(ride.speed) / Math.max(0.1, drive.turnFrom), 0, 1);
+        ride.across = THREE.MathUtils.clamp(ride.across + steer * LOOP_STEER * grip * Math.sign(ride.speed || 1) * delta, -room, room);
+        this.bars += (-steer * 0.25 - this.bars) * (1 - Math.exp(-10 * delta));
         const was = ride.speed;
         // (Its engine: on up to its own top speed (not past it: a boost's extra only fades); braking pulls it back.)
         if (throttle > 0 && ride.speed < drive.speed) ride.speed += throttle * drive.accel * LOOP_ENGINE * delta;
@@ -558,17 +574,28 @@ export class GymVehicles {
         this.crashOut(parked, 0, velocity);
     }
 
-    /** The controller (the camera follows it) on the track, its middle `here`. */
+    /** The controller (the camera follows it) on the track at `here`, across it where it's steered. */
     private place(parked: Parked, here: LoopSample, delta: number): void {
-        this.host.controller.carry(this.loopPoint.set(...here.pos), parked.heading, delta);
+        this.host.controller.carry(this.onTrack(here), parked.heading, delta);
+    }
+
+    /** A point of the track, `here` along it, across it where the ride is (the middle off it). */
+    private onTrack(here: LoopSample): THREE.Vector3 {
+        const across = this.looping?.across ?? 0;
+        return this.loopPoint.set(here.pos[0] + here.right[0] * across, here.pos[1] + here.right[1] * across, here.pos[2] + here.right[2] * across);
+    }
+
+    /** How far either side of a loop's middle the vehicle's middle can go (m): its rails less half its width. */
+    private loopRoom(parked: Parked, loop: BuiltLoop): number {
+        return Math.max(0, loop.def.w / 2 - parked.vehicle.half.x - 0.15);
     }
     private readonly loopPoint = new THREE.Vector3();
 
     /** Off the loop: on the ground at an end (`speed` along the heading, back out if less than 0), or falling. */
     private leaveLoop(parked: Parked, here: LoopSample, speed: number, falling: boolean): void {
         const { controller } = this.host;
+        controller.teleport(this.onTrack(here), parked.heading);
         this.looping = undefined;
-        controller.teleport(this.loopPoint.set(...here.pos), parked.heading);
         if (!falling) { this.speed = speed; return; }
         // (Flying on the way it was going: its heading the way that is across the ground.)
         const vx = here.ahead[0] * speed;
@@ -661,6 +688,8 @@ export class GymVehicles {
             const { previous, s } = this.looping;
             this.renderS = previous + (s - previous) * THREE.MathUtils.clamp(alpha, 0, 1);
             const here = sampleAt(this.looping.loop.path, this.renderS);
+            const { previousAcross, across } = this.looping;
+            this.renderAcross = previousAcross + (across - previousAcross) * THREE.MathUtils.clamp(alpha, 0, 1);
             const moved = view.position.distanceTo(at) * Math.sign(this.looping.speed);
             if (Math.abs(moved) < 2) parked.vehicle.roll(moved);
             view.position.copy(at);
@@ -669,7 +698,7 @@ export class GymVehicles {
             // (Its local x is up x ahead (the model faces +z, up +y).)
             this.basis.makeBasis(new THREE.Vector3(uy * az - uz * ay, uz * ax - ux * az, ux * ay - uy * ax), new THREE.Vector3(ux, uy, uz), new THREE.Vector3(ax, ay, az));
             view.quaternion.setFromRotationMatrix(this.basis);
-            parked.vehicle.steer(0);
+            parked.vehicle.steer(VEHICLE_FX.steerBars ? this.bars : 0);
             if (rider) parked.vehicle.seat(rider);
             return;
         }
@@ -715,14 +744,17 @@ export class GymVehicles {
             return;
         }
         // (On it: where it is; off it: on along the straight from its end, at the speed it goes.)
-        if (this.looping) this.camS = this.renderS;
+        if (this.looping) { this.camS = this.renderS; this.camAcross = this.renderAcross; }
         else this.camS += this.speed * delta;
         const point = (s: number, lift: number, out: THREE.Vector3, up?: THREE.Vector3) => {
             const total = loop.path[loop.path.length - 1].s;
             const end = s < 0 ? loop.path[0] : s > total ? loop.path[loop.path.length - 1] : sampleAt(loop.path, s);
             const past = s < 0 ? s : s > total ? s - total : 0;
-            out.set(end.pos[0] + end.ahead[0] * past + end.up[0] * lift, end.pos[1] + end.ahead[1] * past + end.up[1] * lift,
-                end.pos[2] + end.ahead[2] * past + end.up[2] * lift);
+            // (Across the track where the ride is: behind it, not behind the track's middle.)
+            const side = this.camAcross;
+            out.set(end.pos[0] + end.ahead[0] * past + end.up[0] * lift + end.right[0] * side,
+                end.pos[1] + end.ahead[1] * past + end.up[1] * lift + end.right[1] * side,
+                end.pos[2] + end.ahead[2] * past + end.up[2] * lift + end.right[2] * side);
             up?.set(...end.up);
         };
         const { pos, look, up, rigLook, dir } = this.cam;

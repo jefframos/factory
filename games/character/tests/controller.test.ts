@@ -16,7 +16,7 @@ import type { CharacterLook, CharacterPack } from '../packs/types';
 import { progressionRatio } from '../game/Progression';
 import { WINGS, wingDesign, wingJumps } from '../game/WingConfig';
 import { SafeSpot } from '../game/SafeSpot';
-import { parseVehicle, parseVehicleCatalog, VEHICLE_DEFAULTS } from '../vehicles/VehicleTypes';
+import { CAMERA_DEFAULTS, parseVehicle, parseVehicleCatalog, VEHICLE_DEFAULTS } from '../vehicles/VehicleTypes';
 
 test('portable progression supports empty/full/overflow meters and rejects invalid input', () => {
     assert.equal(progressionRatio({ label: 'XP', value: 0, max: 100 }), 0);
@@ -544,6 +544,11 @@ test('vehicles: the saved catalog parses, gaps take the defaults, bad ids and du
     assert.equal(sparse.drive.turn, VEHICLE_DEFAULTS.drive.turn);
     assert.deepEqual(sparse.seat, VEHICLE_DEFAULTS.seat);
     assert.equal(sparse.feet, undefined);
+    assert.equal(sparse.kind, 'car', 'no pegs or blade: a car');
+    assert.equal(parseVehicle({ id: 'b', model: 'm', feet: {} }).kind, 'bike');
+    // (The chase camera is each kind's: the saved ones, else the defaults.)
+    assert.deepEqual(parseVehicleCatalog({ version: 1, vehicles: [] }).cameras.bike, CAMERA_DEFAULTS.bike);
+    assert.ok(saved.cameras.car.distance > saved.cameras.bike.distance, 'a car is followed from further back than a bike');
     assert.deepEqual(sparse.suspension, VEHICLE_DEFAULTS.suspension);
     assert.throws(() => parseVehicle({ id: 'Bad Id', model: 'lawn-tractor' }));
     assert.throws(() => parseVehicleCatalog({ version: 1, vehicles: [{ id: 'a', model: 'm' }, { id: 'a', model: 'm' }] }));
