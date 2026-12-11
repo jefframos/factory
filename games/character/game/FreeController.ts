@@ -175,6 +175,13 @@ export class FreeController {
         }
     }
 
+    /** A jump pressed (and still buffered) taken by something else moving the controller (a rail grind): true once. */
+    public takeJump(): boolean {
+        if (this.jumpBuffer <= 0) return false;
+        this.jumpBuffer = 0;
+        return true;
+    }
+
     /** Jump let go: a jump still rising is cut short (settings.jumpCut), so a tap hops low and a hold jumps full height. */
     public releaseJump(): void {
         this.jumpHeld = false;

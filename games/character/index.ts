@@ -22,6 +22,13 @@ import { DebugOverlay } from 'core/debug/DebugOverlay';
 import { DEMO_BEND, DEMO_CAMERA, DEMO_HUD, DEMO_OCCLUSION, DEMO_PLAY } from './game/DemoConfig';
 import { BendService } from 'core/services/BendService';
 import { CameraOcclusion } from 'core/three/effects/CameraOcclusion';
+import { RAIL_GRIND, RailGrind } from './game/RailGrind';
+import { RAGDOLL, RagdollWorld } from './game/Ragdoll';
+import { RESPAWN_DROP, RespawnDrop } from './game/RespawnDrop';
+import { DEATH, DeathSkull } from './game/DeathSkull';
+import { SmokePuff } from './game/SmokePuff';
+import { findHumanoidBones } from 'core/three/physics/HumanoidRig';
+import { RAIL_POSE, railStance } from './game/RailPose';
 import { CornerCamera, addPlayDebug, afterStep, applyCameraSetup, applyPlayOptions, moveScale } from './game/PlayOptions';
 import { createCharacterAudio } from './game/CharacterAudio';
 import PlatformHandler, { type AdMobConfig, type IapConfig } from 'core/platforms/PlatformHandler';
@@ -40,7 +47,7 @@ import { BoulderCourse } from './game/BoulderCourse';
 import { BOOST_FX, loadLevel } from './level/LevelBuilder';
 import { WardrobeParts } from './customization/parts';
 import { GymShowcase } from './game/GymShowcase';
-import { GymVehicles, VEHICLE_FX } from './game/GymVehicles';
+import { CHASE_TILT, GymVehicles, SLOPE_SPEED, VEHICLE_FX, VEHICLE_GRIND, VEHICLE_RAIL } from './game/GymVehicles';
 import { GRASS_FX, GymGrass } from './game/GymGrass';
 import { MeshCollision } from './game/MeshCollision';
 import { PICKUP_FX } from './economy/PickupSparkle';
@@ -85,6 +92,8 @@ async function start(): Promise<() => void> {
     await handler.initialize(await getPlatformInstance(platformName));
     const platform = handler.platform;
     await platform.startLoad();
+    // (Rapier for the ragdolls: loading alongside the rest; Verlet ragdolls until it's in.)
+    void RagdollWorld.init();
     mark('platform');
     await SaveStorage.load(['character.audio.music', 'character.audio.sfx']);
     const controls = await loadControlsAtlas();
@@ -145,9 +154,13 @@ async function start(): Promise<() => void> {
     let shopRequest = 0;
     let aura: Aura | undefined;
     let vehicles: GymVehicles | undefined;
+    // (Set up with the scene, below; read by the jump handlers, so declared before them.)
+    let respawnDrop: RespawnDrop | undefined;
+    /** Dead, about to be put back (lava, a fall; not a ragdoll's: those are the course's and the vehicles'): frozen meanwhile. */
+    let dying: { kind: 'lava' | 'fall'; remaining: number; then: () => void } | undefined;
     const hud = new PlayHud({
         move: (x, y) => input.setAnalog(x, y),
-        jump: () => { if (input.enabled && !equipment.frozen && !character?.busy && !gym.heavy) {
+        jump: () => { if (input.enabled && !equipment.frozen && !character?.busy && !gym.heavy && !respawnDrop?.locked && !dying) {
             controller.jump();
             if (vehicles) vehicles.handbrake = true;
         } },
@@ -205,7 +218,7 @@ async function start(): Promise<() => void> {
     };
     const input = new PlayerInput(element('stick', HTMLDivElement), element('knob', HTMLDivElement), element('jump', HTMLButtonElement),
         grabButton, {
-            jump: () => { if (input.enabled && !equipment.frozen && !character?.busy && !gym.heavy) {
+            jump: () => { if (input.enabled && !equipment.frozen && !character?.busy && !gym.heavy && !respawnDrop?.locked && !dying) {
                 controller.jump();
                 if (vehicles) vehicles.handbrake = true;
             } },
@@ -269,15 +282,47 @@ async function start(): Promise<() => void> {
     });
     // (The showcase: the wing stand, water and lava, the treadmill, the fly pad, pickups and the guide's arrows: where
     // the level's markers and pools put them.)
+    // (Put back (lava, off the world, a respawn): dropped in over the spot in a beam of light, no controls till just
+    // after landing: game/RespawnDrop.ts.)
+    const drop = new RespawnDrop(scene, controller, () => audio.play('click'));
+    respawnDrop = drop;
+    // (A death: a skull pops over the head (game/DeathSkull.ts), a moment, then put back (the drop above). Lava and
+    // falls: frozen where it happened (in lava, sinking); a ragdoll (a boulder, a trap, a crash): it tumbles meanwhile.)
+    const skull = new DeathSkull(scene);
+    // (Lava: gone in a puff of smoke, the body hidden till it's put back.)
+    const smoke = new SmokePuff(scene);
+    const die = (kind: 'lava' | 'fall', then: () => void) => {
+        if (dying) return;
+        dying = { kind, remaining: DEATH.wait, then };
+        skull.show(0.08);
+        footRails.reset();
+        if (kind === 'lava') smoke.burst(controller.position, controller.height);
+    };
+    const heads = new WeakMap<object, THREE.Object3D | undefined>();
+    /** Over the character's head (its head bone; none: its height over its feet). */
+    const headOf = (out: THREE.Vector3): THREE.Vector3 | undefined => {
+        if (!character) return undefined;
+        if (!heads.has(character)) heads.set(character, findHumanoidBones(character.root).head);
+        const head = heads.get(character);
+        return head ? head.getWorldPosition(out) : out.copy(character.root.position).setY(character.root.position.y + controller.height * 0.9);
+    };
+    const skullAt = new THREE.Vector3();
+    const ragdollFocus = new THREE.Vector3();
+    const cameraFocus = new THREE.Vector3();
+    let followingRagdoll = false;
+    let wasKnockedOut = false;
     const showcase = new GymShowcase({
         scene, level: gym.scene, physics: gym.physics, controller, character: () => character,
         status: setStatus, report: reportError, sound: (name) => audio.play(name),
         baseJumps: () => DEMO_PLAY.maxJumps, home: () => respawn(),
+        dropIn: (position, heading) => die('lava', () => drop.start(position, heading)),
+        dying: () => !!dying,
     });
     // (The player starts on the level's spawn marker, facing its way (else the track's start and way; else 0, 0 facing +Z).)
     // (The level's vehicles: F gets in and drives; game/GymVehicles.ts.)
     vehicles = new GymVehicles({
         scene, level: gym.scene, physics: gym.physics, controller, camera: cameraRig, character: () => character,
+        place: (position, heading) => drop.start(position, heading),
         report: reportError, sound: (name) => audio.play(name), stow: (stowed) => equipment.setStowed(stowed),
         ground: (x, z, maxY) => groundAt(x, z, maxY),
         stable: (position, reach) => stableGround(position, reach),
@@ -375,6 +420,38 @@ async function start(): Promise<() => void> {
     effects.toggle(VEHICLE_FX, 'bodyRoll', { label: 'Cars: body roll and pitch' });
     effects.toggle(VEHICLE_FX, 'drift', { label: 'Cars: handbrake drift' });
     effects.toggle(VEHICLE_FX, 'followGround', { label: 'Vehicles: tilt with the ground' });
+    effects.number(SLOPE_SPEED, 'downhillTop', { min: 0, max: 3, step: 0.1, label: 'Vehicles: downhill top speed gain' });
+    effects.number(SLOPE_SPEED, 'gravity', { min: 0, max: 2, step: 0.05, label: 'Vehicles: downhill pull (x g)' });
+    effects.number(SLOPE_SPEED, 'carryFade', { min: 0.5, max: 12, step: 0.25, label: 'Vehicles: momentum fade (m/s each s)' });
+    effects.number(SLOPE_SPEED, 'uphillTop', { min: 0, max: 1.5, step: 0.05, label: 'Vehicles: uphill top speed loss' });
+    effects.number(CHASE_TILT, 'amount', { min: 0, max: 1, step: 0.05, label: 'Chase camera: tilt with slope (share)' });
+    effects.number(CHASE_TILT, 'span', { min: 0.5, max: 8, step: 0.25, label: 'Chase camera: slope measured over (m)' });
+    effects.number(CHASE_TILT, 'rate', { min: 0.5, max: 12, step: 0.25, label: 'Chase camera: tilt easing' });
+    effects.number(DEATH, 'wait', { min: 0.2, max: 4, step: 0.1, label: 'Death: back after (s; lava, falls)' });
+    effects.number(RESPAWN_DROP, 'height', { min: 0, max: 10, step: 0.25, label: 'Respawn: dropped in from (m)' });
+    effects.number(RESPAWN_DROP, 'settle', { min: 0, max: 1.5, step: 0.05, label: 'Respawn: controls back after landing (s)' });
+    effects.number(RAGDOLL, 'stiffness', { min: 0, max: 40, step: 0.5, label: 'Ragdoll: joints hold their pose (0 limp)' });
+    effects.number(RAGDOLL, 'jointDamping', { min: 0, max: 20, step: 0.25, label: 'Ragdoll: joint damping' });
+    effects.number(RAGDOLL, 'spin', { min: 0, max: 20, step: 0.5, label: 'Ragdoll: random spin on a knock (rad/s)' });
+    effects.number(RAGDOLL, 'thickness', { min: 0.5, max: 2, step: 0.05, label: 'Ragdoll: body thickness (next one)' });
+    effects.number(RAIL_GRIND, 'minSpeed', { min: 2, max: 20, step: 0.5, label: 'Rails (foot): least speed (m/s)' });
+    effects.number(RAIL_GRIND, 'maxSpeed', { min: 8, max: 40, step: 1, label: 'Rails (foot): top speed (m/s)' });
+    effects.number(RAIL_GRIND, 'slope', { min: 0, max: 2, step: 0.05, label: 'Rails (foot): slope pull (x g)' });
+    effects.number(RAIL_GRIND, 'jump', { min: 3, max: 14, step: 0.25, label: 'Rails (foot): jump off (m/s up)' });
+    effects.number(RAIL_GRIND, 'capture', { min: 0.2, max: 1.5, step: 0.05, label: 'Rails (foot): catch reach (m)' });
+    effects.number(RAIL_GRIND, 'transferRange', { min: 2, max: 14, step: 0.5, label: 'Rails: jump across reach (m)' });
+    effects.number(RAIL_GRIND, 'transferTime', { min: 0.2, max: 1.2, step: 0.05, label: 'Rails: jump across time (s)' });
+    effects.number(RAIL_GRIND, 'transferArc', { min: 0, max: 3, step: 0.1, label: 'Rails: jump across arc (m)' });
+    effects.number(RAIL_POSE, 'crouch', { min: 0, max: 0.4, step: 0.01, label: 'Rails (foot): crouch' });
+    effects.number(RAIL_POSE, 'reach', { min: 0, max: 1.5, step: 0.05, label: 'Rails (foot): arms out' });
+    effects.number(RAIL_POSE, 'sway', { min: 0, max: 0.2, step: 0.01, label: 'Rails (foot): sway' });
+    effects.number(VEHICLE_RAIL, 'minSpeed', { min: 2, max: 20, step: 0.5, label: 'Rails (bike): least speed (m/s)' });
+    effects.number(VEHICLE_RAIL, 'maxSpeed', { min: 8, max: 40, step: 1, label: 'Rails (bike): top speed (m/s)' });
+    effects.number(VEHICLE_RAIL, 'jump', { min: 3, max: 14, step: 0.25, label: 'Rails (bike): jump off (m/s up)' });
+    effects.number(VEHICLE_GRIND, 'yaw', { min: -1, max: 1, step: 0.02, label: 'Rails (bike): turned off the rail (rad)' });
+    effects.number(VEHICLE_GRIND, 'lean', { min: -0.6, max: 0.6, step: 0.02, label: 'Rails (bike): lean (rad)' });
+    effects.number(VEHICLE_GRIND, 'snap', { min: 2, max: 40, step: 1, label: 'Rails (bike): onto the rail easing (higher: quicker)' });
+    effects.number(VEHICLE_GRIND, 'drop', { min: 0, max: 1, step: 0.05, label: 'Rails (bike): sits down on it' });
     effects.toggle(BOOST_FX, 'scroll', { label: 'Boost pads: arrows scroll' });
     effects.toggle(DEMO_BEND, 'enabled', { label: 'World bend' });
     effects.number(DEMO_BEND, 'strength', { min: 0, max: 0.008, step: 0.0001, label: 'World bend: strength' });
@@ -491,13 +568,45 @@ async function start(): Promise<() => void> {
     PlatformHandler.backButton = backButton;
     // (The level's ramps: walked and driven on as mesh ground (the course, if any, takes them in with its own).)
     // (The loops too: their track is ground where it's level enough, walls and a ceiling where it isn't.)
-    const surfaceMeshes = [...gym.scene.ramps, ...gym.scene.loops.map((loop) => loop.mesh)];
+    // (The terrains too: hills and mountains, ground where gentle, walls where steep.)
+    const surfaceMeshes = [...gym.scene.ramps, ...gym.scene.terrains, ...gym.scene.loops.map((loop) => loop.mesh)];
+    // (The ragdolls fall on the level's solids: its boxes and these surfaces (game/Ragdoll.ts).)
+    RagdollWorld.setLevel(() => gym.physics.statics, surfaceMeshes);
     const levelSurfaces = surfaceMeshes.length ? new MeshCollision() : undefined;
     // (The level's grass (Mow's): a mower's blade cuts it; it grows back once it's all cut.)
     const grass = level.grass?.length ? new GymGrass(level.grass, () => audio.play('reward')) : undefined;
     if (grass) scene.add(grass.group);
     for (const mesh of surfaceMeshes) levelSurfaces!.add(mesh);
     if (levelSurfaces) controller.surfaces = levelSurfaces;
+    // (The level's rails, on foot: jumped onto from the air, slid along (game/RailGrind); the vehicles that grind have their own.)
+    const footRails = new RailGrind(gym.scene.rails, RAIL_GRIND);
+    const railSide = new THREE.Vector3();
+    const railFrom = new THREE.Vector3();
+    const railAhead = new THREE.Vector3();
+    let railTime = 0;
+    /** On a rail (or jumping across to one): the rail moves the player instead of the controller's own step. */
+    const stepFootRail = (delta: number, stick: Readonly<THREE.Vector2>, cameraHeading: number): boolean => {
+        footRails.tick(delta);
+        if (!footRails.active) return false;
+        // (The stick's push, flat in the world (as the controller reads it): a jump with it jumps across to a rail that way.)
+        railSide.set(-Math.cos(cameraHeading) * stick.x - Math.sin(cameraHeading) * stick.y, 0, Math.sin(cameraHeading) * stick.x - Math.cos(cameraHeading) * stick.y);
+        const result = footRails.step(delta, controller.takeJump(), railSide);
+        controller.carry(result.position, result.heading, delta);
+        if (result.landed) audio.play('click');
+        if (result.left) {
+            controller.launch(result.left.velocity);
+            if (result.left.jumped) audio.play('jump');
+        }
+        return true;
+    };
+    /** After a step in the air: onto a rail it passed over or fell onto. */
+    const catchFootRail = () => {
+        if (controller.mode !== 'air' || gym.heavy) return;
+        if (!footRails.capture(controller.position, railFrom, controller.velocity, controller.verticalVelocity, controller.heading)) return;
+        const result = footRails.step(1e-4, false);
+        controller.carry(result.position, result.heading, 1e-4);
+        audio.play('click');
+    };
     // (Pizza's camera cutout: a tall block or platform between the camera and the player dithers out of the way, and
     // the camera doesn't pull in for it. The ones too short to ever fade still pull it in (game/DemoConfig.ts).)
     const occlusion = new CameraOcclusion(DEMO_OCCLUSION);
@@ -530,6 +639,7 @@ async function start(): Promise<() => void> {
                 { title: 'SUMMIT TROPHY!', icon: 'Economy_Trophy', confetti: true });
         },
         status: setStatus, report: reportError,
+        place: (position, heading) => drop.start(position, heading),
         interrupted: () => { vehicles?.interrupt(); gym.interrupt(); showcase.interrupt(); cameraRig.releaseMouse(); input.enabled = false; },
         respawned: () => {
             cameraRig.yaw = 0;
@@ -555,14 +665,19 @@ async function start(): Promise<() => void> {
     }
     /** Back to the start: the level's spawn (no spawn marker: the boulder course's foot). The course's own knockouts
      * and falls still go back to its foot or before its traps. */
-    const respawn = () => {
+    /** Back to the spawn: dropped in (RespawnDrop), or just put there (`drop` false: the game's start). */
+    const respawn = (dropIn = true) => {
+        dying = undefined;
+        skull.hide();
         if (course && !spawnMarker) { course.respawn(); return; }
         course?.cancelRagdoll();
         vehicles?.interrupt();
         gym.interrupt();
         showcase.interrupt();
         cameraRig.releaseMouse();
-        controller.teleport(spawnPoint, spawnHeading);
+        if (dropIn) drop.start(spawnPoint, spawnHeading);
+        else { drop.stop(); controller.teleport(spawnPoint, spawnHeading); }
+        footRails.reset();
         cameraRig.yaw = spawnHeading;
         corner.reset(gym.scene.pieceAt(spawnPoint.x, spawnPoint.y, spawnPoint.z)?.piece.id, spawnHeading, DEMO_PLAY);
         cameraRig.update(controller.position, controller.heading, 0, gym.physics.statics, true);
@@ -824,7 +939,7 @@ async function start(): Promise<() => void> {
     await selectPack();
     mark('character');
     if (!character || !displayedPack) throw new Error('Cannot finish loading without a character');
-    respawn();
+    respawn(false);
     updateOcclusion(0);
     updateBend(controller.position);
     renderer.render(scene, camera);
@@ -862,10 +977,15 @@ async function start(): Promise<() => void> {
         const advancing = !!character && !!activePack && (input.enabled || !!course?.knockedOut) && !equipment.frozen && !paused;
         while (accumulator >= fixedDelta) {
             if (advancing && character) {
-                const stepInput = character.movementLocked ? idleDirection : direction;
+                const stepInput = character.movementLocked || drop.locked ? idleDirection : direction;
                 // (On a treadmill or flying: the showcase moves the player instead.)
-                if (!course?.knockedOut && !vehicles?.stepInstead(fixedDelta, direction) && !showcase.stepInstead(fixedDelta, stepInput, movementHeading)) {
+                if (!dying && !course?.knockedOut && !vehicles?.stepInstead(fixedDelta, drop.locked ? idleDirection : direction) && !stepFootRail(fixedDelta, stepInput, movementHeading)
+                    && !showcase.stepInstead(fixedDelta, stepInput, movementHeading)) {
+                    railFrom.copy(controller.position);
                     controller.step(fixedDelta, stepInput, movementHeading, gym.physics.colliders());
+                    catchFootRail();
+                    // (The rails' pipes: walked into, not through (jumped onto, caught above).)
+                    if (!footRails.active) footRails.pushOut(controller.position, controller.settings.bodyRadius, controller.height);
                 }
                 afterStep(controller, DEMO_PLAY);
                 gym.fixedUpdate(fixedDelta);
@@ -881,42 +1001,84 @@ async function start(): Promise<() => void> {
                 if (grass && blade && grass.cut(blade.from.x, blade.from.z, blade.to.x, blade.to.z, blade.radius, blade.from.y)) vehicles!.cut();
                 // (Fell off the world (no course to catch it): back to the start.)
                 // (On foot: back on the last stable ground if there's one.)
-                if (!course && controller.position.y < -8 && (vehicles?.riding || !showcase.safe.restore())) respawn();
+                if (!course && !dying && controller.position.y < -8) {
+                    die('fall', () => {
+                        if (vehicles?.riding || !showcase.safe.known) respawn();
+                        else drop.start(showcase.safe.position, showcase.safe.heading);
+                    });
+                }
+                if (dying && (dying.remaining -= fixedDelta) <= 0) {
+                    const { then } = dying;
+                    dying = undefined;
+                    skull.hide();
+                    then();
+                }
+                drop.fixedUpdate(fixedDelta);
             }
             accumulator -= fixedDelta;
         }
+        RagdollWorld.alpha = accumulator / fixedDelta;
         if (advancing && wasGrounded && !controller.grounded && controller.verticalVelocity > 0) audio.play('jump');
         // (A double jump (and on): its sound too.)
         else if (advancing && controller.airJumps !== airJumps) audio.play('jump');
         let renderHeading = controller.heading;
         const treadmill = showcase.treading;
-        if (advancing && !course?.knockedOut) renderHeading = controller.sampleRenderPose(accumulator / fixedDelta, renderPosition);
+        // (Dead: frozen, not stepped: drawn where it stopped, not between its last two steps over and over.)
+        if (advancing && !course?.knockedOut && !dying) renderHeading = controller.sampleRenderPose(accumulator / fixedDelta, renderPosition);
         else renderPosition.copy(controller.position);
         // (On a treadmill: drawn on its belt, facing along it, running in place.)
         if (treadmill) { renderPosition.copy(treadmill.spot); renderHeading = 0; }
         // (Driving: the vehicle's heading, the rider in its seat (placed by vehicles.update, before the animation).)
         if (driving) renderHeading = vehicles!.heading;
+        // (On a rail on foot: side-on to it, crouched, the arms out (game/RailPose).)
+        const footGrinding = footRails.grinding && !driving && !!character;
+        if (footGrinding) railTime += simulationDelta;
+        const stance = footGrinding ? railStance(character!.metrics, renderPosition, footRails.ahead(railAhead), renderHeading, railTime) : undefined;
         if (character) {
             character.root.position.copy(renderPosition);
             character.root.rotation.y = renderHeading;
+            if (stance) { character.root.rotation.y = stance.yaw; character.root.position.y -= stance.drop; }
+            // (Dead in lava: gone (in the smoke).)
+            character.root.visible = dying?.kind !== 'lava';
             if (!equipment.frozen && !paused && !course?.knockedOut) {
                 gym.update(simulationDelta);
                 // (After the gym's update, which sets the hands' hold each frame: the seat's wins.)
                 vehicles?.update(renderPosition, accumulator / fixedDelta, simulationDelta);
+                // (After the gym's, which sets the hands each frame: the rail stance wins while on one.)
+                if (stance) character.setHold(stance.pose);
                 if (treadmill) character.update(simulationDelta, 1, true, 0);
                 // (Crashed: the ragdoll has the body (GymVehicles renders it).)
                 else if (vehicles?.knockedOut) { /* the ragdoll */ }
                 else if (driving) character.update(simulationDelta, 0, true, 0);
-                else character.update(simulationDelta, controller.movement, controller.grounded, controller.verticalVelocity);
+                // (Dead (frozen where it happened): standing still, not stuck mid-stride.)
+                else if (dying) character.update(simulationDelta, 0, true, 0);
+                else character.update(simulationDelta, footGrinding ? 0 : controller.movement, controller.grounded, controller.verticalVelocity);
             }
+            // (Knocked out: the camera on the ragdoll as it tumbles, eased (its bounces and settling don't shake the view).)
             if (course?.knockedOut) {
                 course.render();
-                renderPosition.copy(character.root.position);
-            }
+                if (!course.ragdollFocus(ragdollFocus)) ragdollFocus.copy(character.root.position);
+            } else if (vehicles?.knockedOut) vehicles.ragdollFocus(ragdollFocus);
+            if (course?.knockedOut || vehicles?.knockedOut) {
+                if (!followingRagdoll) cameraFocus.copy(renderPosition);
+                followingRagdoll = true;
+                cameraFocus.lerp(ragdollFocus, 1 - Math.exp(-RAGDOLL.cameraEase * delta));
+                renderPosition.copy(cameraFocus);
+            } else followingRagdoll = false;
             canvas.dataset.animation = character.state;
         }
         gym.sync(equipment.frozen || paused ? 0 : simulationDelta);
         showcase.update(paused ? 0 : simulationDelta, renderPosition);
+        drop.update(paused ? 0 : simulationDelta);
+        // (A ragdoll's death: the skull a moment after the hit, gone as they're put back.)
+        const knockedOut = !!course?.knockedOut || !!vehicles?.knockedOut;
+        if (knockedOut && !wasKnockedOut) skull.show(DEATH.ragdollSkull);
+        else if (!knockedOut && wasKnockedOut && !dying) skull.hide();
+        wasKnockedOut = knockedOut;
+        smoke.update(paused ? 0 : simulationDelta);
+        // (In lava the body's gone: the skull over where its head was.)
+        skull.update(paused ? 0 : simulationDelta, dying?.kind === 'lava'
+            ? skullAt.copy(controller.position).setY(controller.position.y + controller.height * 0.9) : headOf(skullAt));
         if (grass) {
             // (Parted round the player, and round a mower's blade.)
             const blade = vehicles?.blade;
@@ -936,7 +1098,8 @@ async function start(): Promise<() => void> {
             corner.update(cameraRig, delta, DEMO_PLAY);
             // (Round a loop: its own track isn't a wall to the camera (it'd pull it in close over the top).)
             cameraRig.surfaces = vehicles?.onLoop ? undefined : course?.surfaces ?? levelSurfaces;
-            cameraRig.update(renderPosition, renderHeading, delta, gym.physics.statics, false, controller.mode !== 'air');
+            // (On a rail: as on the ground, for the camera's height (it follows the rail's rise, not a jump's).)
+            cameraRig.update(renderPosition, renderHeading, delta, gym.physics.statics, false, controller.mode !== 'air' || footRails.grinding || !!vehicles?.grinding);
             // (Round a loop: the camera follows its track, turning over with it.)
             vehicles?.loopCamera(camera, delta);
         }
@@ -993,6 +1156,9 @@ async function start(): Promise<() => void> {
         rewardWheel?.dispose();
         course?.dispose();
         showcase.dispose();
+        drop.dispose();
+        skull.dispose();
+        smoke.dispose();
         vehicles?.dispose();
         grass?.dispose();
         economyShop?.dispose();

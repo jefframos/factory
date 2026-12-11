@@ -36,6 +36,11 @@ export interface CameraLimits {
     /** Hard frame: the framed height never lags further than this below / above the player. */
     frameBelow: number;
     frameAbove: number;
+    /** On the ground, how far the framed height may trail the player (m): a step still eases, a long slope (a hill at
+     *  speed) doesn't drag it down into the hill. (Landing from a fall eases down to it, no jolt.) */
+    groundLag: number;
+    /** How high over the ground (terrains, ramps: the mesh surfaces) under it the camera keeps (m). */
+    groundClearance: number;
     /** Over-the-shoulder offset to the side, and the look-at height above the feet. */
     shoulder: number;
     lookHeight: number;
@@ -49,7 +54,7 @@ export interface CameraLimits {
 
 export const DEFAULT_CAMERA_LIMITS: Readonly<CameraLimits> = {
     minPitch: -0.35, maxPitch: 1.25, minDistance: 2, maxDistance: 12, followBelow: 1.6, followAbove: 0.4, frameBelow: 2.2,
-    frameAbove: 1, shoulder: 0.45, lookHeight: 1.45, followRate: 12, lookRate: 16, yawSpeed: 0.006, pitchSpeed: 0.004,
+    frameAbove: 1, groundLag: 0.35, groundClearance: 1.2, shoulder: 0.45, lookHeight: 1.45, followRate: 12, lookRate: 16, yawSpeed: 0.006, pitchSpeed: 0.004,
 };
 
 export class CameraRig {
@@ -60,6 +65,9 @@ export class CameraRig {
     public yaw = Math.PI;
     public pitch = 0.32;
     public surfaces?: MeshCollision;
+    /** The chase (rear) camera's tilt with the slope ridden (radians, nose up +; GymVehicles sets it): uphill it sits
+     *  lower behind, downhill higher, as if behind the vehicle along the slope. 0: level. */
+    public rearPitch = 0;
     /** Colliders the camera looks through rather than pulls in for: they fade out of its way (CameraOcclusion). */
     public seeThrough?: ReadonlySet<Collider>;
     /** Accepted manual look travel in pixels, excluding automatic camera turns. */
@@ -73,6 +81,8 @@ export class CameraRig {
     /** Smoothed height the camera frames; see `followHeight`. */
     private followY = 0;
     private anchorY = 0;
+    /** On the ground: how far the framed height may trail now (shrinks to groundLag, never grows; airborne: none). */
+    private lagLimit = Infinity;
     private readonly framed = new THREE.Vector3();
     /**
      * A transition (getting in or out of a vehicle): from where the camera was (`from`) to where the rig puts it now,
@@ -183,6 +193,7 @@ export class CameraRig {
     private followHeight(y: number, grounded: boolean, delta: number, snap: boolean): number {
         if (snap) {
             this.followY = this.anchorY = y;
+            this.lagLimit = this.limits.groundLag;
             return y;
         }
         if (grounded) this.anchorY = y;
@@ -190,6 +201,12 @@ export class CameraRig {
         this.followY += (this.anchorY - this.followY) * (1 - Math.exp(-(grounded ? 4 : 6) * delta));
         // Never let the player leave the frame, whatever the smoothing.
         this.followY = THREE.MathUtils.clamp(this.followY, y - this.limits.frameBelow, y + this.limits.frameAbove);
+        // (On the ground the trail only shrinks, to groundLag: a landing eases in, a slope can't pull it further behind.)
+        if (!grounded) this.lagLimit = Infinity;
+        else {
+            this.lagLimit = Math.max(this.limits.groundLag, Math.min(this.lagLimit, Math.abs(this.followY - y)));
+            this.followY = THREE.MathUtils.clamp(this.followY, y - this.lagLimit, y + this.lagLimit);
+        }
         return this.followY;
     }
 
@@ -228,9 +245,12 @@ export class CameraRig {
         if (this.mode === 'rear') {
             this.rear.distance = this.distance;
             this.rear.height = this.height;
-            this.rear.update(this.camera, position, heading, delta, snap);
+            this.rear.update(this.camera, position, heading, delta, snap, this.rearPitch);
             this.target.copy(position).y += 1.1;
+            this.aboveGround(this.camera.position);
             this.camera.position.copy(this.overBlock(this.target, this.camera.position, colliders, delta, snap));
+            // (Aimed again from where it ended up: moved up or in, it still looks at the player.)
+            this.camera.lookAt(this.target);
             return;
         }
         const fixed = FIXED[this.mode];
@@ -247,6 +267,7 @@ export class CameraRig {
             this.target.copy(position).addScaledVector(right, this.limits.shoulder).y += this.limits.lookHeight + (this.height - 2.8) * 0.3;
             const flat = Math.cos(this.pitch) * this.distance;
             this.desired.set(-Math.sin(yaw) * flat, Math.sin(this.pitch) * this.distance, -Math.cos(yaw) * flat).add(this.target);
+            this.aboveGround(this.desired);
             this.desired.copy(this.shorten(this.target, this.desired, colliders));
         }
         const rate = snap ? 1 : 1 - Math.exp(-this.limits.followRate * delta);
@@ -254,6 +275,16 @@ export class CameraRig {
         this.look.lerp(this.target, snap ? 1 : 1 - Math.exp(-this.limits.lookRate * delta));
         if (snap) this.look.copy(this.target);
         this.camera.lookAt(this.look);
+    }
+
+    /**
+     * Keeps a camera spot `groundClearance` over the ground (the mesh surfaces: terrains, ramps) right under it: on a
+     * hill (riding down it, the slope behind is higher than the player) it rides up over the slope instead of being
+     * buried in it (and pulled into the player's head, or swung overhead, to get out).
+     */
+    private aboveGround(point: THREE.Vector3): void {
+        const floor = this.surfaces?.ground(point.x, point.z, point.y + 30) ?? -Infinity;
+        if (floor + this.limits.groundClearance > point.y) point.y = floor + this.limits.groundClearance;
     }
 
     /** The chase camera's rise over something in its way (0 its own height .. 1 nearly overhead), eased. */
@@ -291,8 +322,10 @@ export class CameraRig {
         const { pullIn, letOut } = CameraRig.REACH_RATES;
         if (snap || this.reach < 0) this.reach = clear;
         else this.reach += (clear - this.reach) * (1 - Math.exp(-(clear < this.reach ? pullIn : letOut) * delta));
-        return lifted.sub(target).setLength(Math.min(this.reach, length)).add(target);
+        return lifted.sub(target).setLength(Math.min(Math.max(this.reach, CameraRig.MIN_REACH), length)).add(target);
     }
+    /** The chase camera never comes closer than this (m): any closer it's in the rider's head. */
+    public static readonly MIN_REACH = 1.8;
 
     /** Pulls the camera in front of walls between it and the player. */
     private shorten(from: THREE.Vector3, to: THREE.Vector3, colliders: readonly Collider[]): THREE.Vector3 {

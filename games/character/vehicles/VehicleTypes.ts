@@ -80,6 +80,8 @@ export interface VehicleDef {
     crash: VehicleCrash;
     /** It cuts grass (a mower): its blade (none: it doesn't). */
     blade?: VehicleBlade;
+    /** It grinds rails (game/RailGrind): jumped onto one it slides along it on its frame, posed for it. */
+    grind?: boolean;
 }
 
 export interface VehicleCatalog { version: 1; vehicles: VehicleDef[]; cameras: Record<VehicleKind, VehicleCamera> }
@@ -130,6 +132,7 @@ export function parseVehicle(value: unknown): VehicleDef {
         drive: numbers(drive, d.drive),
         suspension: numbers(isObject(value.suspension) ? value.suspension : {}, d.suspension),
         crash: numbers(isObject(value.crash) ? value.crash : {}, d.crash),
+        ...(value.grind === true ? { grind: true } : {}),
         ...(isObject(value.blade) ? { blade: { ...point(value.blade, BLADE_DEFAULTS), radius: Math.max(0.05, number(value.blade.radius, BLADE_DEFAULTS.radius)) } } : {}),
     };
 }

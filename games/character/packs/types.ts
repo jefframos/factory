@@ -19,13 +19,13 @@ export interface CustomizationField {
  * Procedural limb layer: carry poses are body-relative; climbing poses ('ledge', 'ladder') take world
  * targets for the hands and optionally the feet, and replace locomotion with a still body pose. 'seat' (riding a
  * vehicle) is the same with the knees bent up and forward: the host puts the hips on the seat, the feet reach the
- * footboard and the hands the wheel.
+ * footboard and the hands the wheel. 'grind' (on a rail): the feet on it, the knees bent a little, the arms out.
  */
 export type HoldPose =
     | { kind: 'none' }
     | { kind: 'one-hand'; radius: number }
     | { kind: 'two-hand'; radius: number }
-    | { kind: 'ledge' | 'ladder' | 'seat'; left: THREE.Vector3; right: THREE.Vector3; leftFoot?: THREE.Vector3; rightFoot?: THREE.Vector3 };
+    | { kind: 'ledge' | 'ladder' | 'seat' | 'grind'; left: THREE.Vector3; right: THREE.Vector3; leftFoot?: THREE.Vector3; rightFoot?: THREE.Vector3 };
 
 /** Rest-pose proportions measured from the rig, in world units. */
 export interface CharacterMetrics {

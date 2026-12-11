@@ -21,6 +21,8 @@ import { api, el, toast, isModalOpen } from './shared.js';
 import { levelBoxes, newPiece, ROAD_KIT } from '/level/LevelGeometry.ts';
 import { MARKER_KINDS, POOL_KINDS } from '/level/LevelTypes.ts';
 import { RAMP_DEFAULTS, rampTriangles } from '/level/RampShape.ts';
+import { TERRAIN_DEFAULTS, terrainTriangles } from '/level/TerrainShape.ts';
+import { RAIL_DEFAULTS, railPath, railPosts } from '/level/RailShape.ts';
 import { BOOST_DEFAULTS, LOOP_DEFAULTS, boostFrame, loopEntrySpeed, loopPad, loopTriangles } from '/level/LoopShape.ts';
 import { TRAP_KINDS, TRAP_SIZE, trapBoxes, trapFrame } from '/level/TrapShapes.ts';
 import { courseLayout, courseOf, simpleSlope } from '/level/CourseShape.ts';
@@ -203,6 +205,36 @@ function build() {
         mesh.userData.select = { list: 'ramps', index };
         world.add(mesh);
         overlay.add(facingArrow(ramp.x, ramp.z, (ramp.turns ?? 0) * Math.PI / 2, '#ffffff'));
+    });
+    // (The terrains: the game's own shape (level/TerrainShape.ts), its colours as the game has them.)
+    (level.terrains ?? []).forEach((terrain, index) => {
+        const { positions, colors } = terrainTriangles(terrain);
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+        geometry.computeVertexNormals();
+        const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }));
+        mesh.userData.select = { list: 'terrains', index };
+        world.add(mesh);
+    });
+    // (The rails: the game's own path (level/RailShape.ts) as a pipe, its posts, a handle on each point (green: its start).)
+    (level.rails ?? []).forEach((rail, index) => {
+        const path = railPath(rail);
+        if (path.length < 2) return;
+        const curve = new THREE.CatmullRomCurve3(path.map(({ pos }) => new THREE.Vector3(...pos)));
+        // (Drawn fatter than it is, so it can be clicked.)
+        const radius = Math.max(0.12, rail.radius ?? RAIL_DEFAULTS.radius);
+        world.add(shape(new THREE.TubeGeometry(curve, Math.max(8, path.length), radius, 8, false), rail.color ?? RAIL_DEFAULTS.color, { list: 'rails', index }));
+        if (rail.posts ?? RAIL_DEFAULTS.posts) {
+            for (const post of railPosts(rail, path)) {
+                overlay.add(boxMesh([post.x - 0.05, 0, post.z - 0.05], [post.x + 0.05, post.top, post.z + 0.05], RAIL_DEFAULTS.postColor, null));
+            }
+        }
+        rail.points.forEach((point, k) => {
+            const handle = shape(new THREE.SphereGeometry(0.22, 12, 8), k === 0 ? '#35b36a' : '#4c8dff', { list: 'railPoints', index, point: k });
+            handle.position.set(point.x, point.y, point.z);
+            world.add(handle);
+        });
     });
     // (The loops: the game's own shape (level/LoopShape.ts), an arrow at the way in.)
     (level.loops ?? []).forEach((loop, index) => {
@@ -578,21 +610,24 @@ function selected() {
     if (selection.list === 'trackStart') return level.track?.start ?? null;
     if (selection.list === 'course') return level.course ?? null;
     if (selection.list === 'coursePoints') return level.course?.path[selection.index] ?? null;
+    if (selection.list === 'railPoints') return level.rails?.[selection.index]?.points[selection.point] ?? null;
     return level[selection.list]?.[selection.index] ?? null;
 }
 
 /** Where the gizmo sits for the selected thing (its x, y, z keys). */
 function anchorOf(item, list) {
+    if (list === 'rails') { const [first] = item.points; return [first.x, first.y, first.z]; }
     if (list === 'blocks' || list === 'stairs') return [item.x, item.base ?? 0, item.z];
     if (list === 'ladders' || list === 'pools' || list === 'traps') return [item.x, 0, item.z];
     if (list === 'ramps' || list === 'loops') return [item.x, item.base ?? 0, item.z];
-    if (list === 'boosts' || list === 'grass') return [item.x, 0, item.z];
+    if (list === 'boosts' || list === 'grass' || list === 'terrains') return [item.x, 0, item.z];
     return [item.x, item.y ?? 0, item.z];
 }
 
 function select(next) {
     selection = next && (next.list === 'track' || next.list === 'trackStart' || (next.list === 'course' && level.course)
-        || (next.list === 'coursePoints' && level.course?.path[next.index]) || level[next.list]?.[next.index] !== undefined) ? next : null;
+        || (next.list === 'coursePoints' && level.course?.path[next.index])
+        || (next.list === 'railPoints' ? level.rails?.[next.index]?.points[next.point] !== undefined : level[next.list]?.[next.index] !== undefined)) ? next : null;
     showSelection();
     renderInspector();
     renderPieceList();
@@ -620,7 +655,7 @@ function showSelection() {
     const highlight = new THREE.Box3();
     world.traverse((object) => {
         const tag = object.userData.select;
-        if (object.isMesh && tag && tag.list === selection.list && tag.index === selection.index) highlight.expandByObject(object);
+        if (object.isMesh && tag && tag.list === selection.list && tag.index === selection.index && tag.point === selection.point) highlight.expandByObject(object);
     });
     if (!highlight.isEmpty()) selectionGroup.add(new THREE.Box3Helper(highlight.expandByScalar(0.05), SELECT_COLOR));
 }
@@ -634,11 +669,18 @@ function moveSelected() {
     const item = selected();
     if (!item || selection.list === 'track' || selection.list === 'course') return;
     const [x, y, z] = [snap(proxy.position.x), snap(proxy.position.y), snap(proxy.position.z)];
+    // (A whole rail: all its points along with its first.)
+    if (selection.list === 'rails') {
+        const [first] = item.points;
+        const [dx, dy, dz] = [x - first.x, Math.max(y, 0) - first.y, z - first.z];
+        edit(() => item.points.forEach((point) => { point.x += dx; point.y += dy; point.z += dz; }));
+        return;
+    }
     edit(() => {
         item.x = x;
         item.z = z;
         if (['blocks', 'stairs', 'ramps', 'loops'].includes(selection.list)) { if (y > 0) item.base = y; else delete item.base; }
-        else if (!['ladders', 'pools', 'traps', 'boosts', 'grass'].includes(selection.list)) item.y = y;
+        else if (!['ladders', 'pools', 'traps', 'boosts', 'grass', 'terrains'].includes(selection.list)) item.y = y;
     });
 }
 
@@ -684,6 +726,8 @@ const ADD = {
     ramp: ({ x, z }) => ['ramps', { x, z, w: RAMP_DEFAULTS.w, length: RAMP_DEFAULTS.length, height: RAMP_DEFAULTS.height, turns: 0 }],
     loop: ({ x, z }) => ['loops', { x, z, radius: LOOP_DEFAULTS.radius, w: LOOP_DEFAULTS.w, shift: LOOP_DEFAULTS.shift, turns: 0 }],
     grass: ({ x, z }) => ['grass', { x, z, w: 8, d: 6 }],
+    rail: ({ x, z }) => ['rails', { points: [{ x: x - 6, y: 1, z }, { x, y: 1, z }, { x: x + 6, y: 1, z }] }],
+    terrain: ({ x, z }) => ['terrains', { x, z, w: 40, d: 40, height: TERRAIN_DEFAULTS.height, seed: Math.floor(Math.random() * 1000) }],
     boost: ({ x, z }) => ['boosts', { x, z, w: BOOST_DEFAULTS.w, length: BOOST_DEFAULTS.length, turns: 0, speed: BOOST_DEFAULTS.speed }],
     mover: ({ x, z }) => ['movers', { x, y: 0.5, z, w: 2.4, h: 0.4, d: 2.4, color: '#61b9cf', swingX: 2, speedX: 0.6, liftY: 0, speedY: 0.4 }],
     marker: ({ x, z }) => {
@@ -777,10 +821,12 @@ function removeSelected() {
     if (!selection || selection.list === 'trackStart') return;
     const { list, index } = selection;
     if (list === 'coursePoints' && level.course.path.length <= 2) { toast('A course needs at least 2 points', 'error'); return; }
+    if (list === 'railPoints' && level.rails[index].points.length <= 2) { toast('A rail needs at least 2 points', 'error'); return; }
     edit(() => {
         if (list === 'track') level.track.pieces.splice(index, 1);
         else if (list === 'course') delete level.course;
         else if (list === 'coursePoints') level.course.path.splice(index, 1);
+        else if (list === 'railPoints') level.rails[index].points.splice(selection.point, 1);
         else level[list].splice(index, 1);
     });
     select(null);
@@ -796,10 +842,30 @@ function insertCoursePoint(at) {
     select({ list: 'coursePoints', index: Math.max(1, Math.min(at, path.length - 1)) });
 }
 
+/** A new point on rail `index` at `at` (in its order): halfway between its neighbours, or on past its end. */
+function insertRailPoint(index, at) {
+    const points = level.rails[index].points;
+    const [a, b] = at >= points.length ? [points[points.length - 2], points[points.length - 1]] : [points[at - 1] ?? points[0], points[at]];
+    const point = at >= points.length ? { x: snap(2 * b.x - a.x), y: snap(2 * b.y - a.y), z: snap(2 * b.z - a.z) }
+        : { x: snap((a.x + b.x) / 2), y: snap((a.y + b.y) / 2), z: snap((a.z + b.z) / 2) };
+    edit(() => points.splice(Math.max(1, at), 0, point));
+    select({ list: 'railPoints', index, point: Math.max(1, Math.min(at, points.length - 1)) });
+}
+
 function duplicateSelected() {
     const item = selected();
     if (!item || selection.list === 'trackStart' || selection.list === 'course') return;
     if (selection.list === 'coursePoints') { insertCoursePoint(selection.index + 1); return; }
+    if (selection.list === 'railPoints') { insertRailPoint(selection.index, selection.point + 1); return; }
+    if (selection.list === 'rails') {
+        // (A copy beside it: 2 m to its right as it starts, for a pair to jump between.)
+        const [a, b] = item.points;
+        const length = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+        const [sx, sz] = [snap(((b.z - a.z) / length) * 2), snap((-(b.x - a.x) / length) * 2)];
+        edit(() => level.rails.push({ ...structuredClone(item), points: item.points.map((p) => ({ x: p.x + sx, y: p.y, z: p.z + sz })) }));
+        select({ list: 'rails', index: level.rails.length - 1 });
+        return;
+    }
     if (selection.list === 'track') {
         edit(() => {
             const copy = structuredClone(item);
@@ -943,6 +1009,36 @@ function renderInspector() {
             numberField(item, 'height', 'Grass height (m)', 0.05, { min: 0.1, optional: true, empty: 0.5 }),
             colorField(item, 'color', 'Grass colour', '#4f9e3a'), colorField(item, 'cutColor', 'Mowed colour', '#9fd07a'),
             el('p', { class: 'muted small' }, 'Mow\'s grass: a vehicle with a blade (the mower: Tool Studio, Vehicles, "Cuts grass") cuts it as it drives over, leaving stripes by the way it went. All cut, it grows back a few seconds later.'));
+    } else if (list === 'terrains') {
+        title.textContent = 'Terrain';
+        fields.append(numberField(item, 'x', 'x'), numberField(item, 'z', 'z'),
+            numberField(item, 'w', 'Width (x)', 1, { min: 4 }), numberField(item, 'd', 'Depth (z)', 1, { min: 4 }),
+            numberField(item, 'height', 'Mountain height (m)', 0.5, { min: 0, optional: true, empty: TERRAIN_DEFAULTS.height }),
+            numberField(item, 'seed', 'Seed (which hills)', 1, { optional: true, empty: TERRAIN_DEFAULTS.seed }),
+            numberField(item, 'scale', 'Hill size (m across)', 1, { min: 2, optional: true, empty: TERRAIN_DEFAULTS.scale }),
+            numberField(item, 'detail', 'Roughness', 0.05, { min: 0, optional: true, empty: TERRAIN_DEFAULTS.detail }),
+            numberField(item, 'maxSlope', 'Steepest slope (deg)', 1, { min: 5, max: 45, optional: true, empty: TERRAIN_DEFAULTS.maxSlope }),
+            numberField(item, 'edge', 'Flattens over its edge (m)', 0.5, { min: 0, optional: true, empty: TERRAIN_DEFAULTS.edge }),
+            numberField(item, 'cell', 'Point spacing (m)', 0.25, { min: 0.5, optional: true, empty: TERRAIN_DEFAULTS.cell }),
+            colorField(item, 'color', 'Grass', TERRAIN_DEFAULTS.color), colorField(item, 'rock', 'Rock (steep)', TERRAIN_DEFAULTS.rock),
+            colorField(item, 'peak', 'Peaks', TERRAIN_DEFAULTS.peak),
+            el('p', { class: 'muted small' }, 'Walked and driven on. Low ground stays flat, higher ground rises into mountains; it meets the flat level at its edges. Never steeper than its steepest slope, so bikes can always climb it. A new seed: new hills.'));
+    } else if (list === 'rails') {
+        title.textContent = 'Rail';
+        fields.append(numberField(item, 'radius', 'Pipe radius (m)', 0.01, { min: 0.02, optional: true, empty: RAIL_DEFAULTS.radius }),
+            colorField(item, 'color', 'Colour', RAIL_DEFAULTS.color), checkField(item, 'posts', 'No posts', true),
+            numberField(item, 'postSpacing', 'Post every (m)', 0.5, { min: 1, optional: true, empty: RAIL_DEFAULTS.postSpacing }),
+            heading(`Path: ${item.points.length} points`),
+            el('p', { class: 'muted small' }, 'Jump onto it (on foot, or on a bike that grinds) and you slide it to its end, the way you were going. Jump off any time; steer and jump toward another rail nearby to hop across. Drag the handles to shape it (green: its start); select one to add a point after it (Ctrl+D) or delete it. Ctrl+D on the rail: a copy beside it.'),
+            buttons(['＋ Point past the end', () => insertRailPoint(selection.index, item.points.length)], ['Remove the rail', removeSelected]));
+        return;
+    } else if (list === 'railPoints') {
+        const count = level.rails[selection.index].points.length;
+        title.textContent = selection.point === 0 ? 'Rail: its start' : selection.point === count - 1 ? 'Rail: its end' : `Rail point ${selection.point + 1}`;
+        fields.append(numberField(item, 'x', 'x'), numberField(item, 'y', 'y (up)', 0.25, { min: 0 }), numberField(item, 'z', 'z'),
+            buttons(['＋ Point after', () => insertRailPoint(selection.index, selection.point + 1), 'Ctrl+D'], ['Delete', removeSelected, 'Del'],
+                ['Rail settings', () => select({ list: 'rails', index: selection.index })]));
+        return;
     } else if (list === 'boosts') {
         title.textContent = 'Boost pad';
         item.turns ??= 0;
@@ -1254,6 +1350,8 @@ async function open(name) {
     level.loops ??= [];
     level.boosts ??= [];
     level.grass ??= [];
+    level.terrains ??= [];
+    level.rails ??= [];
     level.traps ??= [];
     // (An old level's fixed course: now its own, editable.)
     level.course = courseOf(level);
@@ -1281,7 +1379,7 @@ function saveMeta() {
     meta.tab = document.getElementById('toolsTab').hidden ? 'level' : 'tools';
     meta.levels ??= {};
     meta.levels[levelName] = {
-        selection: selection && { list: selection.list, index: selection.index },
+        selection: selection && { list: selection.list, index: selection.index, point: selection.point },
         camera: { position: camera.position.toArray(), target: orbit.target.toArray() },
     };
     clearTimeout(metaTimer);

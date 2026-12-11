@@ -97,7 +97,8 @@
       "crash": {
         "speed": 7,
         "landing": 15
-      }
+      },
+      "grind": true
     },
     {
       "id": "race-car",

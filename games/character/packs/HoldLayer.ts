@@ -4,9 +4,9 @@ import type { HoldPose } from './types';
 
 const FADE = 0.18;
 
-/** The poses with world targets for the hands (and feet): hanging, on a ladder, seated. */
+/** The poses with world targets for the hands (and feet): hanging, on a ladder, seated, grinding a rail. */
 const limbPose = (pose: HoldPose): pose is Extract<HoldPose, { left: THREE.Vector3 }> =>
-    pose.kind === 'ledge' || pose.kind === 'ladder' || pose.kind === 'seat';
+    pose.kind === 'ledge' || pose.kind === 'ladder' || pose.kind === 'seat' || pose.kind === 'grind';
 const REACH_TIME = 0.4;
 
 /** Limb IK applied after animation for carrying objects, hanging from ledges and climbing ladders. */
@@ -104,7 +104,8 @@ export class HoldLayer {
         const weight = THREE.MathUtils.smoothstep(this.footWeight, 0, 1);
         const setWorld = (joint: THREE.Bone, value: THREE.Quaternion, amount: number) => this.setWorld(joint, value, amount);
         // Knees point forward (toward the wall or ladder) and slightly outward; seated, up and forward.
-        const lift = pose.kind === 'seat' ? 1.2 : 0;
+        // (Grinding: knees bent forward a little, a crouch.)
+        const lift = pose.kind === 'seat' ? 1.2 : pose.kind === 'grind' ? 0.35 : 0;
         solveArm(this.root, legs.right, this.root.localToWorld(this.rightFoot.clone()), undefined,
             new THREE.Vector3(side * 0.25, lift, 1).applyQuaternion(rotation), weight, false, setWorld);
         solveArm(this.root, legs.left, this.root.localToWorld(this.leftFoot.clone()), undefined,

@@ -350,6 +350,21 @@ export class VehicleStudio {
         renderBlade();
         blade.append(bladeTitle, cutsLabel, bladeNumbers);
         fields.push(blade);
+        // (Rails: jumped onto one, it grinds it (game/RailGrind.ts).)
+        const rails = document.createElement('fieldset');
+        const railsTitle = document.createElement('legend');
+        railsTitle.textContent = 'Rails';
+        const grinds = document.createElement('input');
+        grinds.type = 'checkbox';
+        grinds.checked = !!def.grind;
+        grinds.addEventListener('change', () => {
+            if (grinds.checked) def.grind = true; else delete def.grind;
+            this.changed();
+        });
+        const grindsLabel = document.createElement('label');
+        grindsLabel.append(grinds, ' Grinds rails (hopped onto one)');
+        rails.append(railsTitle, grindsLabel);
+        fields.push(rails);
         this.fields.replaceChildren(...fields);
         this.renderPoint();
     }

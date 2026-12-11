@@ -110,6 +110,19 @@ export class BendService {
                 uniform float uBendStrength;
             ` + shader.vertexShader;
 
+            // Sprites (SpriteMaterial) have no <project_vertex>: they billboard round their centre, modelViewMatrix[3].
+            // Bend that centre instead, so a halo sinks with the thing it sits on and still faces the camera.
+            shader.vertexShader = shader.vertexShader.replace(
+                `vec4 mvPosition = modelViewMatrix[ 3 ];`,
+                `
+                vec4 _bendCenter = modelMatrix[ 3 ];
+                float _sx = _bendCenter.x - uBendOrigin.x;
+                float _sz = _bendCenter.z - uBendOrigin.z;
+                _bendCenter.y -= ( _sx * _sx + _sz * _sz ) * uBendStrength;
+                vec4 mvPosition = viewMatrix * _bendCenter;
+                `
+            );
+
             // Working in world space (after modelMatrix) means the bend is always
             // in world-Y regardless of the object's local rotation or scale.
             shader.vertexShader = shader.vertexShader.replace(

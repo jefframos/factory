@@ -33,6 +33,7 @@ import type { BuiltLoop, LevelScene } from '../level/LevelBuilder';
 import { loopAxes, onBoost, rideLoop, sampleAt, type LoopSample } from '../level/LoopShape';
 import type { CameraMode, CameraRig } from './CameraRig';
 import { Ragdoll } from './Ragdoll';
+import { RAIL_GRIND, RailGrind } from './RailGrind';
 import { Vehicle } from '../vehicles/Vehicle';
 import { vehicleCamera, vehicleDef } from '../vehicles/catalog';
 
@@ -67,9 +68,37 @@ const DRIFT = { grip: 18, slide: 2.5, turn: 0.9, maxSlip: 1.0, scrub: 0.7, from:
 export const LOOP_CAM = { behind: 8, height: 4.2, lookAhead: 2.5, lookHeight: 0.6, easeIn: 4, easeOut: 2.5 };
 
 /** The vehicles' effects, each with its switch (the Effects panel). */
+/**
+ * The chase camera tilted with the slope ridden (CameraRig.rearPitch): uphill it drops behind and looks up the hill,
+ * downhill it rises and looks down it. `amount`: the share of the slope it takes (0: always level, 1: all of it);
+ * `span`: how far ahead and behind (m) the slope is measured (longer: smoother over bumps); `rate`: its easing (/s) on
+ * the ground, `airRate` in the air (back toward level).
+ */
+/**
+ * Slopes and speed: downhill gravity pulls the ride on past its top speed. Its top speed there is `downhillTop` x the
+ * slope's steepness (its sine) more (1: half again on a 30 degree descent); past its usual top only gravity speeds it up,
+ * `gravity` x g x that sine (m/s each second): momentum building, not the engine. Coasting down (no throttle) gravity
+ * alone takes it on toward that top (no braking). Back on the level it keeps that momentum, fading `carryFade` m/s each second. `uphillTop`: its top
+ * speed that much less up a slope (0: climbs at full speed, as before).
+ */
+export const SLOPE_SPEED = { downhillTop: 1, gravity: 1, carryFade: 3.5, uphillTop: 0 };
+
+/**
+ * A vehicle grinding a rail (VehicleDef.grind; game/RailGrind): its look on it: turned `yaw` (radians) off the rail's
+ * line, leaned `lean` (radians) over it, its pegs (its feet's height: VehicleDef.feet) on the rail's top (else `drop` of
+ * its height). Its ride: the rails' own (RAIL_GRIND), a little faster at least.
+ */
+export const VEHICLE_GRIND = { yaw: 0.32, lean: 0.14, drop: 0.35, ease: 14, snap: 12 };
+/** A grinding vehicle's rail settings (RailGrind's, as on foot's but wheels: caught a little further out, and faster on it). */
+export const VEHICLE_RAIL = { ...RAIL_GRIND, capture: 0.8, above: 1.1, below: 0.55, minSpeed: 9 };
+
+export const CHASE_TILT = { amount: 0.6, span: 5, rate: 2, airRate: 0.8 };
+
 export const VEHICLE_FX = { lean: true, suspension: true, steerBars: true, breakApart: true, bodyRoll: true, drift: true, followGround: true };
 
 export interface VehicleHost {
+    /** Put back at a spot after a crash (the game's respawn: dropped in); none: a plain teleport. */
+    place?(position: THREE.Vector3, heading: number): void;
     scene: THREE.Scene;
     level: LevelScene;
     physics: PhysicsWorld;
@@ -107,6 +136,14 @@ export class GymVehicles {
     private climb = 0;
     /** Its tilt to the ground under its wheels (radians): nose down (pitch), its left side up (roll; four wheels only). */
     private slopePitch = 0;
+    /** Riding the level's rails (a vehicle that grinds). */
+    private readonly grind: RailGrind;
+    /** The grind pose's weight (0 riding, 1 on a rail), eased: it turns onto the rail and back. */
+    private grindPose = 0;
+    /** Past its top speed: how fast that fades back (m/s each second): a boost pad's, or the slope's momentum's (slower). */
+    private overspeedFade = BOOST_FADE;
+    /** The ground's slope along the ride, measured long (CHASE_TILT.span) and eased: the chase camera's tilt (nose up +). */
+    private chasePitch = 0;
     private slopeRoll = 0;
     /** The handbrake held (SPACE / the jump button, a car's: index.ts). */
     public handbrake = false;
@@ -133,6 +170,7 @@ export class GymVehicles {
     private disposed = false;
 
     public constructor(private readonly host: VehicleHost) {
+        this.grind = new RailGrind(host.level.rails, VEHICLE_RAIL);
         for (const marker of host.level.markers('vehicle')) {
             const def = vehicleDef(marker.model);
             if (!def) { host.report(new Error(`No vehicle ${marker.model} (vehicles/vehicles.json)`)); continue; }
@@ -177,8 +215,12 @@ export class GymVehicles {
 
     /** Riding round a loop (the camera lets its track through). */
     public get onLoop(): boolean { return !!this.looping; }
+    /** On a rail (or jumping across to one). */
+    public get grinding(): boolean { return this.grind.active; }
     /** Crashed (the rider a ragdoll): no controls, the game skips the character's animation. */
     public get knockedOut(): boolean { return !!this.crash; }
+    /** Crashed: where the camera looks (the rider's ragdoll's). */
+    public ragdollFocus(out: THREE.Vector3): THREE.Vector3 | undefined { return this.crash?.ragdoll?.focus(out); }
     /** The vehicle ridden can hop (the jump button shows on touch). */
     public get canHop(): boolean { return (this.ride?.vehicle.def.drive.hop ?? 0) > 0; }
     /** The vehicle ridden has a handbrake (a car: the jump button shows on touch, held to slide). */
@@ -209,7 +251,7 @@ export class GymVehicles {
 
     /** F / GRAB: in, or out. False when there's nothing to do here (the gym's own grab goes on). */
     public interact(): boolean {
-        if (this.crash || this.looping) return true;
+        if (this.crash || this.looping || this.grind.active) return true;
         if (this.ride) { this.getOut(); return true; }
         if (this.near && this.host.controller.mode === 'ground' && this.host.character()) { this.getIn(this.near); return true; }
         return false;
@@ -222,6 +264,10 @@ export class GymVehicles {
         this.speed = this.steer = this.bars = this.roll = this.pitch = this.accel = 0;
         this.slopePitch = parked.vehicle.view.rotation.x;
         this.slopeRoll = parked.vehicle.view.rotation.z;
+        this.chasePitch = 0;
+        this.grind.reset();
+        this.grindPose = this.railSnapYaw = 0;
+        this.railSnap.set(0, 0, 0);
         this.travel = parked.heading;
         this.handbrake = false;
         Object.assign(this.spring, { front: 0, rear: 0, frontSpeed: 0, rearSpeed: 0 });
@@ -273,7 +319,11 @@ export class GymVehicles {
         parked.vehicle.view.position.copy(controller.position);
         // (Still on the slope it stopped on.)
         parked.vehicle.view.rotation.set(this.slopePitch, parked.heading, this.slopeRoll, 'YXZ');
-        this.slopePitch = this.slopeRoll = 0;
+        this.slopePitch = this.slopeRoll = this.chasePitch = 0;
+        camera.rearPitch = 0;
+        this.grind.reset();
+        this.grindPose = this.railSnapYaw = 0;
+        this.railSnap.set(0, 0, 0);
         parked.vehicle.steer(0);
         parked.vehicle.suspend(0, 0);
         this.park(parked);
@@ -319,18 +369,34 @@ export class GymVehicles {
         if (this.crash || this.looping) this.travel = parked.heading;
         if (this.crash) { this.stepCrash(delta); return true; }
         if (this.looping) { this.stepLoop(parked, delta, THREE.MathUtils.clamp(-input.y, -1, 1), THREE.MathUtils.clamp(input.x, -1, 1)); return true; }
+        this.grind.tick(delta);
+        if (this.grind.active) { this.stepGrind(parked, delta, THREE.MathUtils.clamp(input.x, -1, 1)); return true; }
         const { drive, crash, suspension } = parked.vehicle.def;
         controller.settings.maxJumps = 1;
         const before = this.speed;
         const throttle = THREE.MathUtils.clamp(-input.y, -1, 1);
         const steer = THREE.MathUtils.clamp(input.x, -1, 1);
-        const target = throttle >= 0 ? throttle * drive.speed : throttle * drive.reverse;
+        // (The slope it's going along (sine; + up): from how fast it's been climbing for its speed, on the ground going forward.)
+        const grade = controller.mode === 'ground' && this.speed > 0.5 ? THREE.MathUtils.clamp(this.climb / Math.hypot(this.climb, this.speed), -1, 1) : 0;
+        const [down, up] = [Math.max(0, -grade), Math.max(0, grade)];
+        // (Its top speed here: more downhill, less uphill (SLOPE_SPEED); gravity's pull down it.)
+        const top = drive.speed * Math.max(0.2, 1 + SLOPE_SPEED.downhillTop * down - SLOPE_SPEED.uphillTop * up);
+        const pull = SLOPE_SPEED.gravity * 9.81 * down;
+        // (Coasting down a slope: gravity alone takes it on toward the slope's top speed.)
+        const target = throttle > 0 ? throttle * top : throttle < 0 ? throttle * drive.reverse : down > 0.02 ? top : 0;
         // (Speeding up the way it's going: its acceleration; slowing or turning back: its brakes.)
         const speeding = Math.abs(target) > Math.abs(this.speed) && (this.speed === 0 || Math.sign(target) === Math.sign(this.speed));
-        // (Boosted past its top speed, not braking: fading back slowly.)
-        const boosted = this.speed > drive.speed && throttle >= 0;
-        const rate = (boosted ? BOOST_FADE : speeding ? drive.accel : drive.brake) * delta;
+        // (Past its usual top down a slope, only gravity speeds it up (momentum); below it, the engine and gravity.)
+        const speedUp = (throttle > 0 && this.speed < drive.speed ? drive.accel : 0) + pull;
+        if (pull > 0 && speeding && this.speed >= drive.speed) this.overspeedFade = SLOPE_SPEED.carryFade;
+        // Speeding up: that. Past its top here, not braking (a boost pad, a hill's momentum): fading back slowly.
+        // Coasting down a hill: rolling, slowing only as its momentum fades. Else (braking, coasting on the level): brakes.
+        const rate = (speeding ? speedUp
+            : throttle >= 0 && this.speed > top ? this.overspeedFade
+            : throttle === 0 && down > 0.02 ? SLOPE_SPEED.carryFade
+            : drive.brake) * delta;
         this.speed += THREE.MathUtils.clamp(target - this.speed, -rate, rate);
+        if (this.speed <= drive.speed) this.overspeedFade = BOOST_FADE;
         const grip = THREE.MathUtils.clamp(Math.abs(this.speed) / Math.max(0.1, drive.turnFrom), 0, 1);
         // (Right is a smaller heading; reversing turns the other way, like a car. Stopped or slow it still turns a little,
         // shuffled round on the spot, so it can be lined up before going: that fades out as the steering grips.)
@@ -364,6 +430,8 @@ export class GymVehicles {
         // (Into a wall: stopped by it, not pushing on at full speed. Too fast: a crash.)
         // (Its nose and tail kept out of walls too: the controller is only as wide as it is, not as long.)
         this.keepEnds(parked);
+        // (The rails' pipes: driven into, not through (on top of one, a vehicle that grinds is caught below).)
+        this.grind.pushOut(controller.position, Math.max(controller.settings.bodyRadius, parked.vehicle.half.x), parked.vehicle.half.y * 2);
         controller.velocity.set((controller.position.x - this.from.x) / delta, 0, (controller.position.z - this.from.z) / delta);
         const made = controller.velocity.length();
         const hitAt = Math.abs(this.speed);
@@ -373,6 +441,12 @@ export class GymVehicles {
         if (landed && crash.landing > 0 && controller.landingSpeed >= crash.landing) { this.crashOut(parked, hitAt); return true; }
         this.boostOn(parked);
         if (this.enterLoop(parked)) return true;
+        // (In the air over a rail, a vehicle that grinds: onto it.)
+        if (parked.vehicle.def.grind && controller.mode === 'air'
+            && this.grind.capture(controller.position, this.from, controller.velocity, controller.verticalVelocity, parked.heading)) {
+            this.ontoRail(parked);
+            return true;
+        }
         // The look: the bars, the lean, the pitch, the springs.
         this.accel += ((this.speed - before) / delta - this.accel) * (1 - Math.exp(-8 * delta));
         this.steer = steer;
@@ -435,6 +509,29 @@ export class GymVehicles {
         }
         this.slopePitch += (pitch - this.slopePitch) * ease(airborne ? 2 : 12);
         this.slopeRoll += (roll - this.slopeRoll) * ease(airborne ? 2 : 12);
+        this.followSlopeWithCamera(parked, airborne, ease);
+    }
+
+    /**
+     * The chase camera's tilt (CHASE_TILT): the ground's slope along the way it faces, from its height `span` m ahead and
+     * behind (not under the wheels, as its own tilt: over a long reach the terrain's facets and small bumps don't rock
+     * the view), eased; in the air, back toward level slowly (off a ramp the view doesn't snap).
+     */
+    private followSlopeWithCamera(parked: Parked, airborne: boolean, ease: (rate: number) => number): void {
+        const p = this.host.controller.position;
+        let slope = 0;
+        if (!airborne) {
+            const span = Math.max(0.5, CHASE_TILT.span);
+            const [sin, cos] = [Math.sin(parked.heading), Math.cos(parked.heading)];
+            // (As the wheels': looked for from a 45 degree slope's height that far out; nothing there or steeper: level.)
+            const height = (forward: number) => {
+                const y = this.host.ground(p.x + sin * forward, p.z + cos * forward, p.y + Math.abs(forward) + 0.2);
+                return Number.isFinite(y) && Math.abs(y - p.y) <= Math.abs(forward) ? y : p.y;
+            };
+            slope = Math.atan2(height(span) - height(-span), 2 * span);
+        }
+        this.chasePitch += (slope - this.chasePitch) * ease(airborne ? CHASE_TILT.airRate : CHASE_TILT.rate);
+        this.host.camera.rearPitch = this.chasePitch * CHASE_TILT.amount;
     }
 
     private readonly from = new THREE.Vector3();
@@ -486,6 +583,60 @@ export class GymVehicles {
         }
     }
 
+    // ------------------------------------------------------------ rails
+
+    /** Just caught by a rail: on it, facing along it, its lean and pitch let go (the grind pose takes over). */
+    private ontoRail(parked: Parked): void {
+        const { controller } = this.host;
+        const result = this.grind.step(1e-4, false);
+        // (Where it was and which way it faced, kept as the look's offset from the rail, fading (VEHICLE_GRIND.snap):
+        // it slides onto it rather than snapping there.)
+        this.railSnap.subVectors(controller.position, result.position);
+        this.railSnapYaw = angleTo(result.heading, parked.heading);
+        controller.carry(result.position, result.heading, 1e-4);
+        parked.heading = this.travel = result.heading;
+        this.climb = 0;
+        this.host.sound('click');
+    }
+    /** The look's offset from the rail just caught (position, heading), fading to nothing. */
+    private readonly railSnap = new THREE.Vector3();
+    private railSnapYaw = 0;
+
+    /**
+     * On a rail: it slides it (RailGrind); jump (its hop) jumps off, with the steering pushed a way, across to a rail
+     * that way. Off its end or a jump: flying on as it was going. The chase camera tilts with the rail's rise.
+     */
+    private stepGrind(parked: Parked, delta: number, steer: number): void {
+        const { controller } = this.host;
+        const h = parked.heading;
+        // (The steering's push, world and flat: right of the way it faces.)
+        this.railSide.set(-Math.cos(h) * steer, 0, Math.sin(h) * steer);
+        const result = this.grind.step(delta, controller.takeJump(), this.railSide);
+        controller.carry(result.position, result.heading, delta);
+        parked.heading = this.travel = result.heading;
+        this.speed = this.grind.speed;
+        this.bars += (-steer * 0.2 - this.bars) * (1 - Math.exp(-10 * delta));
+        // (Its lean and pitch let go on the rail (the grind pose takes over), easing, not snapping.)
+        const settle = 1 - Math.exp(-VEHICLE_GRIND.ease * delta);
+        this.roll -= this.roll * settle;
+        this.pitch -= this.pitch * settle;
+        if (result.landed) this.host.sound('click');
+        // (The chase camera along the rail's rise, as up a slope.)
+        const rise = Math.asin(THREE.MathUtils.clamp(this.grind.ahead(this.railAhead).y, -1, 1));
+        this.chasePitch += ((this.grind.grinding ? rise : 0) - this.chasePitch) * (1 - Math.exp(-CHASE_TILT.rate * delta));
+        this.host.camera.rearPitch = this.chasePitch * CHASE_TILT.amount;
+        if (!result.left) return;
+        // (Off it: flying on the way it was going, its heading that way across the ground.)
+        const { velocity, jumped } = result.left;
+        const flat = Math.hypot(velocity.x, velocity.z);
+        if (flat > 0.5) parked.heading = this.travel = Math.atan2(velocity.x, velocity.z);
+        this.speed = flat;
+        controller.verticalVelocity = velocity.y;
+        if (jumped) this.host.sound('jump');
+    }
+    private readonly railSide = new THREE.Vector3();
+    private readonly railAhead = new THREE.Vector3();
+
     // ------------------------------------------------------------ boosts and loops
 
     /** On a boost pad the way it points (on the ground, going forward): pushed up to its speed. */
@@ -499,6 +650,7 @@ export class GymVehicles {
         if (Math.cos(parked.heading - angle) < 0.55) return;
         const speed = pad.def.speed ?? 22;
         if (this.speed < speed) this.speed = speed;
+        this.overspeedFade = BOOST_FADE;
         if (this.boostedBy !== pad) this.host.sound('jump');
         this.boostedBy = pad;
     }
@@ -528,7 +680,8 @@ export class GymVehicles {
             this.renderS = s;
             this.renderAcross = this.camAcross = offset;
             this.camLoop = loop;
-            this.roll = this.pitch = this.bars = this.slopePitch = this.slopeRoll = 0;
+            this.roll = this.pitch = this.bars = this.slopePitch = this.slopeRoll = this.chasePitch = 0;
+            this.host.camera.rearPitch = 0;
             this.place(parked, sampleAt(loop.path, this.looping.s), 1 / 120);
             return true;
         }
@@ -658,12 +811,18 @@ export class GymVehicles {
         if (!parked) return;
         parked.vehicle.rebuild();
         const { controller } = this.host;
+        let spot = controller.position.clone().setY(controller.position.y + 0.02);
         if (!this.host.stable(controller.position, this.reach)) {
             const safe = this.host.safeSpot();
-            if (safe) parked.heading = safe.heading;
-            controller.teleport(safe ? safe.position.clone().setY(safe.position.y + 0.02) : controller.position, parked.heading);
-        } else controller.teleport(controller.position.clone().setY(controller.position.y + 0.02), parked.heading);
-        this.speed = this.steer = this.bars = this.roll = this.pitch = this.accel = this.climb = this.slopePitch = this.slopeRoll = 0;
+            if (safe) { parked.heading = safe.heading; spot = safe.position.clone().setY(safe.position.y + 0.02); }
+        }
+        if (this.host.place) this.host.place(spot, parked.heading);
+        else controller.teleport(spot, parked.heading);
+        this.speed = this.steer = this.bars = this.roll = this.pitch = this.accel = this.climb = this.slopePitch = this.slopeRoll = this.chasePitch = 0;
+        this.host.camera.rearPitch = 0;
+        this.grind.reset();
+        this.grindPose = this.railSnapYaw = 0;
+        this.railSnap.set(0, 0, 0);
         Object.assign(this.spring, { front: 0, rear: 0, frontSpeed: 0, rearSpeed: 0 });
     }
 
@@ -703,12 +862,24 @@ export class GymVehicles {
             return;
         }
         if (parked) {
+            // (On a rail: turned off its line, leaned over it, its pegs on it, the wheels still (VEHICLE_GRIND); eased in and out.)
+            const grinding = this.grind.grinding;
+            this.grindPose += ((grinding ? 1 : 0) - this.grindPose) * (1 - Math.exp(-VEHICLE_GRIND.ease * delta));
+            const g = this.grindPose < 1e-3 ? 0 : this.grindPose;
+            const fade = Math.exp(-VEHICLE_GRIND.snap * delta);
+            this.railSnap.multiplyScalar(fade);
+            this.railSnapYaw *= fade;
+            if (this.railSnap.lengthSq() < 1e-6) this.railSnap.set(0, 0, 0);
             // (The wheels roll the way it went: along its heading, forward +.)
             const view = parked.vehicle.view;
             const moved = (at.x - view.position.x) * Math.sin(parked.heading) + (at.z - view.position.z) * Math.cos(parked.heading);
-            if (Math.abs(moved) < 2) parked.vehicle.roll(moved);
-            view.position.copy(at);
-            view.rotation.set(this.slopePitch + (VEHICLE_FX.lean ? this.pitch : 0), parked.heading, this.slopeRoll + (VEHICLE_FX.lean ? this.roll : 0), 'YXZ');
+            if (Math.abs(moved) < 2 && !grinding) parked.vehicle.roll(moved);
+            view.position.copy(at).add(this.railSnap);
+            const { feet } = parked.vehicle.def;
+            view.position.y -= (feet ? feet.y : parked.vehicle.half.y * 2 * VEHICLE_GRIND.drop) * g;
+            const ride = 1 - g;
+            view.rotation.set((this.slopePitch + (VEHICLE_FX.lean ? this.pitch : 0)) * ride, parked.heading + this.railSnapYaw + VEHICLE_GRIND.yaw * g,
+                (this.slopeRoll + (VEHICLE_FX.lean ? this.roll : 0)) * ride + VEHICLE_GRIND.lean * g, 'YXZ');
             parked.vehicle.steer(VEHICLE_FX.steerBars ? this.bars : 0);
             parked.vehicle.suspend(VEHICLE_FX.suspension ? this.spring.front : 0, VEHICLE_FX.suspension ? this.spring.rear : 0);
             if (rider) parked.vehicle.seat(rider);
@@ -776,6 +947,7 @@ export class GymVehicles {
             this.looping = undefined;
         }
         if (this.crash) this.endCrash();
+        this.grind.reset();
         if (this.ride) this.getOut();
     }
 

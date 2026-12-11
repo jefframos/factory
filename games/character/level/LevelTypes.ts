@@ -105,6 +105,18 @@ export interface LevelLoop { x: number; z: number; radius: number; w: number; tu
     /** Its way in's built-in boost pad's speed (m/s; 0: none; unset: enough to get round: LoopShape.loopPad). */
     boost?: number }
 
+/** A grind rail (level/RailShape builds its path; game/RailGrind rides it): a pipe through `points` (its middle line;
+ * y its height), rounded between them, `radius` thick, on posts down to the ground (`posts` false: none, floating) about
+ * every `postSpacing` m. Jumped onto from the air, on foot or on a vehicle that grinds (VehicleDef.grind). */
+export interface LevelRail { points: { x: number; y: number; z: number }[]; radius?: number; color?: string; posts?: boolean; postSpacing?: number }
+
+/** A terrain (level/TerrainShape builds it): hills and mountains `w` x `d` round (`x`, `z`), up to `height` m, its
+ * features about `scale` m across (`seed`: which hills), roughened by `detail`, falling to the ground over its last
+ * `edge` m, never steeper than `maxSlope` degrees; `cell` m between its points. Walked and driven on. Colours: `color`
+ * its grass, `rock` where steep, `peak` up high. */
+export interface LevelTerrain { x: number; z: number; w: number; d: number; height?: number; scale?: number; detail?: number;
+    edge?: number; maxSlope?: number; cell?: number; seed?: number; color?: string; rock?: string; peak?: string }
+
 /** A boost pad (level/LoopShape): `w` x `length` centred at (`x`, `z`), pointing toward `turns`; a vehicle over it the way
  * it points is pushed to `speed` m/s. */
 export interface LevelBoost { x: number; z: number; w: number; length: number; turns?: number; speed?: number }
@@ -158,6 +170,8 @@ export interface SceneLevel {
     ramps?: LevelRamp[];
     /** Loops (none: an older level). */
     loops?: LevelLoop[];
+    terrains?: LevelTerrain[];
+    rails?: LevelRail[];
     /** Boost pads for vehicles (none: an older level). */
     boosts?: LevelBoost[];
     /** Grass to mow (none: an older level). */

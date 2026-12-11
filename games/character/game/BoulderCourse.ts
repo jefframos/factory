@@ -17,6 +17,8 @@ import type { LevelCourse } from '../level/LevelTypes';
 export interface CourseTrap { trap: Trap; back: THREE.Vector3; heading?: number; knock?: readonly [number, number]; fling?: boolean }
 
 export interface BoulderCourseHost {
+    /** Put back at a spot (the game's respawn: dropped in); none: a plain teleport. */
+    place?(position: THREE.Vector3, heading: number): void;
     scene: THREE.Scene;
     physics: PhysicsWorld;
     controller: FreeController;
@@ -255,6 +257,12 @@ export class BoulderCourse {
         } finally { this.awarding = false; }
     }
     public render(): void { this.ragdoll?.body.render(); }
+    /** Knocked out: where the camera looks (the ragdoll's). */
+    public ragdollFocus(out: THREE.Vector3): THREE.Vector3 | undefined { return this.ragdoll?.body.focus(out); }
+    private place(position: THREE.Vector3, heading: number): void {
+        if (this.host.place) this.host.place(position, heading);
+        else this.host.controller.teleport(position, heading);
+    }
     /** The player was moved by the game (a teleport): no boulder sweep from where they were. */
     public teleported(): void { this.previous.copy(this.host.controller.position); }
     public cancelRagdoll(): void { this.ragdoll?.body.restore(); this.ragdoll = undefined; }
@@ -273,13 +281,13 @@ export class BoulderCourse {
         const trap = this.trapHit;
         this.trapHit = undefined;
         if (trap) {
-            this.host.controller.teleport(trap.back, trap.heading ?? 0);
+            this.place(trap.back, trap.heading ?? 0);
             this.previous.copy(trap.back);
             this.immunity = BOULDER_COURSE.immunitySeconds;
             this.host.respawned();
             return;
         }
-        this.host.controller.teleport(this.start, this.layout.heading);
+        this.place(this.start, this.layout.heading);
         this.previous.copy(this.start);
         this.immunity = BOULDER_COURSE.immunitySeconds;
         this.run++;

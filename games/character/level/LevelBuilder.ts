@@ -10,10 +10,13 @@ import { loader } from '../packs/runtime';
 import { ECONOMY_MODELS, EconomyPickup, economyGlow, loadEconomyModel, type EconomyModelName } from '../economy/EconomyModels';
 import type { Collider, PhysicsWorld } from '../game/Physics';
 import { ROAD_KIT, levelBoxes, toLocal, type LevelBox, type SolvedPiece } from './LevelGeometry';
-import type { LevelBoost, LevelLoop, LevelMarker, LevelMover, LevelPool, MarkerKind, SceneLevel } from './LevelTypes';
+import type { LevelBoost, LevelLoop, LevelMarker, LevelMover, LevelPool, LevelRail, LevelTerrain, MarkerKind, SceneLevel } from './LevelTypes';
 import { createSurfacePool } from '../game/SurfacePool';
 import { courseOf } from './CourseShape';
 import { RAMP_DEFAULTS, rampTriangles } from './RampShape';
+import { terrainTriangles } from './TerrainShape';
+import { RAIL_DEFAULTS, railPosts } from './RailShape';
+import { buildRail, type BuiltRail } from '../game/RailGrind';
 import { makeSignPlate } from './SignPlate';
 import { LOOP_DEFAULTS, boostFrame, loopPad, loopPath, loopTriangles, type LoopSample } from './LoopShape';
 
@@ -63,6 +66,10 @@ export class LevelScene {
     public readonly pools: BuiltPool[] = [];
     /** The ramps' meshes: the game walks and drives on them (MeshCollision: their slopes ground, their sides walls). */
     public readonly ramps: THREE.Mesh[] = [];
+    /** The terrains' meshes (hills and mountains: ground where they're gentle enough, walls where not, as the ramps). */
+    public readonly terrains: THREE.Mesh[] = [];
+    /** The grind rails (game/RailGrind rides them). */
+    public readonly rails: BuiltRail[] = [];
     /** The loops (their meshes are ground and walls too, as the ramps). */
     public readonly loops: BuiltLoop[] = [];
     public readonly boosts: BuiltBoost[] = [];
@@ -114,6 +121,8 @@ export class LevelScene {
             this.group.add(mesh);
             this.ramps.push(mesh);
         }
+        for (const def of level.terrains ?? []) this.terrain(def, physics);
+        for (const def of level.rails ?? []) this.rail(def, physics);
         for (const def of level.loops ?? []) this.loop(def);
         for (const def of level.boosts ?? []) this.boost(def);
         this.roads = this.buildRoads();
@@ -158,6 +167,53 @@ export class LevelScene {
             collider.max.set(x + def.w / 2, y + def.h / 2, def.z + def.d / 2);
         }
         if (BOOST_FX.scroll) for (const { mesh } of this.boosts) (mesh.material as THREE.MeshBasicMaterial).map!.offset.y = -this.time * 1.6;
+    }
+
+    /** A terrain (level/TerrainShape): one mesh, each triangle its own colour (grass, rock, snow), flat shaded. */
+    private terrain(def: LevelTerrain, physics: PhysicsWorld): void {
+        const { positions, colors } = terrainTriangles(def);
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+        geometry.computeVertexNormals();
+        const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }));
+        mesh.name = 'Terrain';
+        mesh.castShadow = mesh.receiveShadow = true;
+        this.group.add(mesh);
+        this.terrains.push(mesh);
+        // (A floor under it, as the level's ground: what falls (eggs, crates: the physics doesn't know the hills) stops.)
+        physics.addStatic(new THREE.Vector3(def.x - def.w / 2, -1, def.z - def.d / 2), new THREE.Vector3(def.x + def.w / 2, 0, def.z + def.d / 2), false);
+    }
+
+    /** A grind rail: a pipe along its path, on posts down to the ground. Not solid: it's ridden, not walked into. */
+    private rail(def: LevelRail, physics: PhysicsWorld): void {
+        const built = buildRail(def);
+        if (!built) return;
+        const curve = new THREE.CatmullRomCurve3(built.path.map(({ pos }) => new THREE.Vector3(...pos)), false, 'centripetal');
+        const pipe = new THREE.Mesh(new THREE.TubeGeometry(curve, Math.max(2, built.path.length), built.radius, 10, false),
+            new THREE.MeshStandardMaterial({ color: def.color ?? RAIL_DEFAULTS.color, metalness: 0.6, roughness: 0.35 }));
+        pipe.name = 'Rail';
+        pipe.castShadow = pipe.receiveShadow = true;
+        this.group.add(pipe);
+        // (Its ends capped: a ball each.)
+        for (const end of [built.path[0].pos, built.path[built.path.length - 1].pos]) {
+            const cap = new THREE.Mesh(new THREE.SphereGeometry(built.radius, 10, 8), pipe.material);
+            cap.position.set(...end);
+            cap.name = 'RailCap';
+            this.group.add(cap);
+        }
+        for (const post of railPosts(def, built.path)) {
+            const mesh = new THREE.Mesh(this.unitBox, this.material(RAIL_DEFAULTS.postColor));
+            const width = built.radius * 1.3;
+            mesh.scale.set(width, post.top, width);
+            mesh.position.set(post.x, post.top / 2, post.z);
+            mesh.castShadow = mesh.receiveShadow = true;
+            this.group.add(mesh);
+            // (Solid, up to the pipe's underside: walked into, not through. The pipe itself: RailGrind.pushOut.)
+            physics.addStatic(new THREE.Vector3(post.x - width / 2, 0, post.z - width / 2),
+                new THREE.Vector3(post.x + width / 2, Math.max(0.01, post.top - built.radius), post.z + width / 2), false);
+        }
+        this.rails.push(built);
     }
 
     private loop(def: LevelLoop): void {
@@ -315,6 +371,12 @@ export class LevelScene {
             }
         });
         for (const { pickup } of this.pickups) pickup.dispose();
+        for (const mesh of this.terrains) { mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose(); }
+        this.group.traverse((child) => {
+            if (child instanceof THREE.Mesh && child.name === 'Rail') { child.geometry.dispose(); (child.material as THREE.Material).dispose(); }
+            // (Its caps share its material: their geometry only.)
+            else if (child instanceof THREE.Mesh && child.name === 'RailCap') child.geometry.dispose();
+        });
         for (const { mesh } of this.pools) { (mesh.userData.free as () => void)(); mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose(); }
         this.unitBox.dispose();
         for (const geometry of this.segmentedBoxes.values()) geometry.dispose();

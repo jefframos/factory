@@ -51,6 +51,10 @@ export interface ShowcaseHost {
     baseJumps(): number;
     /** Back to the start (lava with no safe spot yet). */
     home(): void;
+    /** Put back at a spot as a moment (RespawnDrop: dropped in, the controls off a beat); none: a plain teleport. */
+    dropIn?(position: THREE.Vector3, heading: number): void;
+    /** Dying already (the lava's death under way): no more of it. */
+    dying?(): boolean;
 }
 
 type StationId = 'wings' | 'water' | 'lava' | 'treadmill' | 'fly';
@@ -220,9 +224,11 @@ export class GymShowcase {
         if (wading) { controller.speedModifiers.set('water', SHOWCASE.water.slow); this.tried('water'); }
         else controller.speedModifiers.delete('water');
         // (Lava: back to safe ground.)
-        if (!this.flying && controller.mode !== 'hang' && p.y < 0.1 && level.poolAt(p.x, p.y, p.z, -SHOWCASE.lava.inside, 'lava')) {
+        if (!this.host.dying?.() && !this.flying && controller.mode !== 'hang' && p.y < 0.1 && level.poolAt(p.x, p.y, p.z, -SHOWCASE.lava.inside, 'lava')) {
             this.host.sound('click');
-            if (!this.safe.restore()) this.host.home();
+            if (!this.safe.known) this.host.home();
+            else if (this.host.dropIn) this.host.dropIn(this.safe.position, this.safe.heading);
+            else this.safe.restore();
             this.host.status('Too hot! Back to safe ground.');
         } else this.safe.update();
         // (On a stone standing in the lava: tried.)
