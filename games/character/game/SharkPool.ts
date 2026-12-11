@@ -139,7 +139,9 @@ export class SharkPool {
     private time = 0;
 
     /** `pool`: its middle and size; `obstacles`: what stands in it (blocks, xz rectangles). */
-    public constructor(scene: THREE.Scene, pool: { x: number; z: number; w: number; d: number }, obstacles: readonly Rect[]) {
+    /** `sound`: plays a sound by name (the splashes, the bite). */
+    public constructor(scene: THREE.Scene, pool: { x: number; z: number; w: number; d: number }, obstacles: readonly Rect[],
+        private readonly sound: (name: string, rate?: number, volume?: number) => void = () => {}) {
         this.view.name = 'SharkPool';
         this.bounds = { x0: pool.x - pool.w / 2, x1: pool.x + pool.w / 2, z0: pool.z - pool.d / 2, z1: pool.z + pool.d / 2 };
         this.obstacles = obstacles.map(r => ({ ...r }));
@@ -301,6 +303,7 @@ export class SharkPool {
         this.breach = { t: 0, from, way, splashedDown: false, bit: false };
         this.swallowed = false;
         this.splash(at, 26, 5.5, 1);
+        this.sound('splash', 0.9);
     }
 
     /** When the shark's nose reaches the player's middle (s into the breach). */
@@ -485,11 +488,13 @@ export class SharkPool {
             breach.bit = true;
             this.swallowed = true;
             this.splash(view.position.clone().setY(SHARKS.surface), 14, 4, 0.6);
+            this.sound('chomp', 0.85);
         }
         // (Back into the water: a big splash; under, gone.)
         if (!breach.splashedDown && vy < 0 && y < SHARKS.surface + 0.4) {
             breach.splashedDown = true;
             this.splash(view.position.clone().setY(SHARKS.surface), 30, 6, 1.2);
+            this.sound('splash', 0.75);
         }
         if (breach.splashedDown && y < -2.5) { this.breach = undefined; view.visible = false; }
     }

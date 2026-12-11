@@ -47,7 +47,8 @@ export interface ShowcaseHost {
     character(): CharacterInstance | undefined;
     status(text: string): void;
     report(error: unknown): void;
-    sound(name: 'reward' | 'click' | 'jump'): void;
+    /** A sound by name (game/CharacterAudio.ts's), at `rate` and `volume` (x). */
+    sound(name: string, rate?: number, volume?: number): void;
     /** Jumps with no wings (the play options'). */
     baseJumps(): number;
     /** Back to the start (lava with no safe spot yet). */
@@ -56,6 +57,16 @@ export interface ShowcaseHost {
     dropIn?(position: THREE.Vector3, heading: number, cause: 'lava' | 'poison' | 'shark'): void;
     /** Dying already (the lava's death under way): no more of it. */
     dying?(): boolean;
+}
+
+/** A pickup's sound, by what it is: coins and cash jingle, gems (and stars, clovers, energy) ring like glass, keys and
+ *  locks jangle, chests knock like wood, trophies and medals clink like metal. */
+function pickupSound(model: string): string {
+    if (/^(coin|cash|gold)/.test(model)) return `coin-${Math.floor(Math.random() * 3)}`;
+    if (/^(key|lock)/.test(model)) return 'keys';
+    if (/^chest/.test(model)) return 'chest';
+    if (/^(trophy|medal)/.test(model)) return 'metal';
+    return 'gem';
 }
 
 type StationId = 'wings' | 'water' | 'lava' | 'treadmill' | 'fly';
@@ -84,6 +95,10 @@ export class GymShowcase {
     private time = 0;
     private textPrompt = '';
     private disposed = false;
+    /** In the water last step (a splash going in). */
+    private wading = false;
+    /** Wading now (footsteps splash). */
+    public get inWater(): boolean { return this.wading; }
     /** Each shark pool's sharks. */
     private readonly sharks = new Map<LevelPool, SharkPool>();
 
@@ -100,7 +115,7 @@ export class GymShowcase {
             const [x0, x1, z0, z1] = [def.x - def.w / 2, def.x + def.w / 2, def.z - def.d / 2, def.z + def.d / 2];
             const standing = level.boxes.filter(box => box.min[0] < x1 && box.max[0] > x0 && box.min[2] < z1 && box.max[2] > z0 && box.min[1] < 0.5)
                 .map(box => ({ x0: box.min[0], x1: box.max[0], z0: box.min[2], z1: box.max[2] }));
-            this.sharks.set(def, new SharkPool(host.scene, def, standing));
+            this.sharks.set(def, new SharkPool(host.scene, def, standing, (name, rate, volume) => host.sound(name, rate, volume)));
         }
         this.safe = new SafeSpot(host.controller, p => !level.poolAt(p.x, p.y, p.z, SHOWCASE.lava.margin, DEADLY_POOLS));
         for (const marker of level.markers('wings')) this.wingPads.push(this.pad(marker, '#b990f4', 'wings'));
@@ -236,6 +251,9 @@ export class GymShowcase {
         const wading = !this.flying && !!level.poolAt(p.x, p.y, p.z, 0, ['water', 'shark']);
         if (wading) { controller.speedModifiers.set('water', SHOWCASE.water.slow); this.tried('water'); }
         else controller.speedModifiers.delete('water');
+        // (Into the water: a splash.)
+        if (wading && !this.wading) this.host.sound('splash-small', 0.95 + Math.random() * 0.1, 0.8);
+        this.wading = wading;
         // (Lava, poison: back to safe ground at once. Shark water: when its shark gets them (SharkPool.hunt: a moment's
         // grace, then it charges; out of the water first and it gives up).)
         const inside = !this.host.dying?.() && !this.flying && controller.mode !== 'hang' && p.y < 0.1
@@ -319,7 +337,7 @@ export class GymShowcase {
             const count = (this.collected.get(entry.model) ?? 0) + 1;
             this.collected.set(entry.model, count);
             const total = [...this.collected.values()].reduce((sum, n) => sum + n, 0);
-            this.host.sound('reward');
+            this.host.sound(pickupSound(entry.model), 0.94 + Math.random() * 0.12);
             this.host.status(`${ECONOMY_MODELS[entry.model].label}! ×${count} (${total} collected)`);
         });
     }

@@ -36,6 +36,7 @@ import { Ragdoll } from './Ragdoll';
 import { RAIL_GRIND, RailGrind } from './RailGrind';
 import { Vehicle } from '../vehicles/Vehicle';
 import { vehicleCamera, vehicleDef } from '../vehicles/catalog';
+import type { VehicleKind } from '../vehicles/VehicleTypes';
 
 /** How near (m, past its side) the player gets in. */
 const REACH = 1.1;
@@ -111,7 +112,8 @@ export interface VehicleHost {
     camera: CameraRig;
     character: () => CharacterInstance | undefined;
     report: (error: unknown) => void;
-    sound: (name: 'click' | 'jump') => void;
+    /** A sound by name (game/CharacterAudio.ts's), at `rate` and `volume` (x). */
+    sound: (name: string, rate?: number, volume?: number) => void;
     /** The held tool put away while driving (true), back in hand (false). */
     stow: (stowed: boolean) => void;
     /** The ground's height at (x, z) at or under `maxY` (the level's surfaces and boxes; none: -Infinity). */
@@ -224,6 +226,11 @@ export class GymVehicles {
     public get onLoop(): boolean { return !!this.looping; }
     /** On a rail (or jumping across to one). */
     public get grinding(): boolean { return this.grind.active; }
+    /** The engine running (riding, not crashed): its kind and how hard it's working (its speed's share of its top, 0..1.3). */
+    public get engine(): { kind: VehicleKind; load: number } | undefined {
+        if (!this.ride || this.crash) return undefined;
+        return { kind: this.ride.vehicle.def.kind, load: Math.min(1.3, Math.abs(this.speed) / Math.max(0.1, this.ride.vehicle.def.drive.speed)) };
+    }
     /** Crashed (the rider a ragdoll): no controls, the game skips the character's animation. */
     public get knockedOut(): boolean { return !!this.crash; }
     /** Crashed: where the camera looks (the rider's ragdoll's). */
@@ -431,6 +438,7 @@ export class GymVehicles {
         this.stick.set(0, moving ? -Math.sign(this.speed) : 0);
         controller.speedModifiers.set('vehicle', Math.abs(this.speed) / controller.settings.speed);
         const landings = controller.landings;
+        const hops = controller.jumps;
         const wasGrounded = controller.mode === 'ground';
         const y = controller.position.y;
         this.from.copy(controller.position);
@@ -449,6 +457,9 @@ export class GymVehicles {
         const hitAt = Math.abs(this.speed);
         if (moving && made < hitAt) this.speed = Math.sign(this.speed) * Math.max(made, hitAt - drive.brake * delta);
         const landed = controller.landings !== landings;
+        // (A hop: the tyres pushing off; down again: a thump, harder the harder it lands.)
+        if (controller.jumps !== hops) this.host.sound('bounce', 1.15, 0.6);
+        if (landed) this.host.sound('bounce', 0.85, Math.min(1, 0.25 + controller.landingSpeed / 14));
         if (crash.speed > 0 && hitAt >= crash.speed && made < hitAt * 0.35) { this.crashOut(parked, hitAt); return true; }
         if (landed && crash.landing > 0 && controller.landingSpeed >= crash.landing) { this.crashOut(parked, hitAt); return true; }
         this.boostOn(parked);
@@ -608,7 +619,7 @@ export class GymVehicles {
         controller.carry(result.position, result.heading, 1e-4);
         parked.heading = this.travel = result.heading;
         this.climb = 0;
-        this.host.sound('click');
+        this.host.sound('rail', 0.9);
     }
     /** The look's offset from the rail just caught (position, heading), fading to nothing. */
     private readonly railSnap = new THREE.Vector3();
@@ -632,7 +643,7 @@ export class GymVehicles {
         const settle = 1 - Math.exp(-VEHICLE_GRIND.ease * delta);
         this.roll -= this.roll * settle;
         this.pitch -= this.pitch * settle;
-        if (result.landed) this.host.sound('click');
+        if (result.landed) this.host.sound('rail', 0.9);
         // (The chase camera along the rail's rise, as up a slope.)
         const rise = Math.asin(THREE.MathUtils.clamp(this.grind.ahead(this.railAhead).y, -1, 1));
         this.chasePitch += ((this.grind.grinding ? rise : 0) - this.chasePitch) * (1 - Math.exp(-CHASE_TILT.rate * delta));
@@ -799,7 +810,9 @@ export class GymVehicles {
         this.crash = { remaining: CRASH_SECONDS, ragdoll };
         this.speed = 0;
         this.host.controller.speedModifiers.delete('vehicle');
-        this.host.sound('click');
+        // (A car's crash; a bike's or a mower's: metal on the ground. The rider's body too.)
+        this.host.sound(parked.vehicle.def.kind === 'car' ? 'crash-car' : 'crash-bike');
+        this.host.sound('body', 0.9);
     }
 
     private stepCrash(delta: number): void {

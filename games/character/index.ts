@@ -30,7 +30,9 @@ import { SmokePuff } from './game/SmokePuff';
 import { findHumanoidBones } from 'core/three/physics/HumanoidRig';
 import { RAIL_POSE, railStance } from './game/RailPose';
 import { CornerCamera, addPlayDebug, afterStep, applyCameraSetup, applyPlayOptions, moveScale } from './game/PlayOptions';
-import { createCharacterAudio } from './game/CharacterAudio';
+import { CHARACTER_SOUNDS, createCharacterAudio, pick } from './game/CharacterAudio';
+import { MoveSounds } from './game/MoveSounds';
+import { EngineSound, type EngineVoice } from './game/audio/EngineSound';
 import PlatformHandler, { type AdMobConfig, type IapConfig } from 'core/platforms/PlatformHandler';
 import { getPlatformInstance } from 'core/platforms/PlatformFactory';
 import { GameplaySession } from 'core/platforms/GameplaySession';
@@ -286,7 +288,8 @@ async function start(): Promise<() => void> {
     // the level's markers and pools put them.)
     // (Put back (lava, off the world, a respawn): dropped in over the spot in a beam of light, no controls till just
     // after landing: game/RespawnDrop.ts.)
-    const drop = new RespawnDrop(scene, controller, () => audio.play('click'));
+    // (Dropped back in: a body landing softly.)
+    const drop = new RespawnDrop(scene, controller, () => audio.play('land', 1, 0.7));
     respawnDrop = drop;
     // (A death: a skull pops over the head (game/DeathSkull.ts), a moment, then put back (the drop above). Lava and
     // falls: frozen where it happened (in lava, sinking); a ragdoll (a boulder, a trap, a crash): it tumbles meanwhile.)
@@ -299,6 +302,9 @@ async function start(): Promise<() => void> {
         skull.show(0.08);
         footRails.reset();
         if (kind === 'lava' || kind === 'poison') smoke.burst(controller.position, controller.height, kind);
+        // (Lava: a burn and a hiss; poison: a splash into acid. A shark's and a fall's are their own.)
+        if (kind === 'lava') { audio.play('burn'); audio.play('sizzle'); }
+        else if (kind === 'poison') { audio.play('splash-small', 0.8); audio.play('sizzle', 0.75); }
     };
     const heads = new WeakMap<object, THREE.Object3D | undefined>();
     /** Over the character's head (its head bone; none: its height over its feet). */
@@ -612,7 +618,8 @@ async function start(): Promise<() => void> {
     RagdollWorld.setLevel(() => gym.physics.statics, surfaceMeshes);
     const levelSurfaces = surfaceMeshes.length ? new MeshCollision() : undefined;
     // (The level's grass (Mow's): a mower's blade cuts it; it grows back once it's all cut.)
-    const grass = level.grass?.length ? new GymGrass(level.grass, () => audio.play('reward')) : undefined;
+    // (Cut: Mow's rustle of grass, not a chime.)
+    const grass = level.grass?.length ? new GymGrass(level.grass, () => audio.play(pick(CHARACTER_SOUNDS.cut), 0.92 + Math.random() * 0.16)) : undefined;
     if (grass) scene.add(grass.group);
     for (const mesh of surfaceMeshes) levelSurfaces!.add(mesh);
     if (levelSurfaces) controller.surfaces = levelSurfaces;
@@ -630,7 +637,7 @@ async function start(): Promise<() => void> {
         railSide.set(-Math.cos(cameraHeading) * stick.x - Math.sin(cameraHeading) * stick.y, 0, Math.sin(cameraHeading) * stick.x - Math.cos(cameraHeading) * stick.y);
         const result = footRails.step(delta, controller.takeJump(), railSide);
         controller.carry(result.position, result.heading, delta);
-        if (result.landed) audio.play('click');
+        if (result.landed) audio.play('rail');
         if (result.left) {
             controller.launch(result.left.velocity);
             if (result.left.jumped) audio.play('jump');
@@ -643,7 +650,40 @@ async function start(): Promise<() => void> {
         if (!footRails.capture(controller.position, railFrom, controller.velocity, controller.verticalVelocity, controller.heading)) return;
         const result = footRails.step(1e-4, false);
         controller.carry(result.position, result.heading, 1e-4);
-        audio.play('click');
+        audio.play('rail');
+    };
+    // Sounds that follow the player each frame: their footsteps and jumps, the engine of what they're driving, a rail's
+    // grind, the hiss and lap of a pool nearby.
+    const moveSounds = new MoveSounds(controller, (name, rate, volume) => audio.play(name, rate, volume), {
+        steps: () => showcase.inWater ? CHARACTER_SOUNDS.stepWater
+            : controller.position.y > 0.05 && controller.supportCollider ? CHARACTER_SOUNDS.stepStone : CHARACTER_SOUNDS.step,
+        jump: 'jump', airJump: () => (showcase.wings.design ? 'wings' : undefined), land: 'land', landHard: 'land-hard',
+    });
+    const engine = new EngineSound();
+    const railGrind = new EngineSound();
+    const ENGINE_VOICES: Record<string, EngineVoice> = { car: 'car', bike: 'bike', mower: 'tractor' };
+    /** A pool's sound heard from up to this far from its edge (m). */
+    const POOL_HEARD = 9;
+    const POOL_LOOPS = { water: 'loop-water', shark: 'loop-water', lava: 'loop-lava', poison: 'loop-poison' } as const;
+    const updateLoops = (paused: boolean) => {
+        const p = controller.position;
+        // (The engine: its voice by the vehicle's kind, revving with its speed.)
+        const running = !paused ? vehicles?.engine : undefined;
+        if (running) { engine.start(ENGINE_VOICES[running.kind] ?? 'car'); engine.update(running.load, 1 / 60); }
+        else engine.stop();
+        // (A rail ground along, on foot or on the bike.)
+        const grinding = !paused && (footRails.active || !!vehicles?.grinding);
+        if (grinding) { railGrind.start('grind'); railGrind.update(Math.min(1, Math.hypot(controller.velocity.x, controller.velocity.z) / 12), 1 / 60); }
+        else railGrind.stop();
+        // (Each kind of pool: the nearest one's, louder closer.)
+        const levels: Record<string, number> = { 'loop-water': 0, 'loop-lava': 0, 'loop-poison': 0 };
+        if (!paused) for (const { def } of gym.scene.pools) {
+            const dx = Math.max(0, Math.abs(p.x - def.x) - def.w / 2), dz = Math.max(0, Math.abs(p.z - def.z) - def.d / 2);
+            const near = Math.max(0, 1 - Math.hypot(dx, dz, Math.max(0, p.y - 1)) / POOL_HEARD);
+            const loop = POOL_LOOPS[def.kind];
+            levels[loop] = Math.max(levels[loop], near * near);
+        }
+        for (const [loop, level] of Object.entries(levels)) audio.setLoop(loop, level, loop === 'loop-poison' ? 0.7 : 1);
     };
     // (Pizza's camera cutout: a tall block or platform between the camera and the player dithers out of the way, and
     // the camera doesn't pull in for it. The ones too short to ever fade still pull it in (game/DemoConfig.ts).)
@@ -1009,8 +1049,6 @@ async function start(): Promise<() => void> {
         hud.setDriving(driving, !!vehicles?.canHop || !!vehicles?.canDrift);
         if (driving && usesTouchControls()) direction.set(hud.driveInput.steer, -hud.driveInput.throttle);
         const movementHeading = cameraRig.heading;
-        const wasGrounded = controller.grounded;
-        const airJumps = controller.airJumps;
         const paused = platformPaused || pagePaused || !!gameplay?.adPlaying || hud.controlsOpen || !!wardrobePopup?.blocksGameplay || !!economyShop?.isOpen || !!rewardWheel?.isOpen || !!chestOpening?.isOpen;
         const advancing = !!character && !!activePack && (input.enabled || !!course?.knockedOut) && !equipment.frozen && !paused;
         while (accumulator >= fixedDelta) {
@@ -1032,7 +1070,7 @@ async function start(): Promise<() => void> {
                 for (const trampoline of trampolines) {
                     const up = course?.knockedOut ? undefined
                         : trampoline.step(fixedDelta, controller.position, controller.grounded, controller.holdingJump);
-                    if (up) controller.launch(bounce.set(0, up, 0));
+                    if (up) { controller.launch(bounce.set(0, up, 0)); audio.play('bounce', 0.9 + Math.random() * 0.1); }
                 }
                 // (A mower's blade over the grass: it cuts from the mower's middle out to the blade.)
                 const blade = vehicles?.blade;
@@ -1056,9 +1094,10 @@ async function start(): Promise<() => void> {
             accumulator -= fixedDelta;
         }
         RagdollWorld.alpha = accumulator / fixedDelta;
-        if (advancing && wasGrounded && !controller.grounded && controller.verticalVelocity > 0) audio.play('jump');
-        // (A double jump (and on): its sound too.)
-        else if (advancing && controller.airJumps !== airJumps) audio.play('jump');
+        // (On foot: footsteps (by what's underfoot), the jump, a double jump (wings: their beat), landings. Driving, on a
+        // rail, flying, dying, knocked out: their own sounds.)
+        moveSounds.update(simulationDelta, advancing && !dying && !vehicles?.riding && !footRails.active && !course?.knockedOut && !showcase.isFlying);
+        updateLoops(paused);
         let renderHeading = controller.heading;
         const treadmill = showcase.treading;
         // (Dead: frozen, not stepped: drawn where it stopped, not between its last two steps over and over.)
@@ -1111,7 +1150,8 @@ async function start(): Promise<() => void> {
         drop.update(paused ? 0 : simulationDelta);
         // (A ragdoll's death: the skull a moment after the hit, gone as they're put back.)
         const knockedOut = !!course?.knockedOut || !!vehicles?.knockedOut;
-        if (knockedOut && !wasKnockedOut) skull.show(DEATH.ragdollSkull);
+        // (Knocked down (a boulder, a trap): the body hitting the ground.)
+        if (knockedOut && !wasKnockedOut) { skull.show(DEATH.ragdollSkull); if (course?.knockedOut) { audio.play('body'); audio.play('land-hard', 0.9, 0.7); } }
         else if (!knockedOut && wasKnockedOut && !dying) skull.hide();
         wasKnockedOut = knockedOut;
         smoke.update(paused ? 0 : simulationDelta);
