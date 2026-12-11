@@ -1,10 +1,17 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="booting">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#17253d">
     <title>Character Library</title>
+    <style>
+        /* Until the game is ready (index.ts drops .booting), show only the loader's backdrop: the page's panels and
+           buttons stay hidden, as style.css and the loader arrive with the script. */
+        html.booting { background: radial-gradient(circle at 50% 35%, #dff1fb 0%, #a9cce0 45%, #6f9a80 100%) fixed; }
+        html.booting body { margin: 0; background: transparent; }
+        html.booting body > :not(.html-loader) { visibility: hidden; }
+    </style>
 </head>
 <body>
     <canvas id="world" aria-label="Character playground"></canvas>

@@ -14,6 +14,8 @@
     "assets:accessories": "node tools/build-accessories.mjs",
     "assets:hair": "node tools/build-hair.mjs",
     "assets:economy-models": "node tools/build-economy-models.mjs",
+    "assets:economy-icons": "node tools/build-economy-models.mjs --collect",
+    "bake:economy": "node ../../tools/models/bake-icons.mjs raw-assets/economy-icons assets/models/economy",
     "assets:weapons": "node tools/retarget-weapons.mjs && node tools/build-restaurant.mjs --clips",
     "test": "npm run test:controller && npm run test:economy && npm run test:platform && npm run test:challenge",
     "test:challenge": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" tests/challenge.test.ts",

@@ -8,6 +8,9 @@
 //
 //   node games/character/tools/build-economy-models.mjs              (all)
 //   node games/character/tools/build-economy-models.mjs lock medal-gold (only these)
+//   node games/character/tools/build-economy-models.mjs --collect   (the pickups' icons only, tints applied, into
+//       raw-assets/economy-icons/<stroke>/ (black, body: the chests), each folder's options in its icons.json: rebake
+//       them with `npm run bake:economy` (tools/models/bake-icons.mjs), other options after `--` to compare)
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,7 +29,9 @@ const OUT = path.join(ROOT, 'assets/models/economy');
 const MAX_TEXTURE = 512;
 
 /** Pickups: [name, icon (Icon_ItemIcons/Original; with a slash: from Sprites/Components), options (icon-to-mesh's;
- * `tint`: a sharp modulate for a recolour)]. */
+ * `tint`: a sharp modulate for a recolour; `stroke`: their sides, PICKUP_STROKE unless given)]. */
+/** The pickups' sides: black, as the icons' outline (the chests keep their body colour: `stroke: 'body'`). */
+const PICKUP_STROKE = 'black';
 const PICKUPS = [
     ['coin', 'ItemIcon_Money_Coin', { thick: 0.16 }],
     ['cash', 'ItemIcon_Money_Bill', { thick: 0.1 }],
@@ -41,10 +46,10 @@ const PICKUPS = [
     ['key-silver', 'ItemIcon_Key_Gold', { thick: 0.1, tint: { saturation: 0.08, brightness: 0.9 } }],
     ['key-bronze', 'ItemIcon_Key_Gold', { thick: 0.1, tint: { hue: -28, saturation: 0.55, brightness: 0.62 } }],
     ['energy', 'ItemIcon_Energy_Blue', { thick: 0.14 }],
-    ['chest', 'ItemIcon_Chest_Gold', { thick: 0.3 }],
-    ['chest-wood', 'ItemIcon_Chest_Wood', { thick: 0.3 }],
-    ['chest-premium', 'ItemIcon_Chest_Premium', { thick: 0.3 }],
-    ['chest-gem', 'ItemIcon_Chest_Gem', { thick: 0.3 }],
+    ['chest', 'ItemIcon_Chest_Gold', { thick: 0.3, stroke: 'body' }],
+    ['chest-wood', 'ItemIcon_Chest_Wood', { thick: 0.3, stroke: 'body' }],
+    ['chest-premium', 'ItemIcon_Chest_Premium', { thick: 0.3, stroke: 'body' }],
+    ['chest-gem', 'ItemIcon_Chest_Gem', { thick: 0.3, stroke: 'body' }],
     ['star', 'ItemIcon_Star_Gold', { thick: 0.14 }],
     ['lock', 'IconMisc/Icon_Lock03', { thick: 0.22 }],
     ['lock-silver', 'IconMisc/Icon_Lock03', { thick: 0.22, tint: { saturation: 0.08, brightness: 0.9 } }],
@@ -57,7 +62,9 @@ const PICKUPS = [
 ];
 
 /** Names given on the command line: only those are built. */
-const ONLY = new Set(process.argv.slice(2));
+const COLLECT = process.argv.includes('--collect');
+const ONLY = new Set(process.argv.slice(2).filter((arg) => arg !== '--collect'));
+const ICON_FOLDER = path.join(ROOT, 'raw-assets/economy-icons');
 const wanted = (name) => !ONLY.size || ONLY.has(name);
 
 /** Props: [name, model (library3d/files)]. */
@@ -71,6 +78,34 @@ const PROPS = [
     ['gold-pile-small', 'inferno/GoldPileSmall_001.glb'],
 ];
 
+if (COLLECT) {
+    /** Each stroke's folder's icons.json: "*" (its stroke), then each icon's options. */
+    const folders = new Map();
+    for (const [name, icon, { tint, stroke = PICKUP_STROKE, ...rest }] of PICKUPS) {
+        if (!wanted(name)) continue;
+        const folder = path.join(ICON_FOLDER, stroke);
+        if (!folders.has(folder)) {
+            await fs.mkdir(folder, { recursive: true });
+            const before = await fs.readFile(path.join(folder, 'icons.json'), 'utf8').then(JSON.parse, () => ({}));
+            folders.set(folder, { ...before, '*': { stroke } });
+        }
+        // (Only in its own stroke's folder: bake-icons refuses two of a name.)
+        for (const other of new Set(PICKUPS.map(([, , o]) => o.stroke ?? PICKUP_STROKE))) {
+            if (other !== stroke) await fs.rm(path.join(ICON_FOLDER, other, `${name}.png`), { force: true });
+        }
+        const png = icon.includes('/') ? path.join(COMPONENTS, `${icon}.png`) : path.join(ICONS, `${icon}.png`);
+        const target = path.join(folder, `${name}.png`);
+        if (tint) await sharp(png).ensureAlpha().modulate(tint).png().toFile(target);
+        else await fs.copyFile(png, target);
+        folders.get(folder)[name] = { size: 1, ...rest };
+    }
+    for (const [folder, settings] of folders) {
+        await fs.writeFile(path.join(folder, 'icons.json'), `${JSON.stringify(settings, null, 4)}\n`);
+        console.log(`${Object.keys(settings).length - 1} icons in ${folder}`);
+    }
+    process.exit(0);
+}
+
 await fs.mkdir(OUT, { recursive: true });
 const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'economy-'));
 
@@ -82,7 +117,7 @@ for (const [name, icon, { tint, ...options }] of PICKUPS) {
         await sharp(png).ensureAlpha().modulate(tint).png().toFile(tinted);
         png = tinted;
     }
-    await iconToGlb(png, path.join(OUT, `${name}.glb`), { size: 1, ...options });
+    await iconToGlb(png, path.join(OUT, `${name}.glb`), { size: 1, stroke: PICKUP_STROKE, ...options });
     console.log('pickup', name);
 }
 

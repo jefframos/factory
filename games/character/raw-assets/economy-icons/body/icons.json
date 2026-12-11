@@ -1,0 +1,21 @@
+{
+    "*": {
+        "stroke": "body"
+    },
+    "chest": {
+        "size": 1,
+        "thick": 0.3
+    },
+    "chest-wood": {
+        "size": 1,
+        "thick": 0.3
+    },
+    "chest-premium": {
+        "size": 1,
+        "thick": 0.3
+    },
+    "chest-gem": {
+        "size": 1,
+        "thick": 0.3
+    }
+}

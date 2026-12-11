@@ -35,6 +35,49 @@ export class BendService {
         this.uniforms.uBendOrigin.value.copy(position);
     }
 
+    /** Remembers the strength while switched off, so setEnabled(true) restores whatever it was tuned to. */
+    private static lastStrength = BendService.uniforms.uBendStrength.value;
+
+    /**
+     * Turns the bend off (strength 0) or back on, everywhere at once: every bent material reads the same uniform, so
+     * nothing is rebuilt or recompiled.
+     */
+    public static setEnabled(enabled: boolean): void {
+        if (enabled === this.enabled) return;
+        if (enabled) {
+            this.uniforms.uBendStrength.value = this.lastStrength;
+        } else {
+            this.lastStrength = this.uniforms.uBendStrength.value;
+            this.uniforms.uBendStrength.value = 0;
+        }
+    }
+
+    public static get enabled(): boolean { return this.uniforms.uBendStrength.value !== 0; }
+
+    /** Sets the strength (world-Y drop per unit^2); while switched off, the one setEnabled(true) brings back. */
+    public static setStrength(strength: number): void {
+        if (this.enabled) this.uniforms.uBendStrength.value = strength;
+        else this.lastStrength = strength;
+    }
+
+    /**
+     * How many segments a flat span of `length` world units needs to follow the bend: the bend moves vertices, so a
+     * long one-segment face stays straight between its corners and sinks into the curved ground (by strength * (L/2)^2).
+     */
+    public static segmentsForSpan(length: number, segment = 1, max = 128): number {
+        return Math.min(max, Math.max(1, Math.ceil(length / segment)));
+    }
+
+    /** applyBend() on every material under `root` (meshes, lines, points). Cheap to repeat: bent materials are skipped. */
+    public static applyBendToObject(root: THREE.Object3D): void {
+        root.traverse((child) => {
+            const material = (child as THREE.Mesh | THREE.Line | THREE.Points).material;
+            if (!material) return;
+            if (Array.isArray(material)) material.forEach((each) => BendService.applyBend(each));
+            else BendService.applyBend(material);
+        });
+    }
+
     /**
      * Materials bent more than once (e.g. a mesh traversal calling applyBend()
      * per submesh, when several submeshes share one material) would otherwise
@@ -50,9 +93,15 @@ export class BendService {
         }
         BendService.bentMaterials.add(material);
 
+        // (three.js keys its compiled programs on this, by default the outermost onBeforeCompile's source text only:
+        // tag it, so a bent and an unbent material with the same hooks below never share a program.)
+        const prevKey = material.customProgramCacheKey.bind(material);
+        material.customProgramCacheKey = () => `${prevKey()}|bend`;
         const prev = material.onBeforeCompile;
         material.onBeforeCompile = (shader, renderer) => {
             prev(shader, renderer);
+            // (Already bent: a copy of a bent material whose hooks were carried over (e.g. CameraOcclusion's).)
+            if (shader.vertexShader.includes('uniform float uBendStrength')) return;
             shader.uniforms.uBendOrigin = BendService.uniforms.uBendOrigin;
             shader.uniforms.uBendStrength = BendService.uniforms.uBendStrength;
 

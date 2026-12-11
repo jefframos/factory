@@ -60,6 +60,8 @@ export class CameraRig {
     public yaw = Math.PI;
     public pitch = 0.32;
     public surfaces?: MeshCollision;
+    /** Colliders the camera looks through rather than pulls in for: they fade out of its way (CameraOcclusion). */
+    public seeThrough?: ReadonlySet<Collider>;
     /** Accepted manual look travel in pixels, excluding automatic camera turns. */
     public lookTravel = 0;
     private readonly rear = new RearCamera();
@@ -300,6 +302,7 @@ export class CameraRig {
         const box = new THREE.Box3();
         const hit = new THREE.Vector3();
         for (const collider of colliders) {
+            if (this.seeThrough?.has(collider)) continue;
             box.set(collider.min, collider.max).expandByScalar(0.15);
             if (box.containsPoint(from)) continue;
             if (ray.intersectBox(box, hit)) nearest = Math.min(nearest, from.distanceTo(hit));

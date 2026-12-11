@@ -19,7 +19,9 @@ import { PlaygroundGui } from './game/PlaygroundGui';
 import { loadControlsAtlas } from './customization/assets';
 import { usesTouchControls } from './game/Controls';
 import { DebugOverlay } from 'core/debug/DebugOverlay';
-import { DEMO_CAMERA, DEMO_HUD, DEMO_PLAY } from './game/DemoConfig';
+import { DEMO_BEND, DEMO_CAMERA, DEMO_HUD, DEMO_OCCLUSION, DEMO_PLAY } from './game/DemoConfig';
+import { BendService } from 'core/services/BendService';
+import { CameraOcclusion } from 'core/three/effects/CameraOcclusion';
 import { CornerCamera, addPlayDebug, afterStep, applyCameraSetup, applyPlayOptions, moveScale } from './game/PlayOptions';
 import { createCharacterAudio } from './game/CharacterAudio';
 import PlatformHandler, { type AdMobConfig, type IapConfig } from 'core/platforms/PlatformHandler';
@@ -63,7 +65,7 @@ function reportError(error: unknown): void {
 const loader = new HtmlLoader(loaderConfig);
 const LOAD_STEPS: Record<string, number> = { start: 0.05, platform: 0.2, assets: 0.4, scene: 0.6, character: 0.9 };
 const mark = (name: string) => {
-    if (name === 'ready') loader.hide();
+    if (name === 'ready') { document.documentElement.classList.remove('booting'); loader.hide(); }
     else if (LOAD_STEPS[name] !== undefined) loader.updateLoader(LOAD_STEPS[name]);
 };
 /** The music waits this long after loading (ms), so its download never competes with the first seconds of play. */
@@ -109,7 +111,10 @@ async function start(): Promise<() => void> {
     // (The scene: levels/gym.json (or ?level=), made in the level editor: `npm run editor` with GAME=character.)
     const level = loadLevel();
     const groundSize = level.ground.size;
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(groundSize, groundSize), new THREE.MeshStandardMaterial({ color: level.ground.color, roughness: 1 }));
+    // (Segmented, as the grid below, so they follow the world bend (DEMO_BEND) when it's on.)
+    const groundSegments = BendService.segmentsForSpan(groundSize);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(groundSize, groundSize, groundSegments, groundSegments),
+        new THREE.MeshStandardMaterial({ color: level.ground.color, roughness: 1 }));
     ground.rotation.x = -Math.PI / 2;
     ground.position.set(level.ground.x ?? 0, 0, level.ground.z ?? 0);
     ground.receiveShadow = true;
@@ -118,7 +123,7 @@ async function start(): Promise<() => void> {
     const sunOffset = sun.position.clone();
     scene.add(sun.target);
     if (level.ground.grid) {
-        const grid = new THREE.GridHelper(groundSize, groundSize, '#5e8271', '#789b80');
+        const grid = bendableGrid(groundSize, '#5e8271', '#789b80');
         grid.position.set(level.ground.x ?? 0, 0.005, level.ground.z ?? 0);
         scene.add(grid);
     }
@@ -371,6 +376,8 @@ async function start(): Promise<() => void> {
     effects.toggle(VEHICLE_FX, 'drift', { label: 'Cars: handbrake drift' });
     effects.toggle(VEHICLE_FX, 'followGround', { label: 'Vehicles: tilt with the ground' });
     effects.toggle(BOOST_FX, 'scroll', { label: 'Boost pads: arrows scroll' });
+    effects.toggle(DEMO_BEND, 'enabled', { label: 'World bend' });
+    effects.number(DEMO_BEND, 'strength', { min: 0, max: 0.008, step: 0.0001, label: 'World bend: strength' });
     effects.toggle(GRASS_FX, 'sway', { label: 'Grass: sways in the wind' });
     effects.toggle(GRASS_FX, 'chips', { label: 'Grass: chips when cut' });
     effects.toggle(GRASS_FX, 'grow', { label: 'Grass: grows back rising' });
@@ -491,6 +498,28 @@ async function start(): Promise<() => void> {
     if (grass) scene.add(grass.group);
     for (const mesh of surfaceMeshes) levelSurfaces!.add(mesh);
     if (levelSurfaces) controller.surfaces = levelSurfaces;
+    // (Pizza's camera cutout: a tall block or platform between the camera and the player dithers out of the way, and
+    // the camera doesn't pull in for it. The ones too short to ever fade still pull it in (game/DemoConfig.ts).)
+    const occlusion = new CameraOcclusion(DEMO_OCCLUSION);
+    const occluding = gym.scene.occluders.filter(({ collider }) => collider.max.y - collider.min.y >= occlusion.config.minOccluderHeight);
+    for (const { objects, collider } of occluding) occlusion.add(objects, new THREE.Box3(collider.min, collider.max));
+    const seeThrough = new Set(occluding.map(({ collider }) => collider));
+    const occlusionTarget = new THREE.Vector3();
+    const updateOcclusion = (delta: number) => {
+        occlusion.enabled = DEMO_OCCLUSION.enabled;
+        cameraRig.seeThrough = occlusion.enabled ? seeThrough : undefined;
+        occlusion.update(camera.position, occlusionTarget.copy(controller.position).setY(controller.position.y + DEMO_OCCLUSION.targetHeight), delta);
+    };
+    updateOcclusion(0);
+    /** The world bend round the player (DEMO_BEND): each frame, before rendering (what's new in the scene bent too). */
+    const updateBend = (origin: THREE.Vector3) => {
+        BendService.setStrength(DEMO_BEND.strength);
+        BendService.setEnabled(DEMO_BEND.enabled);
+        if (!DEMO_BEND.enabled) return;
+        BendService.applyBendToObject(scene);
+        BendService.updateOrigin(origin);
+    };
+    updateBend(controller.position);
     if (level.course) course = new BoulderCourse({
         course: level.course,
         scene, physics: gym.physics, controller, character: () => character,
@@ -796,6 +825,8 @@ async function start(): Promise<() => void> {
     mark('character');
     if (!character || !displayedPack) throw new Error('Cannot finish loading without a character');
     respawn();
+    updateOcclusion(0);
+    updateBend(controller.position);
     renderer.render(scene, camera);
     await platform.firstFrameReady();
     await platform.loadFinished();
@@ -925,6 +956,8 @@ async function start(): Promise<() => void> {
         canvas.dataset.grounded = String(controller.grounded);
         canvas.dataset.position = controller.position.toArray().map((value) => value.toFixed(3)).join(',');
         canvas.dataset.mouseCaptured = String(cameraRig.mouseCaptured);
+        updateOcclusion(delta);
+        updateBend(renderPosition);
         renderer.render(scene, camera);
         if (course) {
             hud.progression.set('main', { value: Math.round(course.progress * 100), max: 100, label: 'SUMMIT' });
@@ -969,6 +1002,7 @@ async function start(): Promise<() => void> {
         dust.dispose();
         cameraRig.dispose();
         orbit.dispose();
+        occlusion.dispose();
         gym.dispose();
         equipment.dispose();
         character?.dispose();
@@ -988,4 +1022,30 @@ window.addEventListener('pagehide', (event) => { if (!event.persisted) dispose()
 void start().then((cleanup) => {
     if (disposed) cleanup();
     else stop = cleanup;
-}).catch((error: unknown) => { loader.hide(); reportError(error); });
+}).catch((error: unknown) => { document.documentElement.classList.remove('booting'); loader.hide(); reportError(error); });
+
+/**
+ * The ground's grid (as THREE.GridHelper: a line a metre, the middle ones darker), each line cut into 1 m pieces so it
+ * follows the world bend (a GridHelper's lines are straight end to end: they'd cut through the curved ground).
+ */
+function bendableGrid(size: number, center: THREE.ColorRepresentation, line: THREE.ColorRepresentation): THREE.LineSegments {
+    const half = size / 2;
+    const divisions = Math.round(size);
+    const step = size / divisions;
+    const positions: number[] = [];
+    const colors: number[] = [];
+    const [middle, other] = [new THREE.Color(center), new THREE.Color(line)];
+    for (let i = 0; i <= divisions; i++) {
+        const k = -half + i * step;
+        const color = i === divisions / 2 ? middle : other;
+        for (let j = 0; j < divisions; j++) {
+            const [a, b] = [-half + j * step, -half + (j + 1) * step];
+            positions.push(a, 0, k, b, 0, k, k, 0, a, k, 0, b);
+            for (let v = 0; v < 4; v++) colors.push(color.r, color.g, color.b);
+        }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    return new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ vertexColors: true, toneMapped: false }));
+}

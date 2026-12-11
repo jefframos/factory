@@ -11,6 +11,7 @@
 // The gym's grass grows back: once a patch is all cut, a few seconds later it grows again (GRASS_FX.grow: rising).
 
 import * as THREE from 'three';
+import { BendService } from 'core/services/BendService';
 import type { LevelGrass } from '../level/LevelTypes';
 
 /** The grass's effects, each with its switch (the Effects panel). */
@@ -210,7 +211,9 @@ class Patch {
         this.cutMap.colorSpace = THREE.SRGBColorSpace;
         this.cutMap.magFilter = THREE.LinearFilter;
         this.clearLawn();
-        this.lawn = new THREE.Mesh(new THREE.PlaneGeometry(this.cols * this.cell, this.rows * this.cell),
+        // (Segmented, so it follows the world bend (core BendService) when that's on.)
+        const [lawnW, lawnD] = [this.cols * this.cell, this.rows * this.cell];
+        this.lawn = new THREE.Mesh(new THREE.PlaneGeometry(lawnW, lawnD, BendService.segmentsForSpan(lawnW), BendService.segmentsForSpan(lawnD)),
             new THREE.MeshStandardMaterial({ map: this.cutMap, roughness: 1 }));
         // (Flat, facing up, its texture's rows along +z: the plane's y flipped, then laid down (its +y to -z, so -y to +z).)
         this.lawn.rotation.x = -Math.PI / 2;

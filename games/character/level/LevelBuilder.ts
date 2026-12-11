@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { solveRoads } from 'core/roads/RoadGrid';
+import { BendService } from 'core/services/BendService';
 import { loader } from '../packs/runtime';
 import { ECONOMY_MODELS, EconomyPickup, economyGlow, loadEconomyModel, type EconomyModelName } from '../economy/EconomyModels';
 import type { Collider, PhysicsWorld } from '../game/Physics';
@@ -46,6 +47,10 @@ export interface BuiltLoop { def: LevelLoop; path: LoopSample[]; mesh: THREE.Mes
 /** A boost pad built (its arrows scroll its way: BOOST_FX). */
 export interface BuiltBoost { def: LevelBoost; mesh: THREE.Mesh }
 
+/** A block or moving platform as the camera sees it: its meshes (a block's yellow lips too) and its collider (the
+ *  camera fades it out of the way, core/three/effects/CameraOcclusion, and so doesn't pull in for it). */
+export interface LevelOccluder { objects: THREE.Object3D[]; collider: Collider }
+
 /** The boost pads' look: their arrows scroll along (off: still). */
 export const BOOST_FX = { scroll: true };
 
@@ -61,6 +66,8 @@ export class LevelScene {
     /** The loops (their meshes are ground and walls too, as the ramps). */
     public readonly loops: BuiltLoop[] = [];
     public readonly boosts: BuiltBoost[] = [];
+    /** The blocks and moving platforms: what may stand between the camera and the player. */
+    public readonly occluders: LevelOccluder[] = [];
     /** The pickup markers' models, as they load. */
     public readonly pickups: BuiltPickup[] = [];
     /** Pickups loaded (they load after the rest). */
@@ -68,6 +75,8 @@ export class LevelScene {
     /** Roads loaded (they load after the rest). */
     public readonly roads: Promise<void>;
     private readonly unitBox = new THREE.BoxGeometry(1, 1, 1);
+    /** Unit boxes cut into segments along x and z (by the block's size), so long blocks follow the world bend. */
+    private readonly segmentedBoxes = new Map<string, THREE.BoxGeometry>();
     private readonly materials = new Map<string, THREE.MeshStandardMaterial>();
     private disposed = false;
     private time = 0;
@@ -92,6 +101,7 @@ export class LevelScene {
             const collider = physics.addStatic(new THREE.Vector3(def.x - def.w / 2, def.y - def.h / 2, def.z - def.d / 2),
                 new THREE.Vector3(def.x + def.w / 2, def.y + def.h / 2, def.z + def.d / 2), false);
             this.movers.push({ def, mesh, collider });
+            this.occluders.push({ objects: [mesh], collider });
         }
         for (const def of level.pools ?? []) this.pool(def);
         for (const def of level.ramps ?? []) {
@@ -189,7 +199,8 @@ export class LevelScene {
         texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
         texture.repeat.set(1, Math.max(1, Math.round(def.length / def.w * 2)));
         texture.anisotropy = 4;
-        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(def.w, def.length), new THREE.MeshBasicMaterial({ map: texture }));
+        const plane = new THREE.PlaneGeometry(def.w, def.length, BendService.segmentsForSpan(def.w), BendService.segmentsForSpan(def.length));
+        const mesh = new THREE.Mesh(plane, new THREE.MeshBasicMaterial({ map: texture }));
         // (Flat on the ground; the plane's +y (the texture's up) along its way.)
         const { forward } = boostFrame(def);
         mesh.rotation.set(-Math.PI / 2, Math.atan2(forward[0], forward[1]) + Math.PI, 0, 'YXZ');
@@ -198,6 +209,19 @@ export class LevelScene {
         mesh.name = 'Boost';
         this.group.add(mesh);
         this.boosts.push({ def, mesh });
+    }
+
+    /** A unit box for a block `w` x `d` (the unit box itself when it's short enough not to need segments). */
+    private boxGeometry(w: number, d: number): THREE.BufferGeometry {
+        const [sx, sz] = [BendService.segmentsForSpan(w, 2), BendService.segmentsForSpan(d, 2)];
+        if (sx === 1 && sz === 1) return this.unitBox;
+        const key = `${sx}x${sz}`;
+        let geometry = this.segmentedBoxes.get(key);
+        if (!geometry) {
+            geometry = new THREE.BoxGeometry(1, 1, 1, sx, 1, sz);
+            this.segmentedBoxes.set(key, geometry);
+        }
+        return geometry;
     }
 
     public material(color: string): THREE.MeshStandardMaterial {
@@ -211,12 +235,14 @@ export class LevelScene {
 
     private box(box: LevelBox, physics: PhysicsWorld): void {
         const [w, h, d] = [0, 1, 2].map((k) => box.max[k] - box.min[k]);
-        const mesh = new THREE.Mesh(this.unitBox, this.material(box.color));
+        const mesh = new THREE.Mesh(this.boxGeometry(w, d), this.material(box.color));
         mesh.scale.set(w, h, d);
         mesh.position.set((box.min[0] + box.max[0]) / 2, (box.min[1] + box.max[1]) / 2, (box.min[2] + box.max[2]) / 2);
         mesh.castShadow = mesh.receiveShadow = true;
         this.group.add(mesh);
-        physics.addStatic(new THREE.Vector3(...box.min), new THREE.Vector3(...box.max), box.ledge);
+        const collider = physics.addStatic(new THREE.Vector3(...box.min), new THREE.Vector3(...box.max), box.ledge);
+        const occluder: LevelOccluder = { objects: [mesh], collider };
+        this.occluders.push(occluder);
         const top = box.max[1];
         if (box.kind !== 'block' || !box.ledge || top < LIP_FROM) return;
         const [x, z] = [mesh.position.x, mesh.position.z];
@@ -226,6 +252,7 @@ export class LevelScene {
             lip.scale.set(lw, 0.06, ld);
             lip.position.set(lx, top - 0.027, lz);
             this.group.add(lip);
+            occluder.objects.push(lip);
         }
     }
 
@@ -290,6 +317,7 @@ export class LevelScene {
         for (const { pickup } of this.pickups) pickup.dispose();
         for (const { mesh } of this.pools) { (mesh.userData.free as () => void)(); mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose(); }
         this.unitBox.dispose();
+        for (const geometry of this.segmentedBoxes.values()) geometry.dispose();
         for (const material of this.materials.values()) material.dispose();
     }
 }

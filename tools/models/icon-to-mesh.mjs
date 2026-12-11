@@ -5,13 +5,16 @@
 // pictures (layers of a cut-out), but a real solid with its sides closed.
 //
 //   node tools/models/icon-to-mesh.mjs <icon.png> <out.glb> [--size 1] [--thick 0.18] [--res 96] [--inset 0.05]
-//                                      [--shade 0.75] [--texture 256] [--lit] [--single]
+//                                      [--shade 0.75] [--texture 256] [--stroke body|black|edge] [--lit] [--single]
 //
 //   size     how wide (or tall, the longer) it is, in metres
 //   thick    how thick, in metres
 //   res      how finely the outline is traced (cells across the longer side)
 //   inset    how far in from the outline the sides take their colour (a share of the size; past the black line)
 //   shade    how much darker the sides are than that colour (1: not at all)
+//   stroke   the sides' colour: body (default: the colour past the black line, as above), black (pure black, as the
+//            icons' outline: the piece reads as outlined from any angle; shade and inset unused), edge (the outline's
+//            own colour, picked on the line itself, times shade)
 //   texture  the picture's size in the GLB (the longer side, pixels)
 //   lit      lit by the scene (a standard material) instead of unlit
 //   single   faces drawn from their front only (cheaper; the default draws both sides, so no angle shows a hole)
@@ -26,11 +29,13 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { ShapeUtils, Vector2 } from 'three';
 
-export const ICON_MESH = { size: 1, thick: 0.18, res: 96, inset: 0.05, shade: 0.75, texture: 256, lit: false, cut: 0.5, single: false };
+export const ICON_MESH = { size: 1, thick: 0.18, res: 96, inset: 0.05, shade: 0.75, texture: 256, lit: false, cut: 0.5, single: false, stroke: 'body' };
+const STROKES = ['body', 'black', 'edge'];
 
 /** The icon at `png` written to `glb` as a thick piece (see the top of this file for the options). */
 export async function iconToGlb(png, glb, options = {}) {
     const o = { ...ICON_MESH, ...options };
+    if (!STROKES.includes(o.stroke)) throw new Error(`stroke: ${o.stroke} (one of ${STROKES.join(', ')})`);
     // The picture, trimmed to what's there (a pixel's margin kept, for the cut to close), at its size for the GLB.
     const source = sharp(png).ensureAlpha();
     const { data: full, info } = await source.clone().raw().toBuffer({ resolveWithObject: true });
@@ -209,14 +214,27 @@ export async function iconToGlb(png, glb, options = {}) {
         }
         return inward(end);
     };
+    // (`edge`: the outline's own colour: the first opaque pixel walking in from the cut, a texel at a time.)
+    const edgeUv = (end) => {
+        const [nx, ny] = normalAt(end);
+        for (let step = 0; step <= 6; step++) {
+            const u = Math.min(1, Math.max(0, end[0] - (nx * step) / W));
+            const v = Math.min(1, Math.max(0, end[1] - (ny * step) / H));
+            const i = (Math.min(H - 1, Math.floor(v * H)) * W + Math.min(W - 1, Math.floor(u * W))) * 4;
+            if (pixels[i + 3] > 200) return [u, v];
+        }
+        return end;
+    };
+    const sideOf = { body: [sideUv, o.shade], black: [edgeUv, 0], edge: [edgeUv, o.shade] }[o.stroke];
+    const [sideAt, sideShade] = sideOf;
     segments.forEach(([p, q], s) => {
         const [np, nq] = [normalAt(p), normalAt(q)];
         const n3 = (n) => [n[0], -n[1], 0];
-        const [up, uq] = [sideUv(p), sideUv(q)];
-        const a = vertex(place(p, half), n3(np), up, o.shade);
-        const b = vertex(place(q, half), n3(nq), uq, o.shade);
-        const c = vertex(place(p, -half), n3(np), up, o.shade);
-        const d = vertex(place(q, -half), n3(nq), uq, o.shade);
+        const [up, uq] = [sideAt(p), sideAt(q)];
+        const a = vertex(place(p, half), n3(np), up, sideShade);
+        const b = vertex(place(q, half), n3(nq), uq, sideShade);
+        const c = vertex(place(p, -half), n3(np), up, sideShade);
+        const d = vertex(place(q, -half), n3(nq), uq, sideShade);
         // (Wound to face out.)
         const P = place(p, half);
         const Q = place(q, half);
@@ -255,6 +273,11 @@ export async function iconToGlb(png, glb, options = {}) {
     return { segments: segments.length, triangles: index.length / 3, width: sx, height: sy };
 }
 
+/** A command-line option's value: a number when it reads as one, else the text (--stroke black). */
+export function parseOption(value) {
+    return value !== undefined && value.trim() !== '' && Number.isFinite(Number(value)) ? Number(value) : value;
+}
+
 // From the command line.
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const args = process.argv.slice(2);
@@ -264,11 +287,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         const arg = args[i];
         if (arg === '--lit') options.lit = true;
         else if (arg === '--single') options.single = true;
-        else if (arg.startsWith('--')) options[arg.slice(2)] = Number(args[++i]);
+        else if (arg.startsWith('--')) options[arg.slice(2)] = parseOption(args[++i]);
         else files.push(arg);
     }
     if (files.length !== 2) {
-        console.log('node tools/models/icon-to-mesh.mjs <icon.png> <out.glb> [--size 1] [--thick 0.18] [--res 96] [--inset 0.05] [--shade 0.75] [--texture 256] [--lit] [--single]');
+        console.log('node tools/models/icon-to-mesh.mjs <icon.png> <out.glb> [--size 1] [--thick 0.18] [--res 96] [--inset 0.05] [--shade 0.75] [--texture 256] [--stroke body|black|edge] [--lit] [--single]');
         process.exit(1);
     }
     const made = await iconToGlb(files[0], files[1], options);

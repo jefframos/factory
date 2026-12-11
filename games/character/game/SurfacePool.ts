@@ -7,6 +7,7 @@
 //   scene.add(pool);  pool.position.y = 0.02;
 
 import * as THREE from 'three';
+import { BendService } from 'core/services/BendService';
 
 const vertexShader = `
 #include <fog_pars_vertex>
@@ -14,8 +15,9 @@ varying vec2 vWorldXZ;
 void main() {
     vec4 world = modelMatrix * vec4(position, 1.0);
     vWorldXZ = world.xz;
-    vec4 mvPosition = viewMatrix * world;
-    gl_Position = projectionMatrix * mvPosition;
+    // (three's own projection chunk, so the world bend (core BendService) can hook it.)
+    vec3 transformed = position;
+    #include <project_vertex>
     #include <fog_vertex>
 }
 `;
@@ -164,7 +166,9 @@ export function createSurfacePool(kind: keyof typeof SURFACE_LOOKS | SurfaceLook
     });
     // (UniformsUtils.merge clones textures: the one made here, so free() frees the one drawn.)
     material.uniforms.uShoreDistance.value = texture;
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2), material);
+    // (Segmented, so it follows the world bend when that's on.)
+    const plane = new THREE.PlaneGeometry(width, depth, BendService.segmentsForSpan(width), BendService.segmentsForSpan(depth));
+    const mesh = new THREE.Mesh(plane.rotateX(-Math.PI / 2), material);
     mesh.position.set(centreX, 0, centreZ);
     let moving = true;
     mesh.onBeforeRender = () => {

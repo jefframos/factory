@@ -1,0 +1,93 @@
+{
+    "*": {
+        "stroke": "black"
+    },
+    "coin": {
+        "size": 1,
+        "thick": 0.16
+    },
+    "cash": {
+        "size": 1,
+        "thick": 0.1
+    },
+    "gem": {
+        "size": 1,
+        "thick": 0.22
+    },
+    "gem-red": {
+        "size": 1,
+        "thick": 0.22
+    },
+    "gem-blue": {
+        "size": 1,
+        "thick": 0.22
+    },
+    "gem-circle": {
+        "size": 1,
+        "thick": 0.22
+    },
+    "trophy": {
+        "size": 1,
+        "thick": 0.2
+    },
+    "trophy-silver": {
+        "size": 1,
+        "thick": 0.2
+    },
+    "trophy-bronze": {
+        "size": 1,
+        "thick": 0.2
+    },
+    "key": {
+        "size": 1,
+        "thick": 0.1
+    },
+    "key-silver": {
+        "size": 1,
+        "thick": 0.1
+    },
+    "key-bronze": {
+        "size": 1,
+        "thick": 0.1
+    },
+    "energy": {
+        "size": 1,
+        "thick": 0.14
+    },
+    "star": {
+        "size": 1,
+        "thick": 0.14
+    },
+    "lock": {
+        "size": 1,
+        "thick": 0.22
+    },
+    "lock-silver": {
+        "size": 1,
+        "thick": 0.22
+    },
+    "lock-open": {
+        "size": 1,
+        "thick": 0.18
+    },
+    "clover": {
+        "size": 1,
+        "thick": 0.12
+    },
+    "clover-gold": {
+        "size": 1,
+        "thick": 0.12
+    },
+    "medal-gold": {
+        "size": 1,
+        "thick": 0.12
+    },
+    "medal-silver": {
+        "size": 1,
+        "thick": 0.12
+    },
+    "medal-bronze": {
+        "size": 1,
+        "thick": 0.12
+    }
+}
