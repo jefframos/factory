@@ -14,39 +14,65 @@ export type HumanoidRagdollOptions = {
     collisionGroups?: number;
     /** Bones given by hand (the rest are found by name, see HumanoidRig). */
     bones?: Partial<Record<HumanoidBone, THREE.Object3D>>;
+    /**
+     * The rig's neutral pose (its bones' world matrices standing straight: its bind pose, say): the joints' limits are
+     * a person's range from it. Without it the pose it's built in counts as standing straight.
+     */
+    neutral?: ReadonlyMap<THREE.Object3D, THREE.Matrix4>;
 };
 
+/** A turn about an axis of the body standing neutral (x its left, y up, z its front), + by the right hand, in degrees. */
+type Range = { axis: [number, number, number]; min: number; max: number };
 /**
- * How far a joint turns from its pose as built (radians), as a person's would: bend about the body's
- * left-right axis (+ = the part's far end goes back for a part hanging down, forward for one pointing
- * up), spread about its front-back axis (+ = out to its own side), twist about the part itself.
+ * A joint's range from standing neutral: a ball joint's twist about the part itself and turns about two of the body's
+ * axes; or a hinge (a knee, an elbow: one way only, nothing else) and how far it bends (degrees).
  */
-export type HumanoidJointLimits = { bend: [number, number]; spread: [number, number]; twist: [number, number] };
+type JointRange = { twist: [number, number]; turns: [Range, Range] } | { hinge: 'knee' | 'elbow'; bend: [number, number] };
 
-/** One body part: the bone it moves, the bones it spans (to: or as far again up), its radius (a share of the height), the part it hangs on, its joint's limits. */
-type PartDef = { name: string; from: HumanoidBone; to: HumanoidBone[]; radius: number; parent?: string; reach?: number; limits?: HumanoidJointLimits };
+/** One body part: the bone it moves, the bones it spans (to: or as far again up), its radius (a share of the height), the part it hangs on, its joint's range. */
+type PartDef = { name: string; from: HumanoidBone; to: HumanoidBone[]; radius: number; parent?: string; reach?: number; joint?: JointRange };
 
-const deg = (value: number) => (value * Math.PI) / 180;
-const range = (min: number, max: number): [number, number] => [deg(min), deg(max)];
+const X: [number, number, number] = [1, 0, 0];
+const Y: [number, number, number] = [0, 1, 0];
+const Z: [number, number, number] = [0, 0, 1];
+const turn = (axis: [number, number, number], min: number, max: number): Range => ({ axis, min, max });
 
+// About +x (its left), + takes a part hanging down back (a leg: extending; a shin: the knee bending) and one pointing
+// up forward (the chest, the head: bending forward). About +z (its front), + takes a part hanging down to its left
+// and the left arm up. About +y (up), + takes the left arm back and the right arm forward.
 const PARTS: PartDef[] = [
     { name: 'pelvis', from: 'hips', to: ['spine', 'chest'], radius: 0.085 },
-    { name: 'chest', from: 'spine', to: ['neck', 'head'], radius: 0.095, parent: 'pelvis', limits: { bend: range(-25, 50), spread: range(-25, 25), twist: range(-30, 30) } },
-    { name: 'head', from: 'head', to: ['headTop'], radius: 0.07, parent: 'chest', reach: 0.14, limits: { bend: range(-40, 50), spread: range(-30, 30), twist: range(-60, 60) } },
+    { name: 'chest', from: 'spine', to: ['neck', 'head'], radius: 0.095, parent: 'pelvis', joint: { twist: [-30, 30], turns: [turn(X, -25, 50), turn(Z, -25, 25)] } },
+    { name: 'head', from: 'head', to: ['headTop'], radius: 0.07, parent: 'chest', reach: 0.14, joint: { twist: [-60, 60], turns: [turn(X, -40, 50), turn(Z, -30, 30)] } },
     ...(['L', 'R'] as const).flatMap((side): PartDef[] => {
-        // Spread is out to the part's own side: the right side's mirrored.
-        const out = (min: number, max: number) => (side === 'L' ? range(min, max) : range(-max, -min));
+        const left = side === 'L';
+        // (Mirrored: the right side's turns about y and z are the left's the other way round.)
+        const mirror = (min: number, max: number): [number, number] => (left ? [min, max] : [-max, -min]);
 
         return [
-            { name: `upperArm${side}`, from: `upperArm${side}`, to: [`lowerArm${side}`], radius: 0.033, parent: 'chest', limits: { bend: range(-150, 50), spread: out(-20, 150), twist: range(-70, 70) } },
-            { name: `lowerArm${side}`, from: `lowerArm${side}`, to: [`hand${side}`], radius: 0.03, parent: `upperArm${side}`, reach: 0.06, limits: { bend: range(-145, 3), spread: out(-3, 3), twist: range(-60, 60) } },
-            { name: `upperLeg${side}`, from: `upperLeg${side}`, to: [`lowerLeg${side}`], radius: 0.045, parent: 'pelvis', limits: { bend: range(-110, 30), spread: out(-15, 60), twist: range(-35, 35) } },
-            { name: `lowerLeg${side}`, from: `lowerLeg${side}`, to: [`foot${side}`], radius: 0.038, parent: `upperLeg${side}`, reach: 0.04, limits: { bend: range(-3, 140), spread: out(-3, 3), twist: range(-8, 8) } },
+            { name: `upperArm${side}`, from: `upperArm${side}`, to: [`lowerArm${side}`], radius: 0.033, parent: 'chest',
+                joint: { twist: [-80, 80], turns: [turn(Y, ...mirror(-120, 50)), turn(Z, ...mirror(-60, 150))] } },
+            { name: `lowerArm${side}`, from: `lowerArm${side}`, to: [`hand${side}`], radius: 0.03, parent: `upperArm${side}`, reach: 0.06,
+                joint: { hinge: 'elbow', bend: [-3, 145] } },
+            { name: `upperLeg${side}`, from: `upperLeg${side}`, to: [`lowerLeg${side}`], radius: 0.045, parent: 'pelvis',
+                joint: { twist: [-35, 35], turns: [turn(X, -110, 30), turn(Z, ...mirror(-15, 60))] } },
+            { name: `lowerLeg${side}`, from: `lowerLeg${side}`, to: [`foot${side}`], radius: 0.038, parent: `upperLeg${side}`, reach: 0.04,
+                joint: { hinge: 'knee', bend: [-3, 140] } },
         ];
     }),
 ];
 
-const UP = new THREE.Vector3(0, 1, 0);
+const deg = (value: number) => (value * Math.PI) / 180;
+/** The joints' raw calls used here (Rapier's wasm set: its JS wrapper offers limits and motors on hinges only, but the
+ *  engine takes them per axis on any joint). Axes: Rapier's raw ones (3, 4, 5: the angular x, y, z). */
+type RawJoints = {
+    jointFrameX1(handle: number): { x: number; y: number; z: number; w: number; free(): void };
+    jointSetLimits(handle: number, axis: number, min: number, max: number): void;
+    jointConfigureMotorModel(handle: number, axis: number, model: number): void;
+    jointConfigureMotorPosition(handle: number, axis: number, target: number, stiffness: number, damping: number): void;
+};
+/** Rapier's joint axes (its raw ones: the angular three). */
+const ANGULAR = [3, 4, 5] as const;
 
 /** A built part: its body, the bone it moves, and that bone's pose on the body (body x offset = the bone's world matrix). */
 export type HumanoidRagdollPart = {
@@ -55,28 +81,37 @@ export type HumanoidRagdollPart = {
     bone: THREE.Object3D;
     offset: THREE.Matrix4;
     radius: number;
-    /** The part it hangs on, and its turn on it as built (parent's turn x rest = its own). */
+    /** The part it hangs on, and the joint to it. */
     parent?: RAPIER.RigidBody;
-    rest?: THREE.Quaternion;
-    /** Its joint's limits, and the body's left-right and front-back axes in the part's own space (as built). */
-    limits?: HumanoidJointLimits;
-    side?: THREE.Vector3;
-    front?: THREE.Vector3;
+    joint?: RAPIER.ImpulseJoint;
+    /** Its joint's limits (radians; a ball joint's about its frame's x (along the part: twist), y, z; a hinge's one) and
+     *  the pose it was built in (the motors' targets: where `hold` pulls it back to). */
+    limits?: [number, number][];
+    targets?: number[];
+    /** Its joint's a hinge (a knee, an elbow). */
+    hinge?: boolean;
 };
 
 /**
- * A humanoid model as a ragdoll, in a Rapier world of the caller's: a capsule body per part (pelvis,
- * chest, head, upper / lower arms and legs - from the model's bones, found by name, see HumanoidRig),
- * joined by ball joints held to a person's range (knees and elbows bend one way; see limit), made where the model
- * stands now. Step the world, then sync() poses the bones from the bodies (bones without a body -
- * spine middles, shoulders, hands, feet - ride along with their parents). Works on rigid models
- * (meshes on the bones) and skinned ones alike.
+ * A humanoid model as a ragdoll, in a Rapier world of the caller's: a capsule body per part (pelvis, chest, head,
+ * upper / lower arms and legs - from the model's bones, found by name, see HumanoidRig), made where the model stands
+ * now. Each joint is Rapier's own: a ball joint whose turns are held to a person's range by the solver (knees and
+ * elbows bend one way, nothing spins round; see PARTS), with a motor on each of them pulling back toward the pose it
+ * went limp in (`hold`: its stiffness). So the limits and the stiffness are solved with the contacts, not fought
+ * against them. Step the world, then sync() poses the bones from the bodies (bones without a body - spine middles,
+ * shoulders, hands, feet - ride along with their parents). Works on rigid models (meshes on the bones) and skinned
+ * ones alike.
+ *
+ * Every body's frame is the body standing neutral (its left, up, front) carried on its bone, so standing neutral all
+ * the parts' frames are the same, and a joint's turns are measured from there about the body's own axes.
  */
 export class HumanoidRagdoll {
     public readonly parts: HumanoidRagdollPart[] = [];
     /** The height it was made at (m, about - from its bones). */
     public readonly height: number;
     private readonly joints: RAPIER.ImpulseJoint[] = [];
+    private stiffness = -1;
+    private damping = -1;
 
     public constructor(private readonly rapier: RAPIER.World, public readonly model: THREE.Object3D, options: HumanoidRagdollOptions = {}) {
         const bones = { ...findHumanoidBones(model), ...options.bones };
@@ -95,11 +130,32 @@ export class HumanoidRagdoll {
         // Head to hips to foot is about four fifths of a person's height.
         this.height = (head.distanceTo(hips) + hips.distanceTo(foot)) * 1.23;
 
+        // The body standing neutral: its left, up and front (a frame: x, y, z).
+        const neutral = options.neutral;
+        const still = (bone?: THREE.Object3D) => (bone && neutral?.get(bone) ? new THREE.Vector3().setFromMatrixPosition(neutral.get(bone)!) : at(bone));
+        const up = (still(bones.head) ?? head).sub(still(bones.hips) ?? hips).normalize();
+        const leftLeg = still(bones.upperLegL ?? bones.upperArmL);
+        const rightLeg = still(bones.upperLegR ?? bones.upperArmR);
+        const left = leftLeg && rightLeg ? leftLeg.sub(rightLeg) : new THREE.Vector3(1, 0, 0).applyQuaternion(model.getWorldQuaternion(new THREE.Quaternion()));
+        const front = left.clone().cross(up).normalize();
+
+        left.copy(up).cross(front).normalize();
+
+        const standing = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(left, up, front));
+        const rotationOf = (matrix: THREE.Matrix4) => {
+            const rotation = new THREE.Quaternion();
+
+            matrix.decompose(new THREE.Vector3(), rotation, new THREE.Vector3());
+
+            return rotation;
+        };
+
         const mass = options.partMass ?? 6;
         const thickness = options.thickness ?? 1;
         const groups = options.collisionGroups ?? 0x0002fffd;
         const byName = new Map<string, HumanoidRagdollPart>();
         const starts = new Map<string, THREE.Vector3>();
+        const along = new Map<string, THREE.Vector3>();
 
         for (const def of PARTS) {
             const bone = bones[def.from];
@@ -119,69 +175,131 @@ export class HumanoidRagdoll {
             const radius = def.radius * this.height * thickness;
             const length = start.distanceTo(end);
             const centre = start.clone().add(end).multiplyScalar(0.5);
-            const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.clone().sub(start).normalize());
+            // (Its frame: standing neutral, carried on its bone (the bone's turn since then).)
+            const boneNow = rotationOf(bone.matrixWorld);
+            const boneNeutral = neutral?.get(bone) ? rotationOf(neutral.get(bone)!) : boneNow;
+            const frame = boneNow.clone().multiply(boneNeutral.clone().invert()).multiply(standing);
             const body = rapier.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
                 .setTranslation(centre.x, centre.y, centre.z)
-                .setRotation({ x: turn.x, y: turn.y, z: turn.z, w: turn.w })
+                .setRotation({ x: frame.x, y: frame.y, z: frame.z, w: frame.w })
                 .setLinearDamping(options.linearDamping ?? 0.1)
-                .setAngularDamping(options.angularDamping ?? 0.4));
+                .setAngularDamping(options.angularDamping ?? 0.4)
+                .setCcdEnabled(true));
+            // (The capsule along the part, in its frame.)
+            const way = end.clone().sub(start).normalize();
+            const capsule = frame.clone().invert().multiply(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), way));
 
             rapier.createCollider(RAPIER.ColliderDesc.capsule(Math.max(0.01, length / 2 - radius), radius)
+                .setRotation({ x: capsule.x, y: capsule.y, z: capsule.z, w: capsule.w })
                 .setMass(mass)
-                .setFriction(0.5)
-                .setRestitution(0.3)
+                .setFriction(0.6)
+                .setRestitution(0.1)
                 .setCollisionGroups(groups), body);
 
-            const offset = new THREE.Matrix4().compose(centre, turn, new THREE.Vector3(1, 1, 1)).invert().multiply(bone.matrixWorld);
+            const offset = new THREE.Matrix4().compose(centre, frame, new THREE.Vector3(1, 1, 1)).invert().multiply(bone.matrixWorld);
             const part: HumanoidRagdollPart = { name: def.name, body, bone, offset, radius };
 
             this.parts.push(part);
             byName.set(def.name, part);
             starts.set(def.name, start);
+            along.set(def.name, way.applyQuaternion(frame.clone().invert()));
         }
 
-        // The body's own axes (left, up, front), for the joint limits.
-        const up = head.clone().sub(hips).normalize();
-        const leftLeg = at(bones.upperLegL ?? bones.upperArmL);
-        const rightLeg = at(bones.upperLegR ?? bones.upperArmR);
-        const left = leftLeg && rightLeg ? leftLeg.sub(rightLeg) : new THREE.Vector3(1, 0, 0).applyQuaternion(model.getWorldQuaternion(new THREE.Quaternion()));
-        const front = left.clone().cross(up).normalize();
-
-        left.copy(up).cross(front).normalize();
-
-        // Ball joints where each part meets the one it hangs on (its bone's place).
+        // Where each part meets the one it hangs on (its bone's place): Rapier's joint there, its frame's x along the
+        // part, its turns held to the part's range (PARTS) and motored back toward the pose it's built in.
         for (const def of PARTS) {
             const part = byName.get(def.name);
             const parent = def.parent ? byName.get(def.parent) : undefined;
             const point = starts.get(def.name);
+            const axis = along.get(def.name);
 
-            if (!part || !parent || !point) {
+            if (!part || !parent || !point || !axis || !def.joint) {
                 continue;
             }
 
-            const joint = rapier.createImpulseJoint(RAPIER.JointData.spherical(this.local(part.body, point), this.local(parent.body, point)), part.body, parent.body, true);
+            // (The pose it's built in, relative to its parent: standing neutral it's none (all the frames the same).)
+            const relative = this.turn(parent.body).invert().multiply(this.turn(part.body));
+
+            if (relative.w < 0) {
+                relative.set(-relative.x, -relative.y, -relative.z, -relative.w);
+            }
+
+            // (Its range, widened to take in the pose it's built in: a pose it was animated into is one it can be in,
+            // and a joint starting past a limit would be yanked back at once.)
+            const widen = ([min, max]: [number, number], now: number): [number, number] => [Math.min(min, now - 0.05), Math.max(max, now + 0.05)];
+
+            if ('hinge' in def.joint) {
+                // A hinge: about the axis square to the part and the body's front (an elbow bends the forearm forward,
+                // a knee the shin back), + its bend.
+                const forward = new THREE.Vector3(0, 0, 1);
+                const hingeAxis = def.joint.hinge === 'elbow' ? axis.clone().cross(forward).normalize() : forward.clone().cross(axis).normalize();
+                const hinge = rapier.createImpulseJoint(RAPIER.JointData.revolute(this.local(parent.body, point), this.local(part.body, point), hingeAxis),
+                    parent.body, part.body, true) as RAPIER.RevoluteImpulseJoint;
+                const now = 2 * Math.atan2(relative.x * hingeAxis.x + relative.y * hingeAxis.y + relative.z * hingeAxis.z, relative.w);
+                const limit = widen(def.joint.bend.map(deg) as [number, number], now);
+
+                hinge.setContactsEnabled(false);
+                hinge.setLimits(limit[0], limit[1]);
+                hinge.configureMotorModel(RAPIER.MotorModel.AccelerationBased);
+                this.joints.push(hinge);
+                Object.assign(part, { parent: parent.body, joint: hinge, hinge: true, limits: [limit], targets: [now] });
+                continue;
+            }
+
+            const lockedMoves = RAPIER.JointAxesMask.X | RAPIER.JointAxesMask.Y | RAPIER.JointAxesMask.Z;
+            const joint = rapier.createImpulseJoint(RAPIER.JointData.generic(this.local(parent.body, point), this.local(part.body, point), axis, lockedMoves),
+                parent.body, part.body, true);
 
             joint.setContactsEnabled(false);
             this.joints.push(joint);
             part.parent = parent.body;
-            part.rest = this.turn(parent.body).invert().multiply(this.turn(part.body));
-            part.limits = def.limits;
+            part.joint = joint;
 
-            // The axes in the part's own space, square to the part (its own +Y).
-            const own = this.turn(part.body).invert();
-            const across = (axis: THREE.Vector3) => {
-                const local = axis.clone().applyQuaternion(own);
+            // Its frame (Rapier's, from the axis: the same in both parts' spaces); which of its y and z each of the
+            // part's two ranges is about (and which way round).
+            const raw = (rapier.impulseJoints as unknown as { raw: RawJoints }).raw;
+            const frameRaw = raw.jointFrameX1(joint.handle);
+            const jointFrame = new THREE.Quaternion(frameRaw.x, frameRaw.y, frameRaw.z, frameRaw.w);
 
-                return local.addScaledVector(UP, -local.dot(UP)).normalize();
-            };
+            frameRaw.free();
 
-            part.side = across(left);
-            part.front = UP.clone().cross(part.side).normalize();
+            const frameAxis = (index: number) => new THREE.Vector3(index === 0 ? 1 : 0, index === 1 ? 1 : 0, index === 2 ? 1 : 0).applyQuaternion(jointFrame);
+            const limits: [number, number][] = [def.joint.twist.map(deg) as [number, number], [-Math.PI * 0.95, Math.PI * 0.95], [-Math.PI * 0.95, Math.PI * 0.95]];
 
-            if (part.front.dot(across(front)) < 0) {
-                part.front.negate();
+            if (frameAxis(0).dot(axis) < 0) {
+                limits[0] = [-limits[0][1], -limits[0][0]];
             }
+
+            const taken = new Set<number>();
+
+            for (const range of def.joint.turns) {
+                const direction = new THREE.Vector3(...range.axis);
+                const [index, dot] = [1, 2].filter((i) => !taken.has(i))
+                    .map((i): [number, number] => [i, frameAxis(i).dot(direction)])
+                    .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0];
+
+                taken.add(index);
+                limits[index] = dot >= 0 ? [deg(range.min), deg(range.max)] : [-deg(range.max), -deg(range.min)];
+            }
+
+            // The pose it's built in, per axis of its frame (the motors' targets); the limits taking it in.
+            const built = jointFrame.clone().invert().multiply(relative).multiply(jointFrame);
+
+            if (built.w < 0) {
+                built.set(-built.x, -built.y, -built.z, -built.w);
+            }
+
+            part.targets = [built.x, built.y, built.z].map((imaginary) => 2 * Math.asin(THREE.MathUtils.clamp(imaginary, -1, 1)));
+            part.targets.forEach((now, i) => { limits[i] = widen(limits[i], now); });
+            part.limits = limits;
+
+            ANGULAR.forEach((rawAxis, i) => {
+                raw.jointSetLimits(joint.handle, rawAxis, limits[i][0], limits[i][1]);
+                raw.jointConfigureMotorModel(joint.handle, rawAxis, RAPIER.MotorModel.AccelerationBased);
+            });
         }
+
+        this.hold(0, 0);
 
         // Parents first, so each bone is posed after the one it hangs from.
         const depth = (object: THREE.Object3D) => {
@@ -261,137 +379,31 @@ export class HumanoidRagdoll {
     }
 
     /**
-     * Before a step (limp): each joint's turning against its parent damped (damping, 1/s) and the
-     * joint pulled toward its pose as built (stiffness, 1/s2) - 0 and 0 = fully floppy. Done on the
-     * two parts' spins, shared equally (so it never overshoots, whatever the part's shape).
+     * How hard each joint pulls back toward the pose it went limp in (stiffness, 1/s2; 0: limp) and how its turning is
+     * damped (1/s: joint friction): its motors' (Rapier's, solved with the limits and contacts). Cheap to call every
+     * step: only a change reaches the joints.
      */
-    public hold(delta: number, stiffness: number, damping: number): void {
-        if (delta <= 0 || (stiffness <= 0 && damping <= 0)) {
+    public hold(stiffness: number, damping: number): void {
+        if (stiffness === this.stiffness && damping === this.damping) {
             return;
         }
 
-        // The share of the parts' spin difference taken out this step (never all of it).
-        const damp = 0.5 * (1 - Math.exp(-Math.max(0, damping) * delta));
-        // Kept stable on long steps (a spring on spins overshoots past this).
-        const pull = 0.5 * Math.min(Math.max(0, stiffness) * delta, 0.2 / delta);
-        const target = new THREE.Quaternion();
-        const error = new THREE.Quaternion();
-        const change = new THREE.Vector3();
+        this.stiffness = stiffness;
+        this.damping = damping;
 
-        for (const part of this.parts) {
-            if (!part.parent || !part.rest) {
+        const raw = (this.rapier.impulseJoints as unknown as { raw: RawJoints }).raw;
+
+        for (const { joint, targets, hinge } of this.parts) {
+            if (!joint || !targets) {
                 continue;
             }
 
-            const spin = part.body.angvel();
-            const parentSpin = part.parent.angvel();
-
-            change.set(parentSpin.x - spin.x, parentSpin.y - spin.y, parentSpin.z - spin.z).multiplyScalar(damp);
-
-            if (pull > 0) {
-                target.copy(this.turn(part.parent)).multiply(part.rest);
-                error.copy(target).multiply(this.turn(part.body).invert());
-
-                if (error.w < 0) {
-                    error.set(-error.x, -error.y, -error.z, -error.w);
-                }
-
-                const sin = Math.sqrt(error.x * error.x + error.y * error.y + error.z * error.z);
-
-                if (sin > 1e-6) {
-                    change.add(new THREE.Vector3(error.x, error.y, error.z).multiplyScalar(pull * 2 * Math.atan2(sin, error.w) / sin));
-                }
+            if (hinge) {
+                (joint as RAPIER.RevoluteImpulseJoint).configureMotorPosition(targets[0], Math.max(0, stiffness), Math.max(0, damping));
+                continue;
             }
 
-            part.body.setAngvel({ x: spin.x + change.x, y: spin.y + change.y, z: spin.z + change.z }, true);
-            part.parent.setAngvel({ x: parentSpin.x - change.x, y: parentSpin.y - change.y, z: parentSpin.z - change.z }, true);
-        }
-    }
-
-    /**
-     * Before a step (limp): every joint kept within its limits (see PARTS) - a joint past one has its
-     * turning that way stopped and is eased back, on the two parts' spins (shared equally).
-     */
-    public limit(delta: number): void {
-        if (delta <= 0) {
-            return;
-        }
-
-        const own = new THREE.Quaternion();
-        const turned = new THREE.Quaternion();
-        const twist = new THREE.Quaternion();
-        const swing = new THREE.Vector3();
-        const relative = new THREE.Vector3();
-        const change = new THREE.Vector3();
-
-        // Twice round: a parent's correction moves its other joints.
-        for (let pass = 0; pass < 2; pass++) {
-            for (const part of this.parts) {
-                const { parent, rest, limits, side, front } = part;
-
-                if (!parent || !rest || !limits || !side || !front) {
-                    continue;
-                }
-
-                own.copy(this.turn(part.body));
-                // Its turn from its pose as built, in its own space: twist about itself, then swing.
-                turned.copy(rest).invert().multiply(this.turn(parent).invert()).multiply(own);
-
-                if (turned.w < 0) {
-                    turned.set(-turned.x, -turned.y, -turned.z, -turned.w);
-                }
-
-                const twistLength = Math.hypot(turned.y, turned.w);
-
-                twist.set(0, twistLength > 1e-6 ? turned.y / twistLength : 0, 0, twistLength > 1e-6 ? turned.w / twistLength : 1);
-
-                const twistAngle = 2 * Math.atan2(twist.y, twist.w);
-                const swung = turned.clone().multiply(twist.clone().invert());
-
-                if (swung.w < 0) {
-                    swung.set(-swung.x, -swung.y, -swung.z, -swung.w);
-                }
-
-                const sin = Math.hypot(swung.x, swung.y, swung.z);
-
-                swing.set(swung.x, swung.y, swung.z).multiplyScalar(sin > 1e-6 ? (2 * Math.atan2(sin, swung.w)) / sin : 0);
-
-                const spin = part.body.angvel();
-                const parentSpin = parent.angvel();
-
-                relative.set(spin.x - parentSpin.x, spin.y - parentSpin.y, spin.z - parentSpin.z).applyQuaternion(own.clone().invert());
-                change.set(0, 0, 0);
-
-                const hold = (axis: THREE.Vector3, value: number, [min, max]: [number, number]) => {
-                    const rate = relative.dot(axis);
-
-                    if (value > max) {
-                        const allowed = Math.max(-8, (-0.25 * (value - max)) / delta);
-
-                        if (rate > allowed) {
-                            change.addScaledVector(axis, allowed - rate);
-                        }
-                    } else if (value < min) {
-                        const allowed = Math.min(8, (0.25 * (min - value)) / delta);
-
-                        if (rate < allowed) {
-                            change.addScaledVector(axis, allowed - rate);
-                        }
-                    }
-                };
-
-                hold(side, swing.dot(side), limits.bend);
-                hold(front, swing.dot(front), limits.spread);
-                hold(UP, twistAngle, limits.twist);
-
-                if (change.lengthSq() === 0) {
-                    continue;
-                }
-
-                change.applyQuaternion(own).multiplyScalar(0.5);
-                part.body.setAngvel({ x: spin.x + change.x, y: spin.y + change.y, z: spin.z + change.z }, true);
-                parent.setAngvel({ x: parentSpin.x - change.x, y: parentSpin.y - change.y, z: parentSpin.z - change.z }, true);
-            }
+            ANGULAR.forEach((rawAxis, i) => raw.jointConfigureMotorPosition(joint.handle, rawAxis, targets[i], Math.max(0, stiffness), Math.max(0, damping)));
         }
     }
 

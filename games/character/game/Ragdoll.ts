@@ -13,15 +13,17 @@ export const RAGDOLL = {
     /** Each part's mass (kg; all the same). */
     partMass: 6,
     /** Each joint's pull back to the pose it fell in (1/s2): 0 limp, more holds its shape. */
-    stiffness: 4,
-    /** Each joint's turning damped (1/s). */
-    jointDamping: 2.5,
-    linearDamping: 0.15,
-    angularDamping: 0.6,
+    stiffness: 250,
+    /** Each joint's turning damped (1/s): more, the limbs stop flailing sooner. */
+    jointDamping: 30,
+    linearDamping: 0.4,
+    angularDamping: 1.5,
     /** A random spin (rad/s) on top of the knock. */
     spin: 5,
     /** Its parts' thickness (x the usual). */
-    thickness: 1,
+    thickness: 1.15,
+    /** Its parts collide with each other (not the ones jointed together, nor ones already touching as it falls). */
+    selfCollide: true,
     friction: 0.6,
     /** How fast the camera catches up with it (1/s). */
     cameraEase: 6,
@@ -48,6 +50,8 @@ export class RagdollWorld {
     public static init(): Promise<void> {
         this.loading ??= RAPIER.init().then(() => {
             this.world = new RAPIER.World({ x: 0, y: -20, z: 0 });
+            // (More solver passes: a chain of joints with limits and motors holds together better.)
+            this.world.integrationParameters.numSolverIterations = 8;
         }).catch((error) => { console.warn('Ragdoll: no Rapier, Verlet ragdolls', error); });
         return this.loading;
     }
@@ -127,13 +131,16 @@ export class Ragdoll {
         const world = RagdollWorld.begin(this);
         if (world) {
             try {
+                const neutral = neutralPose(root);
                 root.updateWorldMatrix(true, true);
                 this.humanoid = new HumanoidRagdoll(world, root, {
                     partMass: RAGDOLL.partMass, linearDamping: RAGDOLL.linearDamping, angularDamping: RAGDOLL.angularDamping, thickness: RAGDOLL.thickness,
+                    neutral,
                 });
                 for (const { bone } of this.humanoid.parts) {
                     this.saved.push({ bone, position: bone.position.clone(), quaternion: bone.quaternion.clone(), scale: bone.scale.clone() });
                 }
+                if (RAGDOLL.selfCollide) this.collideWithItself(this.humanoid);
                 this.humanoid.push(impulse, RAGDOLL.spin);
                 this.origin.copy(root.position);
                 for (const { body } of this.humanoid.parts) {
@@ -158,8 +165,8 @@ export class Ragdoll {
     public step(delta: number): void {
         if (this.verlet) { this.verlet.step(delta); return; }
         const humanoid = this.humanoid!;
-        humanoid.hold(delta, RAGDOLL.stiffness, RAGDOLL.jointDamping);
-        humanoid.limit(delta);
+        // (Its joints' motors: their limits are Rapier's own, solved with the step.)
+        humanoid.hold(RAGDOLL.stiffness, RAGDOLL.jointDamping);
         RagdollWorld.step(this, delta);
         // (Its last two steps' poses, to draw between.)
         humanoid.parts.forEach(({ body }, i) => {
@@ -197,6 +204,33 @@ export class Ragdoll {
         this.posed(this.pelvisIndex, THREE.MathUtils.clamp(RagdollWorld.alpha, 0, 1), out, this.turn);
         out.y -= 0.35;
         return out;
+    }
+
+    /**
+     * Its parts solid to each other: each its own collision group bit (Rapier's groups: membership << 16 | filter),
+     * filtering out itself, the parts jointed to it, and any already overlapping it now (those would burst apart).
+     * The level's solids are in every group, so they still hit everything.
+     */
+    private collideWithItself(humanoid: HumanoidRagdoll): void {
+        const parts = humanoid.parts.slice(0, 16);
+        const shapes = parts.map(({ body }) => {
+            const collider = body.collider(0);
+            // (The capsule's own place and turn: it sits turned in its body.)
+            const p = collider.translation(), q = collider.rotation();
+            const centre = new THREE.Vector3(p.x, p.y, p.z);
+            const along = new THREE.Vector3(0, collider.halfHeight(), 0).applyQuaternion(new THREE.Quaternion(q.x, q.y, q.z, q.w));
+            return { collider, a: centre.clone().sub(along), b: centre.clone().add(along), radius: collider.radius() };
+        });
+        const masks = parts.map((_, i) => 0xffff & ~(1 << i));
+        const apart = (i: number, j: number) => { masks[i] &= ~(1 << j); masks[j] &= ~(1 << i); };
+        for (let i = 0; i < parts.length; i++) {
+            for (let j = i + 1; j < parts.length; j++) {
+                const jointed = parts[i].parent === parts[j].body || parts[j].parent === parts[i].body;
+                const gap = Math.sqrt(segmentDistanceSquared(shapes[i].a, shapes[i].b, shapes[j].a, shapes[j].b)) - shapes[i].radius - shapes[j].radius;
+                if (jointed || gap < 0.01) apart(i, j);
+            }
+        }
+        shapes.forEach(({ collider }, i) => collider.setCollisionGroups(((1 << i) << 16) | masks[i]));
     }
 
     /** Each part's pose at its last two steps. */
@@ -335,4 +369,48 @@ class VerletRagdoll {
         this.root.position.copy(this.origin);
         this.root.updateWorldMatrix(true, true);
     }
+}
+
+/** The squared distance between segments ab and cd (closest points; Ericson's). */
+function segmentDistanceSquared(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3): number {
+    const d1 = b.clone().sub(a), d2 = d.clone().sub(c), r = a.clone().sub(c);
+    const aa = d1.dot(d1), ee = d2.dot(d2), f = d2.dot(r);
+    let s = 0, t = 0;
+    if (aa <= 1e-9 && ee <= 1e-9) return r.lengthSq();
+    if (aa <= 1e-9) t = THREE.MathUtils.clamp(f / ee, 0, 1);
+    else {
+        const cc = d1.dot(r);
+        if (ee <= 1e-9) s = THREE.MathUtils.clamp(-cc / aa, 0, 1);
+        else {
+            const bb = d1.dot(d2), denom = aa * ee - bb * bb;
+            s = denom > 1e-9 ? THREE.MathUtils.clamp((bb * f - cc * ee) / denom, 0, 1) : 0;
+            t = (bb * s + f) / ee;
+            if (t < 0) { t = 0; s = THREE.MathUtils.clamp(-cc / aa, 0, 1); }
+            else if (t > 1) { t = 1; s = THREE.MathUtils.clamp((bb - cc) / aa, 0, 1); }
+        }
+    }
+    return a.clone().addScaledVector(d1, s).distanceToSquared(c.clone().addScaledVector(d2, t));
+}
+
+/**
+ * The rig standing neutral (its skin's bind pose): every bone's world matrix then, for the joint limits (a person's
+ * range from standing straight, not from the pose it was hit in). Its bones are put back as they were after.
+ * None without a skin.
+ */
+function neutralPose(root: THREE.Object3D): Map<THREE.Object3D, THREE.Matrix4> | undefined {
+    const skeletons = new Set<THREE.Skeleton>();
+    // (By three's flags, not instanceof: a model from another copy of three still counts.)
+    root.traverse((object) => { if ((object as THREE.SkinnedMesh).isSkinnedMesh) skeletons.add((object as THREE.SkinnedMesh).skeleton); });
+    if (!skeletons.size) return undefined;
+    const saved: { bone: THREE.Bone; position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 }[] = [];
+    root.traverse((object) => {
+        if ((object as THREE.Bone).isBone) saved.push({ bone: object as THREE.Bone, position: object.position.clone(), quaternion: object.quaternion.clone(), scale: object.scale.clone() });
+    });
+    for (const skeleton of skeletons) skeleton.pose();
+    root.updateWorldMatrix(true, true);
+    const neutral = new Map<THREE.Object3D, THREE.Matrix4>();
+    for (const { bone } of saved) neutral.set(bone, bone.matrixWorld.clone());
+    for (const { bone, position, quaternion, scale } of saved) { bone.position.copy(position); bone.quaternion.copy(quaternion); bone.scale.copy(scale); }
+    root.updateWorldMatrix(true, true);
+    return neutral;
 }
