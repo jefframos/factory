@@ -14,6 +14,12 @@ declare global {
 /** The SDK's answer is waited for this long (ms): one that never comes must not hold up the boot or every later save. */
 const LOAD_WAIT_MS = 4000;
 const SAVE_WAIT_MS = 6000;
+/**
+ * A save that couldn't be read at boot is tried again with this many writes; still nothing then, it's taken as there
+ * being none (a new player) and written from then on. Never writing at all fails YouTube's cloud-save check and loses
+ * the whole session's progress, which is the worse risk.
+ */
+const LATE_LOADS = 2;
 
 function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
     return new Promise((resolve, reject) => {
@@ -43,6 +49,7 @@ export default class YouTubePlayablePlatform implements IPlatformConnection {
     /** initialize() is done; and there's a save that couldn't be read at boot, so it's not to be written over. */
     private booted = false;
     private keepCloud = false;
+    private lateLoads = 0;
 
     private first = false;
 
@@ -162,6 +169,8 @@ export default class YouTubePlayablePlatform implements IPlatformConnection {
     public async firstFrameReady(): Promise<void> {
         log("firstFrameReady called");
 
+        if (this.first) return;
+        this.first = true;
         window.ytgame?.game?.firstFrameReady?.();
         log("firstFrameReady sent to SDK");
     }
@@ -169,11 +178,8 @@ export default class YouTubePlayablePlatform implements IPlatformConnection {
     public async loadFinished(): Promise<void> {
         log("loadFinished called");
 
-        if (!this.first) {
-            log("first loadFinished -> calling firstFrameReady");
-            await this.firstFrameReady();
-            this.first = true;
-        }
+        // firstFrameReady MUST come before gameReady: sent now if the game didn't send it itself.
+        await this.firstFrameReady();
 
         window.ytgame?.game?.gameReady?.();
         log("gameReady sent to SDK");
@@ -267,7 +273,12 @@ export default class YouTubePlayablePlatform implements IPlatformConnection {
     private async loadLate(): Promise<boolean> {
         if (!this.booted || this.keepCloud) return false;
         const raw = await this.loadRaw();
-        if (raw === null) return false;
+        if (raw === null) {
+            if (++this.lateLoads < LATE_LOADS) return false;
+            console.warn("[YT_PLATFORM] the save still can't be read: taken as a new one, and written from now on");
+            this.couldLoad = true;
+            return true;
+        }
         this.keepCloud = raw !== "" && raw !== "{}";
         this.couldLoad = !this.keepCloud;
         return this.couldLoad;

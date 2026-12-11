@@ -16,7 +16,8 @@
         "clean",
         "race",
         "lava",
-        "eggs"
+        "eggs",
+        "bike"
     ],
     "names": {
         "down": "Pop Cat",
@@ -34,6 +35,7 @@
         "clean": "My Garage ASMR",
         "race": "Race",
         "lava": "Floor is Lava",
-        "eggs": "Eggs"
+        "eggs": "Eggs",
+        "bike": "Bike Up"
     }
 }

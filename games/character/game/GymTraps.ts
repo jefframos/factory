@@ -66,7 +66,7 @@ export function buildGymTraps(defs: readonly LevelTrap[], group: THREE.Group, ph
             traps.push({ trap: spinner, back: new THREE.Vector3(def.x, 0, def.z - 7), knock: [9, 6], fling: true });
         } else if (def.kind === 'trampoline') {
             const { radius, height } = TRAP_SIZE.trampoline;
-            const trampoline = new Trampoline({ radius, height }).place(new THREE.Vector3(def.x, 0, def.z));
+            const trampoline = new Trampoline({ radius, height, ...(def.bounce ? { bounce: def.bounce } : {}) }).place(new THREE.Vector3(def.x, def.base ?? 0, def.z));
             physics.addStatic(trampoline.box.min, trampoline.box.max, false);
             group.add(trampoline.view);
             trampolines.push(trampoline);

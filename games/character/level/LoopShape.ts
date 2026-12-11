@@ -25,7 +25,7 @@ export function loopPad(loop: LevelLoop): LevelBoost | undefined {
     const speed = loop.boost ?? Math.ceil(loopEntrySpeed(loop.radius) * 1.06 + 2);
     if (!(speed > 0)) return undefined;
     const { heading } = loopAxes(loop);
-    return { x: loop.x - heading[0] * 1.6, z: loop.z - heading[2] * 1.6, w: loop.w, length: 3, turns: loop.turns ?? 0, speed };
+    return { x: loop.x - heading[0] * 1.6, z: loop.z - heading[2] * 1.6, w: loop.w, length: 3, turns: loop.turns ?? 0, speed, ...(loop.base ? { base: loop.base } : {}) };
 }
 
 /** The loop's rails (m high) and its track's thickness. */
@@ -135,7 +135,11 @@ export function boostFrame(boost: LevelBoost): { forward: [number, number]; corn
 }
 
 /** Whether (x, z) is on the pad. */
-export function onBoost(boost: LevelBoost, x: number, z: number): boolean {
+/** How far over or under a boost pad's `base` it still pushes (m): a bump or a deck's edge, not the floor above or below. */
+export const BOOST_REACH = 0.6;
+
+export function onBoost(boost: LevelBoost, x: number, z: number, y?: number): boolean {
+    if (y !== undefined && Math.abs(y - (boost.base ?? 0)) > BOOST_REACH) return false;
     const { forward } = boostFrame(boost);
     const dx = x - boost.x;
     const dz = z - boost.z;

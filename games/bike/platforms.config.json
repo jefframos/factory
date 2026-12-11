@@ -1,0 +1,7 @@
+{
+    "local": { "enableAds": true },
+    "poki": { "enableAds": true },
+    "crazygames": { "enableAds": true },
+    "crazygames-no-ads": { "enableAds": false },
+    "youtube": { "enableAds": true, "apiScript": "https://www.youtube.com/game_api/v1" }
+}

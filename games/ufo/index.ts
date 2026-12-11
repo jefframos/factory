@@ -77,8 +77,13 @@ export default class UfoGame extends Game {
             else if (!levelInAddress() && UfoProgress.levelsWon === 0) goToMission(currentMissionIndex());
             const scene = playFirst ? this.buildScene() : this.buildHome();
             await Promise.race([scene.ready, new Promise((resolve) => window.setTimeout(resolve, MAX_SCENE_WAIT_MS))]);
-            PlatformHandler.instance.platform.loadFinished();
+            // The town's drawn: the first frame's up (YouTube's own loading cover comes off for the intro)...
+            await PlatformHandler.instance.platform.firstFrameReady();
             this.loaderScene.hide();
+            // ...but it's only "ready" once it can be played: the intro's camera down and control given (YouTube cert:
+            // no gameReady while nothing on screen can be interacted with), or the main screen's buttons up.
+            await Promise.race([scene.playable, new Promise((resolve) => window.setTimeout(resolve, MAX_SCENE_WAIT_MS))]);
+            PlatformHandler.instance.platform.loadFinished();
         } catch (error) {
             console.error('Failed to start:', error);
         }

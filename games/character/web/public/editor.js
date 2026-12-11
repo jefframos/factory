@@ -21,18 +21,24 @@ import { api, el, toast, isModalOpen } from './shared.js';
 import { levelBoxes, newPiece, ROAD_KIT } from '/level/LevelGeometry.ts';
 import { MARKER_KINDS, POOL_KINDS } from '/level/LevelTypes.ts';
 import { RAMP_DEFAULTS, rampTriangles } from '/level/RampShape.ts';
+import { BUMP_DEFAULTS, bumpTriangles } from '/level/BumpShape.ts';
 import { TERRAIN_DEFAULTS, terrainTriangles } from '/level/TerrainShape.ts';
 import { RAIL_DEFAULTS, railPath, railPosts } from '/level/RailShape.ts';
 import { BOOST_DEFAULTS, LOOP_DEFAULTS, boostFrame, loopEntrySpeed, loopPad, loopTriangles } from '/level/LoopShape.ts';
 import { TRAP_KINDS, TRAP_SIZE, trapBoxes, trapFrame } from '/level/TrapShapes.ts';
 import { courseLayout, courseOf, simpleSlope } from '/level/CourseShape.ts';
+import { WARNING_DEPTH, warningStripe } from '/level/WarningStripe.ts';
+import { placeProp, propCollider } from '/level/PropFit.ts';
+import { setModelCatalog, openModelPicker } from './modelPicker.js';
+import { openLibraryPicker } from './library.js';
 import { ECONOMY_MODELS } from '/economy/EconomyModelList.ts';
 import { roadCellAt, roadCellKey, solveRoads } from '/core/roads/RoadGrid.ts';
 
 const SNAP = 0.25;
 const UNDO_LIMIT = 100;
 const MARKER_COLORS = { spawn: '#ffffff', weapons: '#e0b45a', eggs: '#f2a7c3', 'giant-egg': '#f2c14e', crate: '#c98f52',
-    target: '#e58a4d', npc: '#f18536', 'hat-shop': '#b990f4', pickup: '#ffd24b', wings: '#d9b8ff', treadmill: '#e04b3f', 'fly-pad': '#61c3ff', vehicle: '#4cc95a' };
+    target: '#e58a4d', npc: '#f18536', 'hat-shop': '#b990f4', pickup: '#ffd24b', wings: '#d9b8ff', treadmill: '#e04b3f', 'fly-pad': '#61c3ff', vehicle: '#4cc95a',
+    checkpoint: '#36d1ff', finish: '#ff3df2' };
 const POOL_COLORS = { water: '#3fb7d9', lava: '#ff4a12', poison: '#6fdc2a', shark: '#1d5f9e' };
 const TRAP_COLORS = { post: '#6b7282', axe: '#c9ced6', stomper: '#8a5a44', arrows: '#e0b45a', spinner: '#ff6b5e', trampoline: '#ff5e9a' };
 const SELECT_COLOR = '#4c8dff';
@@ -112,7 +118,8 @@ function clear(group) {
             // (Loaded models' copies share their source's geometry and textures: left alone.)
             if (object.userData.shared) return;
             if (object.geometry && object.geometry !== unitBox) object.geometry.dispose();
-            if (object.material?.map) { object.material.map.dispose(); object.material.dispose(); }
+            // (A warning stripe's material is shared by them all (level/WarningStripe.ts): kept.)
+            if (object.material?.map && !object.userData.keepMaterial) { object.material.map.dispose(); object.material.dispose(); }
         });
         group.remove(child);
     }
@@ -168,6 +175,14 @@ function build() {
         const select = box.source.list === 'track' ? { list: 'track', index: box.source.index } : box.source;
         world.add(boxMesh(box.min, box.max, box.color, select, box.kind === 'ceiling' ? 0.35 : 1));
     }
+    (level.props ?? []).forEach((prop, index) => void showProp(prop, index));
+    level.blocks.forEach((block, index) => {
+        const stripe = warningStripe(block);
+        if (!stripe) return;
+        stripe.userData.keepMaterial = true;
+        stripe.userData.select = { list: 'blocks', index };
+        world.add(stripe);
+    });
     level.signs.forEach((sign, index) => {
         const mesh = label(sign.text);
         mesh.position.set(sign.x, sign.y, sign.z);
@@ -205,6 +220,18 @@ function build() {
         mesh.userData.select = { list: 'ramps', index };
         world.add(mesh);
         overlay.add(facingArrow(ramp.x, ramp.z, (ramp.turns ?? 0) * Math.PI / 2, '#ffffff'));
+    });
+    // (The speed bumps: the game's own shape (level/BumpShape.ts), an arrow the way over them.)
+    (level.bumps ?? []).forEach((bump, index) => {
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(bumpTriangles(bump), 3));
+        geometry.computeVertexNormals();
+        const mesh = new THREE.Mesh(geometry, material(bump.color ?? BUMP_DEFAULTS.color));
+        mesh.userData.select = { list: 'bumps', index };
+        world.add(mesh);
+        const arrow = facingArrow(bump.x, bump.z, (bump.turns ?? 0) * Math.PI / 2, '#ffffff');
+        arrow.position.y += bump.base ?? 0;
+        overlay.add(arrow);
     });
     // (The terrains: the game's own shape (level/TerrainShape.ts), its colours as the game has them.)
     (level.terrains ?? []).forEach((terrain, index) => {
@@ -251,7 +278,8 @@ function build() {
             const { corners } = boostFrame(pad);
             const xs = corners.map(([x]) => x);
             const zs = corners.map(([, z]) => z);
-            world.add(boxMesh([Math.min(...xs), 0.01, Math.min(...zs)], [Math.max(...xs), 0.06, Math.max(...zs)], '#ffcf3a', { list: 'loops', index }, 0.9));
+            const y = pad.base ?? 0;
+            world.add(boxMesh([Math.min(...xs), y + 0.01, Math.min(...zs)], [Math.max(...xs), y + 0.06, Math.max(...zs)], '#ffcf3a', { list: 'loops', index }, 0.9));
         }
     });
     // (The grass patches: a green plate, a few tufts.)
@@ -269,7 +297,8 @@ function build() {
         const { corners } = boostFrame(boost);
         const xs = corners.map(([x]) => x);
         const zs = corners.map(([, z]) => z);
-        world.add(boxMesh([Math.min(...xs), 0.01, Math.min(...zs)], [Math.max(...xs), 0.06, Math.max(...zs)], '#ffcf3a', { list: 'boosts', index }, 0.9));
+        const y = boost.base ?? 0;
+        world.add(boxMesh([Math.min(...xs), y + 0.01, Math.min(...zs)], [Math.max(...xs), y + 0.06, Math.max(...zs)], '#ffcf3a', { list: 'boosts', index }, 0.9));
         overlay.add(facingArrow(boost.x, boost.z, (boost.turns ?? 0) * Math.PI / 2, '#1b2540'));
     });
     if (level.course) buildCourse();
@@ -355,9 +384,10 @@ function buildTrap(trap, select) {
     } else if (trap.kind === 'trampoline') {
         const { radius, height } = TRAP_SIZE.trampoline;
         const pad = shape(new THREE.CylinderGeometry(radius, radius * 1.1, height, 32), TRAP_COLORS.trampoline, select);
-        pad.position.set(x, height / 2, z);
+        const base = trap.base ?? 0;
+        pad.position.set(x, base + height / 2, z);
         world.add(pad);
-        tag.position.set(x, 1.8, z);
+        tag.position.set(x, base + 1.8, z);
     }
     // (Which way you run past it: an arrow on the ground.)
     if (trap.kind !== 'spinner' && trap.kind !== 'trampoline') overlay.add(facingArrow(x, z, Math.atan2(forward[0], forward[1]), '#ffd34d'));
@@ -445,7 +475,26 @@ function markerStandIn(marker, color, select) {
         world.add(body);
         // (The hat shop's zone: walk in to shop.)
         if (marker.kind === 'hat-shop') overlay.add(boxMesh([x - 1.5, y, z + 0.6], [x + 1.5, y + 0.06, z + 3.2], '#b990f4', null, 0.35));
-    } else if (marker.kind === 'spawn') overlay.add(facingArrow(x, z, (marker.turns ?? 0) * Math.PI / 2, '#ffffff'));
+    } else if (marker.kind === 'spawn' || marker.kind === 'checkpoint' || marker.kind === 'finish') {
+        const heading = (marker.turns ?? 0) * Math.PI / 2;
+        const arrow = facingArrow(x, z, heading, '#ffffff');
+        arrow.position.y += y;
+        overlay.add(arrow);
+        // (A gate across the way, as games/bike builds it: two posts GATE_WIDTH apart, a bar over.)
+        if (marker.kind !== 'spawn') {
+            const [ax, az] = [Math.cos(heading), -Math.sin(heading)];
+            const half = 3.5;
+            for (const side of [-1, 1]) {
+                const post = shape(new THREE.CylinderGeometry(0.18, 0.18, 4, 10), color, select);
+                post.position.set(x + ax * half * side, y + 2, z + az * half * side);
+                world.add(post);
+            }
+            const bar = shape(new THREE.BoxGeometry(half * 2, 0.6, 0.2), color, select);
+            bar.position.set(x, y + 4, z);
+            bar.rotation.y = heading;
+            world.add(bar);
+        }
+    }
 }
 
 /** The track's extras: each piece's name, its way out (a gold arrow: click to add on), the start. */
@@ -542,14 +591,79 @@ async function showVehicle(marker, index) {
 const loader = createGLTFLoader();
 const roadSources = new Map();
 let roadBuild = 0;
+/**
+ * The road tiles the Roads tool lays: the package's (level/LevelGeometry.ts ROAD_KIT, /roads/<name>.glb), or a game's
+ * own city kit (its server's /city-kit.json: the bike's game/city.json, models under its models folder, /models/...).
+ */
+let roadKit = { ...ROAD_KIT, modelSize: ROAD_KIT.tile };
+let roadUrl = (name) => `/roads/${name}.glb`;
+/** A new prop's scale (the city kit's: its models at road-tile scale). */
+let propScale = 1;
 
 function roadModel(name) {
     let source = roadSources.get(name);
     if (!source) {
-        source = loader.loadAsync(`/roads/${name}.glb`).then((gltf) => gltf.scene);
+        source = loader.loadAsync(roadUrl(name)).then((gltf) => gltf.scene);
         roadSources.set(name, source);
     }
     return source;
+}
+
+// ---------------------------------------------------------------- props (the level's `props`: buildings and things, level/PropFit.ts)
+
+const propSources = new Map();
+/** A model under the game's models folder (the shared server serves it at /models/). */
+function propModel(path) {
+    let source = propSources.get(path);
+    if (!source) {
+        source = loader.loadAsync(`/models/${path.split('/').map(encodeURIComponent).join('/')}`).then((gltf) => gltf.scene);
+        propSources.set(path, source);
+    }
+    return source;
+}
+
+/** A prop as the game places it, and (selected, or always faint) its collider. A missing model: a red box. */
+async function showProp(prop, index) {
+    const build = pickupBuild;
+    const select = { list: 'props', index };
+    let view;
+    try {
+        view = placeProp(await propModel(prop.model), prop);
+    } catch {
+        if (build !== pickupBuild) return;
+        world.add(boxMesh([prop.x - 1, prop.y ?? 0, prop.z - 1], [prop.x + 1, (prop.y ?? 0) + 2, prop.z + 1], '#ff4b4b', select, 0.6));
+        return;
+    }
+    if (build !== pickupBuild) return;
+    view.traverse((object) => { object.userData.shared = true; object.userData.select = select; });
+    world.add(view);
+    const solid = propCollider(view, prop);
+    if (solid) {
+        const outline = new THREE.Box3Helper(solid, prop.collider ? '#ff9b3d' : '#ffd24b');
+        outline.userData.propCollider = index;
+        outline.visible = selection?.list === 'props' && selection.index === index;
+        overlay.add(outline);
+    }
+    if (selection?.list === 'props' && selection.index === index) showSelection();
+}
+
+/** A new prop: picked from the game's models, where the view's looking. */
+function addProp(path) {
+    const at = viewPoint();
+    edit(() => (level.props ??= []).push({ model: path, x: at.x, z: at.z, ...(propScale !== 1 ? { scale: propScale } : {}) }));
+    select({ list: 'props', index: level.props.length - 1 });
+}
+
+async function refreshModels() {
+    try { setModelCatalog(await api('/api/models')); } catch { setModelCatalog([]); }
+}
+
+function pickProp() {
+    openModelPicker({ title: 'Add a building or thing', confirmLabel: 'Add', onPick: addProp });
+}
+
+function importProp() {
+    openLibraryPicker({ onImported: async (path) => { await refreshModels(); addProp(path); } });
 }
 
 async function buildRoads() {
@@ -557,13 +671,13 @@ async function buildRoads() {
     clear(roadsGroup);
     const roads = level.roads;
     if (!roads) return;
-    const kit = { ...ROAD_KIT, tile: roads.tile };
-    const scale = roads.tile / ROAD_KIT.tile;
+    const kit = { ...roadKit, tile: roads.tile };
+    const scale = roads.tile / roadKit.modelSize;
     for (const road of solveRoads(roads, kit)) {
         const model = (await roadModel(road.model)).clone(true);
         if (build !== roadBuild) return;
         model.traverse((child) => { child.userData.shared = true; });
-        model.position.set(road.x, ROAD_KIT.elevation, road.z);
+        model.position.set(road.x, roadKit.elevation, road.z);
         model.rotation.y = road.rotationY;
         model.scale.set(scale, 1, scale);
         roadsGroup.add(model);
@@ -590,7 +704,7 @@ hoverCell.visible = false;
 scene.add(hoverCell);
 
 function paintRoad(point, erase) {
-    const roads = level.roads ?? (level.roads = { tile: ROAD_KIT.tile, cells: [] });
+    const roads = level.roads ?? (level.roads = { tile: roadKit.tile, cells: [] });
     const [i, j] = roadCellAt(point.x, point.z, roads.tile);
     const key = roadCellKey(i, j);
     const index = roads.cells.findIndex(([ci, cj]) => roadCellKey(ci, cj) === key);
@@ -618,9 +732,10 @@ function selected() {
 function anchorOf(item, list) {
     if (list === 'rails') { const [first] = item.points; return [first.x, first.y, first.z]; }
     if (list === 'blocks' || list === 'stairs') return [item.x, item.base ?? 0, item.z];
-    if (list === 'ladders' || list === 'pools' || list === 'traps') return [item.x, 0, item.z];
-    if (list === 'ramps' || list === 'loops') return [item.x, item.base ?? 0, item.z];
-    if (list === 'boosts' || list === 'grass' || list === 'terrains') return [item.x, 0, item.z];
+    if (list === 'props') return [item.x, item.y ?? 0, item.z];
+    if (list === 'ladders' || list === 'pools') return [item.x, 0, item.z];
+    if (list === 'ramps' || list === 'loops' || list === 'bumps' || list === 'traps' || list === 'boosts') return [item.x, item.base ?? 0, item.z];
+    if (list === 'grass' || list === 'terrains') return [item.x, 0, item.z];
     return [item.x, item.y ?? 0, item.z];
 }
 
@@ -637,6 +752,7 @@ function select(next) {
 function showSelection() {
     clear(selectionGroup);
     gizmo.detach();
+    for (const child of overlay.children) if (child.userData.propCollider !== undefined) child.visible = selection?.list === 'props' && selection.index === child.userData.propCollider;
     const item = selected();
     if (!item) return;
     // (The whole course: no one spot to move; its handles move its points.)
@@ -679,7 +795,8 @@ function moveSelected() {
     edit(() => {
         item.x = x;
         item.z = z;
-        if (['blocks', 'stairs', 'ramps', 'loops'].includes(selection.list)) { if (y > 0) item.base = y; else delete item.base; }
+        if (selection.list === 'props') { if (y > 0) item.y = y; else delete item.y; }
+        else if (['blocks', 'stairs', 'ramps', 'loops', 'bumps', 'boosts'].includes(selection.list) || (selection.list === 'traps' && item.kind === 'trampoline')) { if (y > 0) item.base = y; else delete item.base; }
         else if (!['ladders', 'pools', 'traps', 'boosts', 'grass', 'terrains'].includes(selection.list)) item.y = y;
     });
 }
@@ -724,6 +841,7 @@ const ADD = {
     trap: ({ x, z }) => ['traps', { kind: document.getElementById('trapKind').value, x, z }],
     pool: ({ x, z }) => ['pools', { x, z, w: 6, d: 4, kind: document.getElementById('poolKind').value }],
     ramp: ({ x, z }) => ['ramps', { x, z, w: RAMP_DEFAULTS.w, length: RAMP_DEFAULTS.length, height: RAMP_DEFAULTS.height, turns: 0 }],
+    bump: ({ x, z }) => ['bumps', { x, z, w: BUMP_DEFAULTS.w, length: BUMP_DEFAULTS.length, height: BUMP_DEFAULTS.height, turns: 0 }],
     loop: ({ x, z }) => ['loops', { x, z, radius: LOOP_DEFAULTS.radius, w: LOOP_DEFAULTS.w, shift: LOOP_DEFAULTS.shift, turns: 0 }],
     grass: ({ x, z }) => ['grass', { x, z, w: 8, d: 6 }],
     rail: ({ x, z }) => ['rails', { points: [{ x: x - 6, y: 1, z }, { x, y: 1, z }, { x: x + 6, y: 1, z }] }],
@@ -737,6 +855,8 @@ const ADD = {
 };
 
 function add(kind) {
+    if (kind === 'building') { pickProp(); return; }
+    if (kind === 'library') { importProp(); return; }
     const at = viewPoint();
     if (kind === 'ladder') {
         // (A ladder needs a block behind it: one comes with it.)
@@ -927,6 +1047,16 @@ function selectField(object, key, title, choices) {
     return el('label', { class: 'field' }, el('span', {}, title), input);
 }
 const TURNS = [[0, '+Z (0)'], [1, '+X (1)'], [2, '-Z (2)'], [3, '-X (3)']];
+/** A block's warning stripe: none, or the edge of its top it runs across (level/WarningStripe.ts). */
+function warningField(block) {
+    const input = el('select', {}, [['', 'None'], ['s', '+Z edge'], ['e', '+X edge'], ['n', '-Z edge'], ['w', '-X edge']].map(([value, text]) => new Option(text, value)));
+    input.value = block.warning ?? '';
+    input.addEventListener('change', () => edit(() => {
+        if (input.value) block.warning = input.value;
+        else { delete block.warning; delete block.warningDepth; }
+    }));
+    return el('label', { class: 'field' }, el('span', {}, 'Warning stripe (a jump edge)'), input);
+}
 const buttons = (...list) => el('div', { class: 'row-buttons' }, list.map(([text, action, title]) => el('button', { onclick: action, title }, text)));
 const heading = (text) => el('div', { class: 'section-title' }, text);
 
@@ -953,17 +1083,52 @@ function renderInspector() {
             checkField(level.ground, 'grid', 'Grid'), heading('Game features'),
             courseToggle(),
             heading('Roads'),
-            numberField(level.roads ?? (level.roads = { tile: ROAD_KIT.tile, cells: [] }), 'tile', 'Road tile (m)', 0.5, { min: 2 }),
+            numberField(level.roads ?? (level.roads = { tile: roadKit.tile, cells: [] }), 'tile', 'Road tile (m)', 0.5, { min: 2 }),
             buttons(['Clear roads', () => edit(() => { level.roads.cells = []; })]),
             el('p', { class: 'muted small' }, 'Click a thing to select it. Del deletes, Ctrl+D copies.'));
         return;
     }
     const list = selection.list;
-    if (list === 'blocks') {
+    if (list === 'props') {
+        title.textContent = 'Building / prop';
+        const degrees = el('input', { type: 'number', step: 15, value: Math.round(((item.rotationY ?? 0) * 180 / Math.PI) * 100) / 100 });
+        degrees.addEventListener('change', () => {
+            if (!Number.isFinite(degrees.valueAsNumber)) return;
+            edit(() => { const r = degrees.valueAsNumber * Math.PI / 180; if (r) item.rotationY = r; else delete item.rotationY; });
+        });
+        const turn = (by) => edit(() => { const r = ((item.rotationY ?? 0) + by) % (Math.PI * 2); if (Math.abs(r) > 1e-6) item.rotationY = r; else delete item.rotationY; });
+        const sized = item.height ? 'height' : 'scale';
+        const size = el('select', {}, [['scale', 'By scale'], ['height', 'To a height (m)']].map(([value, text]) => new Option(text, value)));
+        size.value = sized;
+        size.addEventListener('change', () => edit(() => {
+            if (size.value === 'height') { item.height = 10; delete item.scale; } else { delete item.height; if (propScale !== 1) item.scale = propScale; }
+        }));
+        const collider = el('select', {}, [['bounds', 'Its bounds (solid)'], ['box', 'A box I size'], ['none', 'None (ride through)']].map(([value, text]) => new Option(text, value)));
+        collider.value = item.collider === null ? 'none' : item.collider ? 'box' : 'bounds';
+        collider.addEventListener('change', () => edit(() => {
+            if (collider.value === 'none') item.collider = null;
+            else if (collider.value === 'bounds') delete item.collider;
+            else item.collider = { halfX: 4, halfZ: 4 };
+        }));
+        fields.append(
+            el('label', { class: 'field' }, el('span', {}, 'Model'), el('code', { class: 'small' }, item.model)),
+            buttons(['Change model…', () => openModelPicker({ current: item.model, title: 'Change the model', onPick: (path) => edit(() => { item.model = path; }) })],
+                ['From the library…', () => openLibraryPicker({ onImported: async (path) => { await refreshModels(); edit(() => { item.model = path; }); } })]),
+            numberField(item, 'x', 'x'), numberField(item, 'z', 'z'), numberField(item, 'y', 'Bottom (up)', 0.25, { optional: true, empty: 0 }),
+            el('label', { class: 'field' }, el('span', {}, 'Turn (°)'), degrees),
+            buttons(['⟲ 90°', () => turn(Math.PI / 2)], ['⟳ 90°', () => turn(-Math.PI / 2)]),
+            el('label', { class: 'field' }, el('span', {}, 'Size'), size),
+            sized === 'height' ? numberField(item, 'height', 'Height (m)', 0.5, { min: 0.1 }) : numberField(item, 'scale', 'Scale (× as modelled)', 0.1, { optional: true, empty: 1, min: 0.01 }),
+            el('label', { class: 'field' }, el('span', {}, 'Collider'), collider),
+            ...(item.collider ? [numberField(item.collider, 'halfX', 'Collider half width (x)', 0.25, { min: 0.1 }), numberField(item.collider, 'halfZ', 'Collider half depth (z)', 0.25, { min: 0.1 })] : []),
+            el('p', { class: 'muted small' }, 'Move it with the gizmo; Ctrl+D copies it. Its collider shows as the outline (yellow: its bounds; orange: a box).'));
+    } else if (list === 'blocks') {
         title.textContent = 'Block';
         fields.append(numberField(item, 'x', 'x'), numberField(item, 'z', 'z'), numberField(item, 'base', 'Base (up)', 0.25, { optional: true, empty: 0, min: 0 }),
             numberField(item, 'w', 'Width (x)', 0.1, { min: 0.1 }), numberField(item, 'd', 'Depth (z)', 0.1, { min: 0.1 }),
-            numberField(item, 'h', 'Height', 0.1, { min: 0.05 }), colorField(item, 'color', 'Colour'), checkField(item, 'ledge', 'No grabbing its edges', true));
+            numberField(item, 'h', 'Height', 0.1, { min: 0.05 }), colorField(item, 'color', 'Colour'), numberField(item, 'round', 'Rounded edges (a toy block)', 0.05, { optional: true, empty: 0, min: 0 }),
+            checkField(item, 'ledge', 'No grabbing its edges', true), warningField(item),
+            ...(item.warning ? [numberField(item, 'warningDepth', 'Warning depth (m)', 0.1, { optional: true, empty: WARNING_DEPTH, min: 0.2 })] : []));
     } else if (list === 'stairs') {
         title.textContent = 'Stairs';
         fields.append(numberField(item, 'x', 'x'), numberField(item, 'z', 'z'), numberField(item, 'base', 'Base (up)', 0.25, { optional: true, empty: 0, min: 0 }),
@@ -992,6 +1157,15 @@ function renderInspector() {
             numberField(item, 'height', 'Height', 0.1, { min: 0.1 }), numberField(item, 'top', 'Flat top (0: a kicker)', 0.25, { min: 0, optional: true, empty: 0 }),
             selectField(item, 'turns', 'Rises toward', TURNS), colorField(item, 'color', 'Colour', RAMP_DEFAULTS.color),
             el('p', { class: 'muted small' }, 'Walked and driven on. Off a kicker\'s lip a vehicle flies on up at the rate it was climbing: a jump. Two facing each other (a gap between) make a jump and a landing.'));
+    } else if (list === 'bumps') {
+        title.textContent = 'Speed bump';
+        item.turns ??= 0;
+        fields.append(numberField(item, 'x', 'x'), numberField(item, 'z', 'z'),
+            numberField(item, 'base', 'Floor (m up)', 0.25, { min: 0, optional: true, empty: 0 }),
+            numberField(item, 'w', 'Width', 0.25, { min: 0.5 }), numberField(item, 'length', 'Length (along the way over)', 0.1, { min: 0.3 }),
+            numberField(item, 'height', 'Height', 0.05, { min: 0.05 }),
+            selectField(item, 'turns', 'Crossed toward', TURNS), colorField(item, 'color', 'Colour', BUMP_DEFAULTS.color),
+            el('p', { class: 'muted small' }, 'A rounded hump, walked and driven on: a bike pops over it, and at speed off it.'));
     } else if (list === 'loops') {
         title.textContent = 'Loop';
         item.turns ??= 0;
@@ -1044,7 +1218,8 @@ function renderInspector() {
         item.turns ??= 0;
         fields.append(numberField(item, 'x', 'x'), numberField(item, 'z', 'z'),
             numberField(item, 'w', 'Width', 0.25, { min: 0.5 }), numberField(item, 'length', 'Length', 0.25, { min: 0.5 }),
-            selectField(item, 'turns', 'Pushes toward', TURNS), numberField(item, 'speed', 'Speed (m/s)', 1, { min: 1, optional: true, empty: BOOST_DEFAULTS.speed }),
+            selectField(item, 'turns', 'Pushes toward', TURNS),
+            numberField(item, 'base', 'Height (a deck top)', 0.05, { optional: true, empty: 0 }), numberField(item, 'speed', 'Speed (m/s)', 1, { min: 1, optional: true, empty: BOOST_DEFAULTS.speed }),
             el('p', { class: 'muted small' }, 'A vehicle driven over it its way is pushed up to this speed, past its own top speed, fading back after. A bike tops out at 13 m/s.'));
     } else if (list === 'pools') {
         title.textContent = 'Pool';
@@ -1075,6 +1250,11 @@ function renderInspector() {
         fields.append(selectField(item, 'kind', 'Kind', TRAP_KINDS.map((kind) => [kind, kind])), numberField(item, 'x', 'x'), numberField(item, 'z', 'z'),
             selectField(item, 'turns', 'Run past it toward', TURNS),
             el('p', { class: 'muted small' }, 'The axe swings and the arrows fly across the way you run past. A hit ragdolls you, then puts you back a few steps before it (needs the boulder course on).'));
+        if (item.kind === 'trampoline') {
+            fields.append(numberField(item, 'base', 'Stands on (m up)', 0.05, { min: 0, optional: true, empty: 0 }),
+                numberField(item, 'bounce', 'Launch (m/s up)', 0.5, { min: 2, optional: true, empty: 10 }),
+                el('p', { class: 'muted small' }, 'Its top is 0.55 over what it stands on: a bike steps up 0.36 at most, so sink it into a platform (stands on: the platform\'s top - 0.25) to ride onto it.'));
+        }
     } else if (list === 'markers') {
         title.textContent = 'Marker';
         fields.append(selectField(item, 'kind', 'Kind', MARKER_KINDS.map((kind) => [kind, kind])),
@@ -1083,9 +1263,12 @@ function renderInspector() {
             item.model ??= 'coin';
             fields.append(selectField(item, 'model', 'Model', Object.entries(ECONOMY_MODELS).map(([name, { label }]) => [name, label])),
                 numberField(item, 'size', 'Size (m)', 0.05, { min: 0.05, optional: true, empty: ECONOMY_MODELS[item.model]?.size }));
-        } else if (item.kind === 'spawn') {
+        } else if (item.kind === 'spawn' || item.kind === 'checkpoint' || item.kind === 'finish') {
             item.turns ??= 0;
             fields.append(selectField(item, 'turns', 'Facing', TURNS));
+            if (item.kind !== 'spawn') fields.append(el('p', { class: 'muted small' }, item.kind === 'checkpoint'
+                ? 'A gate across the way (y: the ground it stands on). Ridden through: where you\'re put back after a fall.'
+                : 'The top: ridden through, the climb is done.'));
         } else if (item.kind === 'vehicle') {
             item.model ??= vehicleCatalog[0]?.id;
             item.turns ??= 0;
@@ -1237,7 +1420,7 @@ canvas.addEventListener('pointermove', (event) => {
     const point = groundAt(event);
     hoverCell.visible = !!point;
     if (!point) return;
-    const tile = (level.roads ?? { tile: ROAD_KIT.tile }).tile;
+    const tile = (level.roads ?? { tile: roadKit.tile }).tile;
     const [i, j] = roadCellAt(point.x, point.z, tile);
     hoverCell.position.set(i * tile, 0.04, j * tile);
     hoverCell.scale.set(tile, 0.08, tile);
@@ -1344,9 +1527,11 @@ async function refreshLevels() {
 
 async function open(name) {
     level = await api(`/api/scene?name=${name}`);
-    level.roads ??= { tile: ROAD_KIT.tile, cells: [] };
+    level.roads ??= { tile: roadKit.tile, cells: [] };
+    level.props ??= [];
     level.pools ??= [];
     level.ramps ??= [];
+    level.bumps ??= [];
     level.loops ??= [];
     level.boosts ??= [];
     level.grass ??= [];
@@ -1455,6 +1640,16 @@ try {
 try {
     vehicleCatalog = (await api('/vehicles/vehicles.json')).vehicles ?? [];
 } catch { /* no vehicles */ }
+try {
+    // (A game's own city kit: its road tiles and a new prop's scale.)
+    const city = await api('/city-kit.json');
+    if (city?.roads?.pieces) {
+        roadKit = { modelSize: city.roads.tile, elevation: 0, ...city.roads };
+        roadUrl = (path) => `/models/${path.split('/').map(encodeURIComponent).join('/')}`;
+    }
+    if (city?.propScale > 0) propScale = city.propScale;
+} catch { /* the package's roads */ }
+await refreshModels();
 await refreshLevels();
 await open(levelName);
 if (meta.tab === 'tools') showTab(true);

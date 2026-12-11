@@ -1,0 +1,66 @@
+{
+  "$comment": "The bike's city kit, shared by the game (game/Scenery.ts) and the level editor (web/server.mjs serves it): propScale, how many times as modelled a new prop is (Kenney's 1 m tiles: the city at road-tile scale); roads, the road tiles (core/roads/RoadGrid.ts): a level's road cells (laid with the editor's Roads tool) become these, each the first piece fitting its road neighbours (open: its sides as modelled, n = -Z), turned to fit; models (paths under assets/models): the piece, then its variants (the editor cycles them). modelSize: a tile as modelled (m); tile: a new level's road tile (m); elevation: their base. Kenney's kits, CC0 (tools/embed-city.mjs).",
+  "propScale": 12,
+  "roads": {
+    "tile": 12,
+    "modelSize": 1,
+    "elevation": 0.01,
+    "pieces": [
+      {
+        "open": [
+          "n",
+          "e",
+          "s",
+          "w"
+        ],
+        "models": [
+          "roads/road-crossroad.glb",
+          "roads/road-crossroad-line.glb"
+        ]
+      },
+      {
+        "open": [
+          "e",
+          "s",
+          "w"
+        ],
+        "models": [
+          "roads/road-intersection.glb"
+        ]
+      },
+      {
+        "open": [
+          "e",
+          "w"
+        ],
+        "models": [
+          "roads/road-straight.glb",
+          "roads/road-crossing.glb"
+        ]
+      },
+      {
+        "open": [
+          "s",
+          "w"
+        ],
+        "models": [
+          "roads/road-bend.glb"
+        ]
+      },
+      {
+        "open": [
+          "e"
+        ],
+        "models": [
+          "roads/road-end.glb"
+        ]
+      },
+      {
+        "open": [],
+        "models": [
+          "roads/road-square.glb"
+        ]
+      }
+    ]
+  }
+}

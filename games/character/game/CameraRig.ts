@@ -41,6 +41,9 @@ export interface CameraLimits {
     groundLag: number;
     /** How high over the ground (terrains, ramps: the mesh surfaces) under it the camera keeps (m). */
     groundClearance: number;
+    /** How far over the camera that ground is looked for (m): a slope behind rising over it. Floors stacked over each
+     *  other (a tower): less than the gap between them, or the floor above is taken for the ground. */
+    groundReach: number;
     /** Over-the-shoulder offset to the side, and the look-at height above the feet. */
     shoulder: number;
     lookHeight: number;
@@ -54,7 +57,7 @@ export interface CameraLimits {
 
 export const DEFAULT_CAMERA_LIMITS: Readonly<CameraLimits> = {
     minPitch: -0.35, maxPitch: 1.25, minDistance: 2, maxDistance: 12, followBelow: 1.6, followAbove: 0.4, frameBelow: 2.2,
-    frameAbove: 1, groundLag: 0.35, groundClearance: 1.2, shoulder: 0.45, lookHeight: 1.45, followRate: 12, lookRate: 16, yawSpeed: 0.006, pitchSpeed: 0.004,
+    frameAbove: 1, groundLag: 0.35, groundClearance: 1.2, groundReach: 30, shoulder: 0.45, lookHeight: 1.45, followRate: 12, lookRate: 16, yawSpeed: 0.006, pitchSpeed: 0.004,
 };
 
 export class CameraRig {
@@ -235,6 +238,10 @@ export class CameraRig {
     ): void {
         const position = this.framed.copy(source);
         position.y = this.followHeight(source.y, grounded, delta, snap);
+        // (Never aimed under the ground right under the player: in the air the follow keeps the last ground's height,
+        // and jumping up a ramp that's under the ramp ahead, which then reads as a wall between them (pulled in, lurching).)
+        const under = this.surfaces?.ground(source.x, source.z, source.y + 0.3);
+        if (under !== undefined && under !== null && under > position.y) position.y = this.followY = Math.min(under, source.y);
         if (this.mode === 'orbit') {
             this.target.copy(position).y += 1.1;
             this.camera.position.add(this.desired.copy(this.target).sub(this.orbit.target));
@@ -283,7 +290,7 @@ export class CameraRig {
      * buried in it (and pulled into the player's head, or swung overhead, to get out).
      */
     private aboveGround(point: THREE.Vector3): void {
-        const floor = this.surfaces?.ground(point.x, point.z, point.y + 30) ?? -Infinity;
+        const floor = this.surfaces?.ground(point.x, point.z, point.y + this.limits.groundReach) ?? -Infinity;
         if (floor + this.limits.groundClearance > point.y) point.y = floor + this.limits.groundClearance;
     }
 

@@ -91,6 +91,8 @@ export const UfoProgress = {
         beginMissions();
         state = begun();
         ready = true;
+        // Written back at once (what was read, filled in): the platform's copy is up to date from the start.
+        save();
     },
 
     get coins(): number {

@@ -1,0 +1,11 @@
+{
+  "name": "bike",
+  "private": true,
+  "scripts": {
+    "dev": "vite --config vite.config.ts",
+    "build": "npm run typecheck && vite build --config vite.config.ts",
+    "typecheck": "tsc --project tsconfig.json --noEmit",
+    "editor": "node web/server.mjs",
+    "level:climb": "node tools/build-climb.mjs"
+  }
+}

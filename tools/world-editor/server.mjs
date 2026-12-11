@@ -111,16 +111,21 @@ function validateLevel(level) {
  * - `api(req, res, url)`: its own endpoints; returns true if it handled the request.
  * - `sharedPublic`: where the shared browser modules are.
  */
-export function startWorldEditor({ game, port, title, settingsFile, api, sharedPublic = DEFAULT_SHARED_PUBLIC }) {
+/**
+ * - `modelsDir`: where its models are (listed, served at /models/; default public/<game>/models). Given, a library
+ *   import goes into its library/ (and nowhere else): a game that bundles its models from its own folder.
+ */
+export function startWorldEditor({ game, port, title, settingsFile, api, sharedPublic = DEFAULT_SHARED_PUBLIC, modelsDir: ownModels }) {
     const gameDir = path.join(REPO_ROOT, 'games', game);
     const webDir = path.join(gameDir, 'web');
     const publicDir = path.join(webDir, 'public');
     const levelsDir = path.join(gameDir, 'levels');
-    const modelsDir = path.join(REPO_ROOT, 'public', game, 'models');
+    const modelsDir = ownModels ?? path.join(REPO_ROOT, 'public', game, 'models');
     const thumbsDir = path.join(webDir, '.thumbs');
     const audioDir = path.join(gameDir, 'raw-assets', 'audio');
-    const importRawDir = path.join(gameDir, 'raw-assets', 'models', 'town{m}', 'library');
-    const importPublicDir = path.join(modelsDir, 'town', 'library');
+    const importRawDir = ownModels ? undefined : path.join(gameDir, 'raw-assets', 'models', 'town{m}', 'library');
+    const importPublicDir = ownModels ? path.join(modelsDir, 'library') : path.join(modelsDir, 'town', 'library');
+    const importPrefix = ownModels ? 'library' : 'town/library';
     const gameUrl = process.env.GAME_URL ?? 'http://localhost:8000/';
     let libraryCache = null;
 
@@ -186,7 +191,7 @@ export function startWorldEditor({ game, port, title, settingsFile, api, sharedP
         const slug = slugify(`${asset.collection || asset.pack}-${asset.name}`);
         const ext = path.extname(asset.file).toLowerCase();
         const modelOut = path.basename(asset.file);
-        for (const base of [path.join(importRawDir, slug), path.join(importPublicDir, slug)]) {
+        for (const base of [importRawDir && path.join(importRawDir, slug), path.join(importPublicDir, slug)].filter(Boolean)) {
             for (const file of files) {
                 const target = path.join(base, file.out === modelOut ? `${slug}${ext}` : file.out);
                 if (path.relative(base, target).startsWith('..')) continue;
@@ -194,7 +199,7 @@ export function startWorldEditor({ game, port, title, settingsFile, api, sharedP
                 await fs.copyFile(path.join(LIBRARY_FILES, file.src), target);
             }
         }
-        return { path: `town/library/${slug}/${slug}${ext}`, warnings };
+        return { path: `${importPrefix}/${slug}/${slug}${ext}`, warnings };
     }
 
     async function handleApi(req, res, url) {

@@ -238,6 +238,8 @@ export class PlayHud {
     private lastLayout = '';
     public wallet?: WalletHud;
     private wheelButton?: PIXI.Container;
+    /** A game's own button in the top right corner (attachCornerButton): where the wardrobe's goes, under it when that's shown. */
+    private cornerButton?: HudButton;
     /** The side counters (the trophies, keys...), stacked down the right under the toolbar's button. */
     private readonly counters: { economy: Economy; id: string; kind: 'item' | 'currency'; view: PIXI.Container; icon: PIXI.Sprite;
         text: PIXI.Text; width: number; revision: number }[] = [];
@@ -429,6 +431,7 @@ export class PlayHud {
         this.settingsButton.visible = !open;
         this.customize.visible = !open && this.customizeAllowed;
         if (this.wheelButton) this.wheelButton.visible = !open;
+        if (this.cornerButton) this.cornerButton.visible = !open;
         this.progression.visible = !open;
         if (open) {
             this.clearStick();
@@ -439,6 +442,15 @@ export class PlayHud {
         this.wallet?.destroy({ children: true });
         this.wallet = new WalletHud(economy, this.parts, open, options);
         this.toolbar.addChild(this.wallet);
+        this.lastLayout = '';
+    }
+    /** A game's own round button in the top right (e.g. restart): `icon` a UI kit picto, `shortcut` its key's label. */
+    public attachCornerButton(icon: string, color: ButtonColor, action: () => void, shortcut = ''): void {
+        this.cornerButton?.destroy({ children: true });
+        this.cornerButton = new HudButton(this.parts, '', icon, color, 96, 96, action, true, shortcut);
+        this.cornerButton.name = 'hud-corner-button';
+        this.cornerButton.showShortcut(!this.touchMode && !!shortcut);
+        this.toolbar.addChild(this.cornerButton);
         this.lastLayout = '';
     }
     public attachWheel(button: PIXI.Container): void {
@@ -561,6 +573,7 @@ export class PlayHud {
         const drop = compact && this.wallet ? (this.wallet.rows - 1) * 86 : 0;
         this.settingsButton.position.set(62, compact && this.wallet ? 164 + drop : 62);
         this.customize.position.set(toolbarWidth - 62, compact && this.wallet ? 164 + drop : 62);
+        this.cornerButton?.position.set(toolbarWidth - 62, (compact && this.wallet ? 164 + drop : 62) + (this.customize.visible ? 118 : 0));
         this.wheelButton?.position.set(70, compact && this.wallet ? 302 + drop : 200);
         this.counters.forEach((counter, i) => counter.view.position.set(toolbarWidth - 18 - counter.width / 2,
             (compact && this.wallet ? 260 + drop : 170) + i * 62));

@@ -21,6 +21,8 @@ export interface LevelBox {
     color: string;
     kind: BoxKind;
     ledge: boolean;
+    /** Its edges rounded (m), a block's `round`. */
+    round?: number;
     source: { list: 'blocks' | 'stairs' | 'track'; index: number };
 }
 
@@ -424,6 +426,7 @@ export function solveTrack(track: LevelTrack): { pieces: SolvedPiece[]; boxes: L
 export function levelBoxes(level: SceneLevel): { boxes: LevelBox[]; track?: ReturnType<typeof solveTrack> } {
     const boxes: LevelBox[] = [];
     level.blocks.forEach((block, index) => boxes.push({ ...blockBox(block), color: block.color, kind: 'block', ledge: block.ledge !== false,
+        ...(block.round ? { round: block.round } : {}),
         source: { list: 'blocks', index } }));
     level.stairs.forEach((stairs, index) => {
         for (const box of stairBoxes(stairs)) boxes.push({ ...box, color: stairs.color, kind: 'stair', ledge: true, source: { list: 'stairs', index } });

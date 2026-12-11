@@ -3,6 +3,10 @@
 // corridors in a chain) and roads. Built on the shared world editor's server (three, core's .ts, static files); the
 // browser code is web/public/editor.js, which imports the game's own level/LevelGeometry.ts (types stripped here) so it
 // shows exactly what the game builds.
+//
+// Another game on the package runs this same editor on its own levels (games/bike/web/server.mjs): EDITOR_LEVELS_DIR (its
+// levels folder), EDITOR_META (its editor-meta.json), EDITOR_DEFAULT_LEVEL (the level opened first), EDITOR_TITLE,
+// EDITOR_MODELS_DIR (its models: the level's props, picked and imported there), EDITOR_CITY_KIT (its road tiles).
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -15,7 +19,8 @@ import { readBody, readJson, send, startWorldEditor, writeJson } from '../../../
 const PORT = process.env.EDITOR_PORT ? Number(process.env.EDITOR_PORT) : 4750;
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const GAME_DIR = path.join(HERE, '..');
-const LEVELS_DIR = path.join(GAME_DIR, 'levels');
+const LEVELS_DIR = process.env.EDITOR_LEVELS_DIR ? path.resolve(process.env.EDITOR_LEVELS_DIR) : path.join(GAME_DIR, 'levels');
+const DEFAULT_LEVEL = process.env.EDITOR_DEFAULT_LEVEL ?? 'gym';
 /** The game's own modules the editor may import (as JavaScript). */
 const SHARED_TS = path.join(GAME_DIR, 'level');
 const ROADS_DIR = path.join(GAME_DIR, 'assets', 'models', 'roads');
@@ -57,7 +62,7 @@ process.on('exit', stopToolStudio);
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { stopToolStudio(); process.exit(0); });
 
 /** What the editors remember (editor-meta.json): a section each, `level` (the level editor) and `tools` (the Tool Studio). */
-const META_FILE = path.join(GAME_DIR, 'editor-meta.json');
+const META_FILE = process.env.EDITOR_META ? path.resolve(process.env.EDITOR_META) : path.join(GAME_DIR, 'editor-meta.json');
 const META_SECTIONS = ['level', 'tools'];
 
 const levelFile = (name) => (/^[\w-]+$/.test(name ?? '') ? path.join(LEVELS_DIR, `${name}.json`) : null);
@@ -87,6 +92,12 @@ function levelProblem(level) {
         if (!(level.course.width > 0)) return 'The boulder course needs a width';
     }
     if (level.traps !== undefined && !Array.isArray(level.traps)) return 'traps must be a list';
+    if (level.props !== undefined && !Array.isArray(level.props)) return 'props must be a list';
+    for (const prop of level.props ?? []) {
+        if (typeof prop.model !== 'string' || !prop.model) return 'A prop has no model';
+        const bad = numbers(prop, ['x', 'z'], `A prop (${prop.model})`);
+        if (bad) return bad;
+    }
     if (level.ramps !== undefined && !Array.isArray(level.ramps)) return 'ramps must be a list';
     for (const ramp of level.ramps ?? []) {
         const bad = numbers(ramp, ['x', 'z', 'w', 'length', 'height'], 'A ramp');
@@ -100,7 +111,12 @@ function levelProblem(level) {
         if (patch.cell !== undefined && !(patch.cell >= 0.25)) return 'A grass patch\'s cell must be 0.25 or more';
         if (patch.w * patch.d / (patch.cell ?? 0.5) ** 2 > 40000) return 'A grass patch is too big (40000 clumps at most)';
     }
-    for (const key of ['loops', 'boosts', 'grass']) {
+    for (const bump of level.bumps ?? []) {
+        const bad = numbers(bump, ['x', 'z', 'w', 'length', 'height'], 'A speed bump');
+        if (bad) return bad;
+        if (!(bump.w > 0 && bump.length > 0 && bump.height > 0)) return 'A speed bump has no size';
+    }
+    for (const key of ['loops', 'boosts', 'grass', 'bumps']) {
         if (level[key] !== undefined && !Array.isArray(level[key])) return `${key} must be a list`;
     }
     for (const loop of level.loops ?? []) {
@@ -122,7 +138,7 @@ function levelProblem(level) {
         const bad = numbers(pool, ['x', 'z', 'w', 'd'], 'A pool');
         if (bad) return bad;
         if (!(pool.w > 0 && pool.d > 0)) return 'A pool has no size';
-        if (!['water', 'lava'].includes(pool.kind)) return `A pool's kind is ${pool.kind}: water or lava`;
+        if (!['water', 'lava', 'poison', 'shark'].includes(pool.kind)) return `A pool's kind is ${pool.kind}: water, lava, poison or shark`;
     }
     if (level.track) {
         const ids = new Set();
@@ -191,6 +207,11 @@ async function handle(req, res, url) {
         res.end(code);
         return true;
     }
+    // (A game's own city kit (EDITOR_CITY_KIT: the bike's game/city.json): its road tiles and props' scale; none: null.)
+    if (url.pathname === '/city-kit.json') {
+        send(res, 200, process.env.EDITOR_CITY_KIT ? await readJson(path.resolve(process.env.EDITOR_CITY_KIT), null) : null);
+        return true;
+    }
     if (url.pathname === '/vehicles/vehicles.json') {
         send(res, 200, await readJson(VEHICLES_FILE, { version: 1, vehicles: [] }));
         return true;
@@ -208,7 +229,9 @@ async function handle(req, res, url) {
 }
 
 // (The shared server hands only /api/... to `api`: the /level/*.ts and /roads/*.glb routes go in front of it.)
-const server = startWorldEditor({ game: 'character', port: PORT, title: 'character-editor', settingsFile: path.join(LEVELS_DIR, 'gym.json'), api: handle });
+// (EDITOR_MODELS_DIR: a game's own models (its scenery: the level's `props`), listed and imported into there.)
+const server = startWorldEditor({ game: 'character', port: PORT, title: process.env.EDITOR_TITLE ?? 'character-editor', settingsFile: path.join(LEVELS_DIR, `${DEFAULT_LEVEL}.json`), api: handle,
+    modelsDir: process.env.EDITOR_MODELS_DIR || undefined });
 const shared = server.listeners('request')[0];
 server.removeAllListeners('request');
 server.on('request', async (req, res) => {

@@ -94,6 +94,8 @@ export const VEHICLE_GRIND = { yaw: 0.32, lean: 0.14, drop: 0.35, ease: 14, snap
 export const VEHICLE_RAIL = { ...RAIL_GRIND, capture: 0.8, above: 1.1, below: 0.55, minSpeed: 9 };
 
 export const CHASE_TILT = { amount: 0.6, span: 5, rate: 2, airRate: 0.8 };
+/** In the air into an edge: how far over the controller's step height (m) its top can be and still be ridden up onto. */
+const STEP_UP = 0.15;
 
 /**
  * Brake / reverse (S, the back pedal): going forward it brakes to a stop; held on, stopped for `delay` (s), it backs up
@@ -177,14 +179,28 @@ export class GymVehicles {
     private boostedBy?: object;
     private readonly basis = new THREE.Matrix4();
     private disposed = false;
+    /**
+     * Riding for good (a game played on the vehicle: games/bike): F never gets out, and a respawn (interrupt()) keeps
+     * the rider on it, stopped, rather than getting out.
+     */
+    public locked = false;
+    /** A game's own hop speed for what it rides (m/s; unset: each vehicle's def's `hop`). Applied getting on. */
+    public hopSpeed?: number;
+    /** A game's own top speed for what it rides (m/s; unset: each vehicle's def's `speed`). */
+    public topSpeed?: number;
+    /** A trick's turn (radians about its own x, round its middle): the ridden view only, the game's (a flip). */
+    public trick = 0;
+    /** The level's vehicles all loaded (each in its place, parked). */
+    public readonly ready: Promise<void>;
 
     public constructor(private readonly host: VehicleHost) {
         this.grind = new RailGrind(host.level.rails, VEHICLE_RAIL);
+        const loading: Promise<void>[] = [];
         for (const marker of host.level.markers('vehicle')) {
             const def = vehicleDef(marker.model);
             if (!def) { host.report(new Error(`No vehicle ${marker.model} (vehicles/vehicles.json)`)); continue; }
             const heading = (marker.turns ?? 0) * Math.PI / 2;
-            void Vehicle.create(def).then((vehicle) => {
+            loading.push(Vehicle.create(def).then((vehicle) => {
                 if (this.disposed) return;
                 vehicle.view.position.set(marker.x, marker.y, marker.z);
                 vehicle.view.rotation.y = heading;
@@ -193,8 +209,20 @@ export class GymVehicles {
                 const parked = { vehicle, collider, heading };
                 this.park(parked);
                 this.parked.push(parked);
-            }).catch(host.report);
+            }).catch(host.report));
         }
+        this.ready = Promise.all(loading).then(() => undefined);
+    }
+
+    /** Gets on the first of the level's vehicles (loaded: `ready`), wherever the controller is. False: none there. */
+    public mount(): boolean {
+        if (this.ride) return true;
+        const first = this.parked[0];
+        if (!first || !this.host.character()) return false;
+        first.vehicle.view.position.copy(this.host.controller.position);
+        first.heading = this.host.controller.heading;
+        this.getIn(first);
+        return true;
     }
 
     public get riding(): boolean { return !!this.ride; }
@@ -229,7 +257,7 @@ export class GymVehicles {
     /** The engine running (riding, not crashed): its kind and how hard it's working (its speed's share of its top, 0..1.3). */
     public get engine(): { kind: VehicleKind; load: number } | undefined {
         if (!this.ride || this.crash) return undefined;
-        return { kind: this.ride.vehicle.def.kind, load: Math.min(1.3, Math.abs(this.speed) / Math.max(0.1, this.ride.vehicle.def.drive.speed)) };
+        return { kind: this.ride.vehicle.def.kind, load: Math.min(1.3, Math.abs(this.speed) / Math.max(0.1, this.topSpeed ?? this.ride.vehicle.def.drive.speed)) };
     }
     /** Crashed (the rider a ragdoll): no controls, the game skips the character's animation. */
     public get knockedOut(): boolean { return !!this.crash; }
@@ -244,10 +272,10 @@ export class GymVehicles {
     /** The vehicle ridden's heading (the render's, the camera's). */
     public get heading(): number { return this.ride?.heading ?? 0; }
     /** The HUD's GRAB button label, and the prompt line. */
-    public get buttonLabel(): string | undefined { return this.ride ? 'GET OUT' : this.near ? 'DRIVE' : undefined; }
+    public get buttonLabel(): string | undefined { return this.ride ? (this.locked ? undefined : 'GET OUT') : this.near ? 'DRIVE' : undefined; }
     public get prompt(): string {
         if (this.crash) return 'Crashed!';
-        if (this.ride) return `W gas · S brake / reverse · A D steer${this.canHop ? ' · SPACE hop' : this.canDrift ? ' · SPACE handbrake' : ''} · F get out`;
+        if (this.ride) return `W gas · S brake / reverse · A D steer${this.canHop ? ' · SPACE hop' : this.canDrift ? ' · SPACE handbrake' : ''}${this.locked ? '' : ' · F get out'}`;
         return this.near ? `F drive the ${this.near.vehicle.def.label.toLowerCase()}` : '';
     }
 
@@ -266,7 +294,7 @@ export class GymVehicles {
     /** F / GRAB: in, or out. False when there's nothing to do here (the gym's own grab goes on). */
     public interact(): boolean {
         if (this.crash || this.looping || this.grind.active) return true;
-        if (this.ride) { this.getOut(); return true; }
+        if (this.ride) { if (!this.locked) this.getOut(); return true; }
         if (this.near && this.host.controller.mode === 'ground' && this.host.character()) { this.getIn(this.near); return true; }
         return false;
     }
@@ -296,7 +324,7 @@ export class GymVehicles {
         };
         controller.settings.bodyRadius = parked.vehicle.half.x;
         // (A hop: one, at its speed.)
-        const hop = parked.vehicle.def.drive.hop;
+        const hop = parked.vehicle.def.drive.hop > 0 ? this.hopSpeed ?? parked.vehicle.def.drive.hop : 0;
         controller.abilities.jump = hop > 0;
         controller.jumpScale = hop > 0 ? (hop / controller.settings.jumpSpeed) ** 2 : 1;
         controller.abilities.ladders = false;
@@ -386,7 +414,8 @@ export class GymVehicles {
         if (this.looping) { this.stepLoop(parked, delta, THREE.MathUtils.clamp(-input.y, -1, 1), THREE.MathUtils.clamp(input.x, -1, 1)); return true; }
         this.grind.tick(delta);
         if (this.grind.active) { this.stepGrind(parked, delta, THREE.MathUtils.clamp(input.x, -1, 1)); return true; }
-        const { drive, crash, suspension } = parked.vehicle.def;
+        const { crash, suspension } = parked.vehicle.def;
+        const drive = this.topSpeed ? { ...parked.vehicle.def.drive, speed: this.topSpeed } : parked.vehicle.def.drive;
         // (Its hops: as many as the rider's jumps (wings worn: a double jump on the bike too).)
         controller.settings.maxJumps = this.before?.maxJumps ?? 1;
         const before = this.speed;
@@ -460,6 +489,8 @@ export class GymVehicles {
         // (A hop: the tyres pushing off; down again: a thump, harder the harder it lands.)
         if (controller.jumps !== hops) this.host.sound('bounce', 1.15, 0.6);
         if (landed) this.host.sound('bounce', 0.85, Math.min(1, 0.25 + controller.landingSpeed / 14));
+        // (In the air into an edge just over the wheels (up a ramp's lip into the deck after it): up onto it, not a crash.)
+        if (controller.mode === 'air' && moving && made < hitAt * 0.35 && this.ontoEdge(parked, hitAt * delta)) return true;
         if (crash.speed > 0 && hitAt >= crash.speed && made < hitAt * 0.35) { this.crashOut(parked, hitAt); return true; }
         if (landed && crash.landing > 0 && controller.landingSpeed >= crash.landing) { this.crashOut(parked, hitAt); return true; }
         this.boostOn(parked);
@@ -584,8 +615,11 @@ export class GymVehicles {
                 const ground = controller.surfaces?.ground(probe.x, probe.z, low + reach) ?? -Infinity;
                 if (ground > probe.y) probe.y = ground;
                 const start = this.pushed.copy(probe);
+                // (A wall to the end from where that end stands: a ramp running flush into a deck's face, the nose is
+                // already up at its top, and that face isn't one to it.)
+                const endLow = Math.max(low, probe.y + controller.settings.stepHeight);
                 for (const box of this.host.physics.colliders()) {
-                    if (box.max.y <= low || box.min.y >= high) continue;
+                    if (box.max.y <= endLow || box.min.y >= high) continue;
                     const dx = probe.x - THREE.MathUtils.clamp(probe.x, box.min.x, box.max.x);
                     const dz = probe.z - THREE.MathUtils.clamp(probe.z, box.min.z, box.max.z);
                     const distance = Math.hypot(dx, dz);
@@ -660,13 +694,31 @@ export class GymVehicles {
     private readonly railSide = new THREE.Vector3();
     private readonly railAhead = new THREE.Vector3();
 
+    /**
+     * In the air, stopped by something: if just ahead its top is a step up or less over the wheels (STEP_UP), it's an
+     * edge, not a wall: up onto it, on the way it was going `step` m. Returns whether it was.
+     */
+    private ontoEdge(parked: Parked, step: number): boolean {
+        const { controller } = this.host;
+        const p = controller.position;
+        const reach = parked.vehicle.half.z + 0.25;
+        const [sin, cos] = [Math.sin(this.travel), Math.cos(this.travel) ];
+        const top = this.host.ground(p.x + sin * reach, p.z + cos * reach, p.y + controller.settings.stepHeight + STEP_UP);
+        if (!Number.isFinite(top) || top <= p.y - 0.02) return false;
+        p.y = top + 0.01;
+        p.x += sin * step;
+        p.z += cos * step;
+        controller.verticalVelocity = Math.max(0, Math.min(controller.verticalVelocity, 2));
+        return true;
+    }
+
     // ------------------------------------------------------------ boosts and loops
 
     /** On a boost pad the way it points (on the ground, going forward): pushed up to its speed. */
     private boostOn(parked: Parked): void {
         const { controller } = this.host;
         const pad = controller.mode === 'ground' && this.speed >= 0
-            ? this.host.level.boosts.find(({ def }) => onBoost(def, controller.position.x, controller.position.z)) : undefined;
+            ? this.host.level.boosts.find(({ def }) => onBoost(def, controller.position.x, controller.position.z, controller.position.y)) : undefined;
         if (!pad) { this.boostedBy = undefined; return; }
         const angle = (pad.def.turns ?? 0) * Math.PI / 2;
         // (Its way, near enough (within ~55 degrees) the vehicle's.)
@@ -903,8 +955,16 @@ export class GymVehicles {
             const { feet } = parked.vehicle.def;
             view.position.y -= (feet ? feet.y : parked.vehicle.half.y * 2 * VEHICLE_GRIND.drop) * g;
             const ride = 1 - g;
-            view.rotation.set((this.slopePitch + (VEHICLE_FX.lean ? this.pitch : 0)) * ride, parked.heading + this.railSnapYaw + VEHICLE_GRIND.yaw * g,
+            view.rotation.set((this.slopePitch + (VEHICLE_FX.lean ? this.pitch : 0)) * ride + this.trick, parked.heading + this.railSnapYaw + VEHICLE_GRIND.yaw * g,
                 (this.slopeRoll + (VEHICLE_FX.lean ? this.roll : 0)) * ride + VEHICLE_GRIND.lean * g, 'YXZ');
+            if (this.trick !== 0) {
+                // (Turned round its middle, not its wheels: that kept where it is.)
+                const middle = parked.vehicle.half.y;
+                const back = middle * Math.sin(this.trick);
+                view.position.x -= Math.sin(parked.heading) * back;
+                view.position.z -= Math.cos(parked.heading) * back;
+                view.position.y += middle * (1 - Math.cos(this.trick));
+            }
             parked.vehicle.steer(VEHICLE_FX.steerBars ? this.bars : 0);
             parked.vehicle.suspend(VEHICLE_FX.suspension ? this.spring.front : 0, VEHICLE_FX.suspension ? this.spring.rear : 0);
             if (rider) parked.vehicle.seat(rider);
@@ -973,7 +1033,25 @@ export class GymVehicles {
         }
         if (this.crash) this.endCrash();
         this.grind.reset();
-        if (this.ride) this.getOut();
+        if (this.ride && this.locked) this.halt();
+        else if (this.ride) this.getOut();
+    }
+
+    /** Still on it, stopped, its look at rest (a locked ride put back somewhere). */
+    private halt(): void {
+        this.speed = this.steer = this.bars = this.roll = this.pitch = this.accel = this.climb = this.slopePitch = this.slopeRoll = this.chasePitch = 0;
+        this.reverseHeld = 0;
+        this.host.camera.rearPitch = 0;
+        this.grindPose = this.railSnapYaw = 0;
+        this.railSnap.set(0, 0, 0);
+        Object.assign(this.spring, { front: 0, rear: 0, frontSpeed: 0, rearSpeed: 0 });
+        this.host.controller.speedModifiers.set('vehicle', 0);
+        if (this.ride) this.travel = this.ride.heading;
+    }
+
+    /** A locked ride put back at a spot facing `heading` (its heading too, not only the controller's). */
+    public faceTo(heading: number): void {
+        if (this.ride) this.ride.heading = this.travel = heading;
     }
 
     public dispose(): void {

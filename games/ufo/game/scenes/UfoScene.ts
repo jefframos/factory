@@ -229,10 +229,14 @@ export default class UfoScene extends ThreeScene {
     private readonly debugPanelId = 'ufo.tuning';
     /** Resolves once the town's models are in. */
     public ready: Promise<void> = Promise.resolve();
+    /** Resolves when the player's given control (the intro's camera has come down): what the platform's told is "ready". */
+    public readonly playable: Promise<void>;
+    private resolvePlayable!: () => void;
 
     /** `travel`: on to somewhere else, behind the transition. */
     public constructor(game: Game, private readonly travel: (travel: Travel) => void) {
         super(game);
+        this.playable = new Promise((resolve) => (this.resolvePlayable = resolve));
     }
 
     public build(): void {
@@ -330,6 +334,7 @@ export default class UfoScene extends ThreeScene {
             }
             if (t >= controlAt) {
                 this.phase = 'playing';
+                this.resolvePlayable();
                 void PlatformHandler.instance.platform.gameplayStart();
                 gsap.to(this.hud, { alpha: 1, duration: 0.35 });
             }

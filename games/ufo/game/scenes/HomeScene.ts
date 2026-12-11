@@ -168,6 +168,10 @@ export default class HomeScene extends ThreeScene {
         return versusOpen() && !UfoProgress.versusTutorial;
     }
     public ready: Promise<void> = Promise.resolve();
+    /** The main screen's buttons work as soon as it's drawn. */
+    public get playable(): Promise<void> {
+        return this.ready;
+    }
 
     /** `onPlay`: the level's button; `onCompetition`: the ranking's (without versus); `onVersus`: a match in an arena. */
     public constructor(game: Game, private readonly onPlay: () => void, private readonly onCompetition: () => void,

@@ -5,7 +5,18 @@
 
 /** A box: its middle (x, z), `w` across x, `d` along z, `h` tall from `base`. `ledge`: its top edges can be grabbed
  * (default true; a yellow lip shows them when it's tall enough). */
-export interface LevelBlock { x: number; z: number; w: number; d: number; h: number; base?: number; color: string; ledge?: boolean }
+/** `round`: its edges rounded that much (m: a toy block, lava's look; no lip round its top). */
+/** An edge of a block's top (as the road grid's: n -Z, e +X, s +Z, w -X). */
+export type WarningSide = 'n' | 'e' | 's' | 'w';
+export interface LevelBlock { x: number; z: number; w: number; d: number; h: number; base?: number; color: string; ledge?: boolean; round?: number;
+    /** Hazard stripes across this edge of its top (level/WarningStripe.ts), `warningDepth` m deep (default 1.2). */
+    warning?: WarningSide; warningDepth?: number }
+
+/** A model placed about (a city's building, a street light; level/PropFit.ts): `model` its path under the game's models
+ * folder (games/<game>/assets/models), turned `rotationY` radians, `height` m tall (else `scale` times as modelled), its
+ * bottom on `y`. Its collider: its bounds (unset), none (`null`), or a box `halfX` x `halfZ` round (x, z). */
+export interface LevelProp { model: string; x: number; z: number; y?: number; rotationY?: number; scale?: number; height?: number;
+    collider?: { halfX: number; halfZ: number } | null }
 
 /** Stairs: from (x, z) (the first step's front edge, middle) `count` steps the way `turns` faces, each `rise` up and
  * `run` long, `width` wide, from `base`. */
@@ -24,11 +35,12 @@ export interface LevelMover { x: number; y: number; z: number; w: number; h: num
 
 /** Where the scene's own things go (the gym's: the player's start, the weapons, eggs, crates, targets, NPCs...; the
  * showcase's (game/GymShowcase): a wing stand (`wings`), a `treadmill` (its belt along z, the runner facing +z) and a
- * `fly-pad`). */
+ * `fly-pad`). A climbing game's: a `checkpoint` (a gate across the way, facing `turns`: passed, it's where you're put
+ * back) and the `finish`. */
 export type MarkerKind = 'spawn' | 'weapons' | 'eggs' | 'giant-egg' | 'crate' | 'target' | 'npc' | 'hat-shop' | 'pickup'
-    | 'wings' | 'treadmill' | 'fly-pad' | 'vehicle';
+    | 'wings' | 'treadmill' | 'fly-pad' | 'vehicle' | 'checkpoint' | 'finish';
 export const MARKER_KINDS: readonly MarkerKind[] = ['spawn', 'weapons', 'eggs', 'giant-egg', 'crate', 'target', 'npc', 'hat-shop', 'pickup',
-    'wings', 'treadmill', 'fly-pad', 'vehicle'];
+    'wings', 'treadmill', 'fly-pad', 'vehicle', 'checkpoint', 'finish'];
 /** A spot the game puts something on. `model`: a pickup's (the economy pack's: economy/EconomyModelList.ts; default
  * coin), a vehicle's id (vehicles/vehicles.json; default the first); `size` its size (m; default the pack's for it). */
 export interface LevelMarker { kind: MarkerKind; x: number; y: number; z: number; color?: string; model?: string; size?: number;
@@ -96,11 +108,21 @@ export interface LevelPool { x: number; z: number; w: number; d: number; kind: P
  * you run past it (the axe swings and the arrows fly across that). A hit: the ragdoll, then back a few steps before it
  * (the boulder course's: traps need a `course`). */
 export type TrapKind = 'axe' | 'stomper' | 'arrows' | 'spinner' | 'trampoline';
-export interface LevelTrap { kind: TrapKind; x: number; z: number; turns?: number }
+export interface LevelTrap { kind: TrapKind; x: number; z: number; turns?: number;
+    /** What it stands on (m up; a trampoline on a platform). Default the ground. */
+    base?: number;
+    /** A trampoline's launch (m/s up; default the trampoline's own, 10; held jump: x1.25). */
+    bounce?: number }
+/** A speed bump (level/BumpShape builds it): a rounded hump `w` across, `length` along the way over it (toward
+ * `turns`), `height` high in its middle; (`x`, `z`) its middle, `base` its floor. Walked and driven on (a bike pops
+ * over it, and at speed off it). */
+export interface LevelBump { x: number; z: number; w: number; length: number; height: number; turns?: number; base?: number; color?: string }
 
 /** A ramp (level/RampShape builds it): `w` wide, rising `height` over `length` toward `turns` (quarter turns: 0 toward
  * +z), then flat for `top` (0: a kicker, its back a wall). (`x`, `z`) the middle of its footprint; `base` its floor. */
-export interface LevelRamp { x: number; z: number; w: number; length: number; height: number; top?: number; turns?: number; base?: number; color?: string }
+export interface LevelRamp { x: number; z: number; w: number; length: number; height: number; top?: number; turns?: number; base?: number; color?: string;
+    /** false: no back wall (a ramp that runs on into a deck as high as it: the bike rides straight on, no edge to catch). */
+    back?: boolean }
 
 /** A loop (level/LoopShape): its way in on the ground at (`x`, `z`) toward `turns`, round a circle `radius` across
  * (its middle that high), out `shift` beside the way in (+: the rider's right). `w` wide. Vehicles ride it (fast enough). */
@@ -122,7 +144,8 @@ export interface LevelTerrain { x: number; z: number; w: number; d: number; heig
 
 /** A boost pad (level/LoopShape): `w` x `length` centred at (`x`, `z`), pointing toward `turns`; a vehicle over it the way
  * it points is pushed to `speed` m/s. */
-export interface LevelBoost { x: number; z: number; w: number; length: number; turns?: number; speed?: number }
+/** `base`: the height it lies at (a deck's top; unset: the ground, 0): only ridden over there does it push. */
+export interface LevelBoost { x: number; z: number; w: number; length: number; turns?: number; speed?: number; base?: number }
 
 /** A grass patch (game/GymGrass: Mow's grass): `w` x `d` centred at (`x`, `z`), `cell`-sized clumps `height` tall; a
  * mower's blade cuts it (mowed stripes), and it grows back a moment after it's all cut. */
@@ -171,6 +194,8 @@ export interface SceneLevel {
     traps?: LevelTrap[];
     /** Ramps and jumps (none: an older level). */
     ramps?: LevelRamp[];
+    /** Speed bumps (none: an older level). */
+    bumps?: LevelBump[];
     /** Loops (none: an older level). */
     loops?: LevelLoop[];
     terrains?: LevelTerrain[];
@@ -184,4 +209,6 @@ export interface SceneLevel {
     markers: LevelMarker[];
     track?: LevelTrack;
     roads?: LevelRoads;
+    /** Models placed about (a game that shows them: the bike's Scenery). */
+    props?: LevelProp[];
 }

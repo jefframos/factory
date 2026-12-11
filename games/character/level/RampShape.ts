@@ -33,8 +33,9 @@ export function rampTriangles(ramp: LevelRamp): number[] {
     const quad = (a: [number, number, number], b: [number, number, number], c: [number, number, number], d: [number, number, number]) => {
         local.push([a, b, c], [a, c, d]);
     };
-    // The top surfaces and the back: each outline edge swept across.
-    for (let i = 0; i + 1 < side.length; i++) {
+    // The top surfaces and the back: each outline edge swept across (no back: the last edge, the way down, left out).
+    const edges = ramp.back === false ? side.length - 2 : side.length - 1;
+    for (let i = 0; i < edges; i++) {
         const [ua, ya] = side[i];
         const [ub, yb] = side[i + 1];
         quad([-half, ua, ya], [half, ua, ya], [half, ub, yb], [-half, ub, yb]);

@@ -1,0 +1,8 @@
+* { box-sizing: border-box; }
+body { margin: 0; overflow: hidden; background: #7cc6ff; color: #fff; font: 14px/1.45 system-ui, sans-serif; }
+/* (A long press anywhere: no text selection, no look-up or save-image callout, no tap highlight.) */
+html, body, canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+#world { display: block; width: 100vw; height: 100dvh; }
+#hud { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
+[hidden] { display: none !important; }
+#error { position: fixed; bottom: 8px; left: 8px; right: 8px; padding: 8px 12px; background: #b3261ecc; border-radius: 8px; font-weight: 600; }
