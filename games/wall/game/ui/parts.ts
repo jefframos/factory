@@ -171,3 +171,58 @@ export class RoundFace extends PIXI.Container {
         this.light.tint = lighter(color, 0.55);
     }
 }
+
+/** A nine-slice frame (made by frame()) set to another size, still centred. */
+export function resizeFrame(plane: PIXI.NineSlicePlane, width: number, height: number): void {
+    plane.width = width / plane.scale.x;
+    plane.height = height / plane.scale.y;
+    plane.position.set(-width / 2, -height / 2);
+}
+
+/**
+ * A window's frame that can change size (each time it opens, to fit what's in it and the screen): its back and inner panel
+ * (`under`, first in the window), its ribbon with the title and its close button (`over`, last), and `header`, what hangs from
+ * its top edge (y 0 is the top). Centred on the window's origin.
+ */
+export class PanelChrome {
+    public readonly under = new PIXI.Container();
+    public readonly over = new PIXI.Container();
+    public readonly header = new PIXI.Container();
+    public width = 0;
+    public height = 0;
+    private readonly back: PIXI.NineSlicePlane;
+    private readonly inner: PIXI.NineSlicePlane;
+    private readonly ribbon: PIXI.Sprite;
+    private readonly title: PIXI.Text;
+    private readonly close: PIXI.Sprite;
+
+    public constructor(words: string, color: number, innerColor: number, onClose: () => void) {
+        this.back = frame('CardFrame03_n_Bg', [30, 29, 30, 33], 100, 100);
+        this.back.tint = color;
+        this.inner = frame('CardFrame03_n_InnerBg', [18, 18, 18, 18], 100, 100);
+        this.inner.tint = innerColor;
+        this.back.eventMode = 'static';
+        this.back.on('pointerdown', (event: PIXI.FederatedPointerEvent) => event.stopPropagation());
+        this.ribbon = sprite('Title_Ribbon04_Red', 480);
+        this.title = text(words, 50, 0xffffff, 0x5c0f16, 9);
+        this.close = sprite('Icon_Close02', 52);
+        this.close.eventMode = 'static';
+        this.close.cursor = 'pointer';
+        this.close.on('pointerdown', (event: PIXI.FederatedPointerEvent) => event.stopPropagation());
+        this.close.on('pointertap', onClose);
+        this.under.addChild(this.back, this.inner, this.header);
+        this.over.addChild(this.ribbon, this.title, this.close);
+    }
+
+    public resize(width: number, height: number): void {
+        this.width = width;
+        this.height = height;
+        resizeFrame(this.back, width, height);
+        resizeFrame(this.inner, width - 30, height - 30);
+        const top = -height / 2;
+        this.ribbon.y = top + 4;
+        this.title.y = top - 8;
+        this.close.position.set(width / 2 - 50, top + 52);
+        this.header.y = top;
+    }
+}

@@ -13,14 +13,14 @@ This checklist separates publishing without in-app purchases (IAP) from the addi
 
 - The CrazyGames SDK v3 is loaded and initialized in [CrazyGamesPlatform](../../core/platforms/CrazyGamesPlatform.ts).
 - Gameplay start and stop events are sent through [Gameplay](game/ads/Gameplay.ts). The game reports gameplay start on the first player input.
-- Progress uses the CrazyGames Data module when available, with a browser-storage fallback.
+- Progress uses only the CrazyGames Data module while the SDK is up: nothing is written to or read from localStorage then, and no local save is migrated (CrazyGames' rule). localStorage is used only when the SDK never comes up (local runs, an ad blocker). Saves happen at most every 30 s, plus at once when a rewarded ad's reward is given, a boss is beaten, a rewind, a purchase, and when the page is hidden or closed.
 - CrazyGames' `muteAudio` setting is applied as a platform mute, separate from Wall's music and sound-effects settings. The platform mute takes priority.
 - The CrazyGames adapter does not implement purchases, so Wall's shop is hidden on that platform. Android's RevenueCat integration does not enable CrazyGames purchases.
 - `loadingStart()` is sent when loading begins and `loadingStop()` when the first screen is ready, always as a pair.
 - Ads: the game pauses and blocks input from the ad request, and mutes only on `adStarted`. Sound comes back on `adFinished` or `adError`. Rewarded ads always pass `adError`, and an error is never rewarded.
-- No midgame ad when a window closes (shop, settings, wardrobe, crew, wheel): on CrazyGames, breaks come only after a boss and after a rewind.
+- No midgame ad when a window closes (shop, settings, wardrobe, crew, wheel): on CrazyGames, breaks come only from the BOSS DEFEATED! popup's NICE! button and after a rewind. The popup says the reward and the next wall; NICE! can't be pressed for 0.8 s; it closes on `adFinished`/`adError`; the game and the crew keep going behind it.
 - Ad blocker or ads disabled (`hasAdblock()` at start, or an `adsDisabled`/`adblock` error): video-only offers are removed (floating chest and double cash, video look offers, the wheel's video spin, the power's video badge). Offers that work without ads (katana, wardrobe items) become free, so no button is left doing nothing. The `crazygames-no-ads` build does the same, instead of giving every video reward away.
-- `happytime()` when a boss is beaten (only then, so it stays rare).
+- `happytime()` on a rewind (prestige) only; never on a boss (CrazyGames' review, 16/12/2026).
 - `reportGameCompletedPercentage`: the best wall out of 100 (the last content unlock), sent at load, after each wall and after a rewind. 100 only at wall 100.
 - `setGameContext`: wall, best wall, rewinds and gems, for player feedback reports.
 - `user-select: none` on the page body, with the vendor prefixes.
@@ -42,7 +42,8 @@ These are code-level observations, not a substitute for testing the uploaded bui
 
 - [x] **Katana (video):** no longer on screen all the time. It first appears after 1 minute of play; once used (30 s in hand), it's hidden for 1 minute, then offered again (`SUPER_SWORD.first`, `cooldown`). Rule: "The request button should not appear on an active gameplay screen"; "Do not offer a rewarded ad too often. Inform the user of this with a timer or hide the ad request button."
 - [x] **Wheel:** kept as it is. Its main prize is a free spin on a timer; the video spin is inside the wheel's window, which pauses play.
-- [ ] **Still on the live wall (reviewer's call):** the power buttons' video badge (to skip the charge, behind a visible timer), the floating chest and double cash, and the video look offer. They come and go or sit behind timers; change them only if CrazyGames flags them.
+- [x] **Floating chest and double cash (video):** no longer float over the wall. They wait in the HUD's offer slot (the look offer's); a tap opens a window saying what the video gives, with CLOSE (hides the bubble) and CLAIM (video icon, disabled for 0.8 s). Free cash and the frenzy bolt still drift across: they aren't ads.
+- [ ] **Still on the HUD:** the power buttons' video badge (behind a visible timer) and the video look offer. Both are HUD buttons, not on the wall.
 - [ ] Test in Preview: ad callbacks, input blocking during a request, mute only once the ad shows, `adCooldown`/`unfilled` handled quietly, and play with an ad blocker (no video offers, nothing frozen).
 - [ ] For Basic Launch, use the `crazygames-no-ads` build and check no video offer appears.
 - [ ] Escape closes Wall's popups; on CrazyGames it also leaves fullscreen. The quality guidelines suggest avoiding it. Optional.
@@ -51,6 +52,18 @@ These are code-level observations, not a substitute for testing the uploaded bui
 1. Show the video offers only at breaks: after a wall is cleared, while the next one comes in, with a short cooldown. Hide them during a fight.
 2. Keep them on screen, but only every few minutes (timed), and only between fights. The docs allow "a timer or hidden button" to limit frequency.
 3. Move them into windows (wardrobe, wheel, a "boosts" panel). Windows pause play, so they aren't the active gameplay screen.
+
+## Review of 16/12/2026 (rejected): status
+
+- [x] happytime moved from boss defeat to rewind.
+- [x] Data Module only; saves every 30 s at most, plus the milestones.
+- [x] Rewarded bubbles off the wall, behind a Close/Claim popup.
+- [x] Boss: BOSS DEFEATED! popup, NICE! asks for the midgame ad.
+- [x] 3D never drawn under a 0.9 pixel ratio for speed (it was going down to 0.45, blurry on 1x Chromebooks); the speed check restarts once loading ends.
+- [x] Readability at about 800×420 (Chromebook, not fullscreen) and iPhone 15 landscape (Safari's app banner on top): landscape design height follows the screen, wide HUD grid, two-column windows. Checked in headless screenshots (`screenshots/after`); still to check on a real device.
+- [x] Optional: Free Upgrade rewarded offer: PUNCH HARDER's next level for a video, in the HUD offer slot (game/ui/FreeUpgrade.ts). Shown only after a level bought with cash, again only after the next one, never while the level is affordable; the buy cards never move.
+
+Check with `?debug=1`: the **Checks** panel counts saves, seconds since the last, happytime calls, midgame and rewarded requests, and shows the 3D pixel ratio. The **Wall** panel has BOSS DEFEATED POPUP and FLOAT: CHEST.
 
 ## Publish with IAP
 

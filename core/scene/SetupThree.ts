@@ -35,6 +35,11 @@ export default class SetupThree {
     static MAX_PIXEL_RATIO = 2;
     /** Never drawn under this, however big the screen or slow the device. */
     static MIN_PIXEL_RATIO = 0.5;
+    /**
+     * `adaptive` never takes the pixel ratio under this (where the device's own is over it): a share of a 1x screen's (a
+     * Chromebook's, a laptop's) blurs at once, where a phone's 3x has room to give. 0: no floor but MIN_PIXEL_RATIO.
+     */
+    static MIN_ADAPTIVE_RATIO = 0;
     /** The resolution lowered while the device can't keep up (AdaptiveResolution): set by the games that want it. */
     static adaptive: AdaptiveResolution | null = null;
     /** Set before anything's built by a game whose 3D covers the page: its canvas needs no blending over it. */
@@ -49,7 +54,8 @@ export default class SetupThree {
         if (this.forcedPixelRatio > 0) return this.forcedPixelRatio;
         const area = Math.max(1, window.innerWidth * window.innerHeight);
         const full = Math.min(window.devicePixelRatio || 1, this.MAX_PIXEL_RATIO, Math.sqrt(this.MAX_PIXELS / area));
-        return Math.max(this.MIN_PIXEL_RATIO, full * (this.adaptive?.scale ?? 1));
+        const scaled = full * (this.adaptive?.scale ?? 1);
+        return Math.max(this.MIN_PIXEL_RATIO, scaled, Math.min(full, this.MIN_ADAPTIVE_RATIO));
     }
 
     static ForceResize(camera: THREE.PerspectiveCamera) {

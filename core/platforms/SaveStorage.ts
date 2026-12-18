@@ -22,8 +22,10 @@ function local(key: string): string | null {
 }
 
 export const SaveStorage = {
-    /** Reads these keys from the platform. One it hasn't got is taken from the browser, if it's there (and is moved over with the next save). */
+    /** Reads these keys from the platform. One it hasn't got is taken from the browser, if it's there (and is moved over with the next save), unless the platform's storage is its only one. */
     async load(keys: readonly string[]): Promise<void> {
+        // (A platform whose storage is the only one (CrazyGames' Data Module): the browser's copy is never read.)
+        const only = !!PlatformHandler.instance.platformIfReady?.ownStorageOnly;
         await Promise.all(keys.map(async (key) => {
             let value: string | null = null;
             try {
@@ -31,7 +33,7 @@ export const SaveStorage = {
             } catch (error) {
                 console.warn('[SaveStorage] could not read', key, error);
             }
-            value ??= local(key);
+            if (!only) value ??= local(key);
             if (value !== null) cache.set(key, value);
         }));
         loaded = true;

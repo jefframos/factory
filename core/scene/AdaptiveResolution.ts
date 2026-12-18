@@ -60,6 +60,19 @@ export class AdaptiveResolution {
         this.climbing = this.step > 0;
     }
 
+    /**
+     * Judged afresh from now: what was measured is let go, and nothing is judged for its first seconds again (call it once the
+     * game's loaded: the frames its loading slowed aren't the device's).
+     */
+    public restart(): void {
+        this.settled = 0;
+        this.windowMs = 0;
+        this.frames = 0;
+        this.fastFor = 0;
+        this.before = 0;
+        this.useless = 0;
+    }
+
     /** The share of the full pixel ratio to draw at now. */
     public get scale(): number {
         return this.forced || STEPS[this.step];

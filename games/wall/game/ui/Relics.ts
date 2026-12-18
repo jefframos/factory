@@ -13,11 +13,12 @@ import { WallAnalytics } from '../analytics/WallAnalytics';
 import { WallAudio } from '../audio/WallAudio';
 import { RELICS, REWIND, RelicDef, relicCost, relicText, short } from '../data/WallConfig';
 import { WallProgress } from '../data/WallProgress';
-import { frame, plainText, sprite, text, write } from './parts';
+import { PanelChrome, fit, frame, plainText, sprite, text, write } from './parts';
 import { CARD_SLICE } from './Rarity';
 
 const BUTTON = { size: 104, icon: 64, strip: 28 };
-const PANEL = { width: 640, height: 960, top: 214 };
+/** Upright; on a wide screen its rows go in two columns (`gap` between), so it's wide and short. `top`: the rows start that far down. */
+const PANEL = { width: 640, height: 960, top: 214, wideTop: 194, gap: 20, foot: 24 };
 const ROW = { width: 590, height: 94, gap: 8, icon: 84, buy: { width: 132, height: 68 } };
 const COLORS = { panel: 0x2b3f8f, inner: 0x4a6ef5, row: 0x1b2456 };
 
@@ -87,39 +88,27 @@ export class RelicPanel extends PIXI.Container {
     private readonly medals = text('', 44, 0xffe14a, 0x100e18, 9);
     private rows = new PIXI.Container();
 
+    private readonly chrome = new PanelChrome('RELICS', COLORS.panel, COLORS.inner, () => this.setOpen(false));
+    private readonly note = plainText(`A MEDAL KEPT: +${Math.round(REWIND.perMedal * 100)}% DAMAGE · A RELIC: MUCH MORE`, 22, 0xe2e8ff);
+    /** Its rows in one column (upright) or two (wide). */
+    private columns = 1;
+
     public constructor(private readonly onToggle: (open: boolean) => void, private readonly bought: (def: RelicDef) => void) {
         super();
         this.visible = false;
         this.dim.eventMode = 'static';
         this.dim.on('pointerdown', (event: PIXI.FederatedPointerEvent) => event.stopPropagation());
         this.dim.on('pointertap', () => this.setOpen(false));
-        const back = frame('CardFrame03_n_Bg', [30, 29, 30, 33], PANEL.width, PANEL.height);
-        back.tint = COLORS.panel;
-        const inner = frame('CardFrame03_n_InnerBg', [18, 18, 18, 18], PANEL.width - 30, PANEL.height - 30);
-        inner.tint = COLORS.inner;
-        back.eventMode = 'static';
-        back.on('pointerdown', (event: PIXI.FederatedPointerEvent) => event.stopPropagation());
-        const ribbon = sprite('Title_Ribbon04_Red', 480);
-        ribbon.y = -PANEL.height / 2 + 4;
-        const title = text('RELICS', 50, 0xffffff, 0x5c0f16, 9);
-        title.y = -PANEL.height / 2 - 8;
-        const close = sprite('Icon_Close02', 52);
-        close.position.set(PANEL.width / 2 - 50, -PANEL.height / 2 + 52);
-        close.eventMode = 'static';
-        close.cursor = 'pointer';
-        close.on('pointerdown', (event: PIXI.FederatedPointerEvent) => event.stopPropagation());
-        close.on('pointertap', () => this.setOpen(false));
-        // The medals there are to spend, and what a kept one's worth.
+        // The medals there are to spend, and what a kept one's worth (hung from its top).
         const purse = frame('ResourceBar_Single_Bg', [11, 11, 11, 11], 250, 64);
         purse.tint = 0x1c1d33;
-        purse.position.set(-125, -PANEL.height / 2 + 74);
+        purse.position.set(-125, 74);
         const medal = sprite('ItemIcon_Badge_Gold', 82);
-        medal.position.set(-118, -PANEL.height / 2 + 104);
+        medal.position.set(-118, 104);
         this.medals.anchor.set(0, 0.5);
-        this.medals.position.set(-70, -PANEL.height / 2 + 104);
-        const note = plainText(`A MEDAL KEPT: +${Math.round(REWIND.perMedal * 100)}% DAMAGE · A RELIC: MUCH MORE`, 19, 0xe2e8ff);
-        note.y = -PANEL.height / 2 + 166;
-        this.panel.addChild(back, inner, purse, medal, this.medals, note, this.rows, ribbon, title, close);
+        this.medals.position.set(-70, 104);
+        this.chrome.header.addChild(purse, medal, this.medals, this.note);
+        this.panel.addChild(this.chrome.under, this.rows, this.chrome.over);
         this.addChild(this.dim, this.panel);
     }
 
@@ -139,14 +128,39 @@ export class RelicPanel extends PIXI.Container {
         gsap.fromTo(this.panel.scale, { x: x * 0.6, y: x * 0.6 }, { x, y: x, duration: 0.35, ease: 'back.out(1.8)' });
     }
 
+    /** Its shape for the screen: two columns, wide and short, on a wide one. */
+    private shape(): void {
+        const screen = Game.safeScreenData ?? Game.overlayScreenData;
+        const wide = !!screen && screen.width > screen.height * 1.15;
+        this.columns = wide ? 2 : 1;
+        const top = wide ? PANEL.wideTop : PANEL.top;
+        const rows = Math.ceil(RELICS.length / this.columns);
+        const width = wide ? 2 * ROW.width + PANEL.gap + 50 : PANEL.width;
+        this.chrome.resize(width, wide ? top + rows * (ROW.height + ROW.gap) - ROW.gap + PANEL.foot : PANEL.height);
+        // (Wide: the note across, under the medals.)
+        if (wide) {
+            this.note.anchor.set(0.5);
+            this.note.position.set(0, 104 + 48);
+            fit(this.note, width - 80);
+        } else {
+            this.note.anchor.set(0.5);
+            fit(this.note, PANEL.width - 40);
+            this.note.position.set(0, 166);
+        }
+    }
+
     private build(): void {
+        this.shape();
         write(this.medals, short(WallProgress.medals), 150);
         this.rows.destroy({ children: true });
         this.rows = new PIXI.Container();
-        this.panel.addChildAt(this.rows, 6);
+        this.panel.addChildAt(this.rows, 1);
+        const top = -this.chrome.height / 2 + (this.columns > 1 ? PANEL.wideTop : PANEL.top);
         RELICS.forEach((def, i) => {
             const row = this.row(def);
-            row.y = -PANEL.height / 2 + PANEL.top + ROW.height / 2 + i * (ROW.height + ROW.gap);
+            const column = i % this.columns;
+            row.x = this.columns > 1 ? (column - 0.5) * (ROW.width + PANEL.gap) : 0;
+            row.y = top + ROW.height / 2 + Math.floor(i / this.columns) * (ROW.height + ROW.gap);
             this.rows.addChild(row);
         });
     }
@@ -169,10 +183,10 @@ export class RelicPanel extends PIXI.Container {
         const lv = text(level ? `LV${level}` : '', 21, 0xffe14a, 0x100e18, 5);
         lv.anchor.set(0, 0.5);
         lv.position.set(name.x + name.width + 10, -19);
-        const what = plainText(def.what, 17, 0xb9c3ee);
+        const what = plainText(def.what, 20, 0xc9d2f5);
         what.anchor.set(0, 0.5);
         what.position.set(-ROW.width / 2 + 100, 9);
-        const effect = plainText(max ? relicText(def, level) : `${level ? relicText(def, level) : 'NONE'} ▸ ${relicText(def, level + 1)}`, 21, 0x7dffa2);
+        const effect = plainText(max ? relicText(def, level) : `${level ? relicText(def, level) : 'NONE'} ▸ ${relicText(def, level + 1)}`, 23, 0x7dffa2);
         effect.anchor.set(0, 0.5);
         effect.position.set(-ROW.width / 2 + 100, 32);
         row.addChild(back, icon, name, lv, what, effect);
@@ -215,6 +229,6 @@ export class RelicPanel extends PIXI.Container {
         const { width, height, center } = screen;
         this.dim.clear().beginFill(0x070b1c, 0.78).drawRect(full.topLeft.x - 400, full.topLeft.y - 400, full.width + 800, full.height + 800).endFill();
         this.panel.position.set(center.x, center.y + 16);
-        this.panel.scale.set(Math.min(1, (height - 70) / (PANEL.height + 40), (width - 30) / PANEL.width));
+        this.panel.scale.set(Math.min(1, (height - 70) / (this.chrome.height + 40), (width - 30) / this.chrome.width));
     }
 }

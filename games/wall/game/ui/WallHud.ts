@@ -16,12 +16,14 @@ import { Powers } from '../data/Powers';
 import { SHOWS, short } from '../data/WallConfig';
 import { WallProgress } from '../data/WallProgress';
 import { CREW_BUTTON, CrewButton, CrewPanel } from './CrewRanks';
-import { Floater, FloaterActions, FloaterKind } from './Floater';
+import { Floater, FloaterActions, FloaterKind, floaterIcon } from './Floater';
 import { Frenzy } from './Frenzy';
 import { HIT_PILL, HitPill } from './HitPill';
 import { HOLD_BUTTON, HoldButton } from './HoldButton';
 import { HudBar } from './HudBar';
+import { Notice } from './Notice';
 import { LookOffer, OFFER_REACH } from './LookOffer';
+import { FreeUpgrade } from './FreeUpgrade';
 import { fit, frame, ringSprite, sprite, text, write } from './parts';
 import { POWER, POWER_REACH, PowerButton } from './PowerButton';
 import { RelicButton, RelicPanel, relicsKnown } from './Relics';
@@ -29,7 +31,7 @@ import { BRICK_FLY, GEM_FLY, MedalFly, RewindButton, RewindPopup, RewindShow, re
 import { SettingsButton, SettingsPanel } from './Settings';
 import { ShopButton, ShopPanel, shopOpen } from './Shop';
 import { SWORD_BUTTON, SwordButton } from './SwordButton';
-import { TRAY_TOP, Tray, TrayActions } from './Tray';
+import { TRAY_TOP, Tray, TrayActions, WIDE, WIDE_BADGES } from './Tray';
 import { WHEEL, WallWheel } from './WallWheel';
 import { Wardrobe, WardrobeActions, dot } from './Wardrobe';
 
@@ -71,6 +73,8 @@ const BANNER = { gap: 14, sides: 24, least: 300, most: 700, subGap: 4 };
 const REWIND_HALF = 59;
 /** The offer, upright, between the relics' button and the damage pills: room under and over it, its size (with its flag and timer), and how small or big it may be. */
 const OFFER_GAP = { below: 64, above: 26, wide: 172, least: 0.45, most: 0.85 };
+/** A video offer's CLAIM can't be pressed for this long after its window opens (seconds). */
+const VIDEO_CLAIM_WAIT = 0.8;
 /** The circle that says where to tap, across half of it. */
 const TAP_RING = 58;
 const BUTTON_SIZE = 58;
@@ -80,6 +84,14 @@ const SETTINGS_SIZE = 84;
 /** The shop's button (ui/Shop), and the gap between the buttons in the row up on the right (wide screens). */
 const SHOP_BUTTON = 80;
 const TOP_GAP = 12;
+/**
+ * Wide: the grid of the relics', crew's, wheel's and rewind's buttons: from `x` in from the left (past the boosts), `top` down;
+ * a column `step` wide; a button `button` high (the rewind's, with what hangs under it, `rewind`; the wheel's, `gap` more than
+ * it reaches); no smaller than `least`; `bottom`: room under it.
+ */
+const LEFT_WIDE = { x: 24 + 222 + 22, top: WIDE_BADGES.top - 20, step: 140, button: 126, rewind: 236, gap: 12, least: 0.6, bottom: 20 };
+/** Wide: the look offer's size under the power-ups. */
+const OFFER_WIDE = 0.8;
 /** Wide screens: the damage pills' room from the bottom left corner. */
 const PILLS_CORNER = { side: 28, bottom: 30 };
 
@@ -115,6 +127,10 @@ export class WallHud extends PIXI.Container {
     private readonly shopButton: ShopButton;
     private readonly offer: LookOffer;
     private readonly floater: Floater;
+    /** PUNCH HARDER's next level for a video, in the offer's slot when it's free. */
+    public readonly freeUpgrade: FreeUpgrade;
+    /** The small window over the middle (BOSS DEFEATED!, a video's offer): the game goes on under it. */
+    public readonly notice = new Notice();
     private readonly frenzy = new Frenzy();
     private readonly powers = Powers.all.map((power) => new PowerButton(power, (words, sub) => this.announce(words, sub, 1)));
     private readonly hitPill = new HitPill();
@@ -159,7 +175,7 @@ export class WallHud extends PIXI.Container {
     /** The wheel of fortune: its button (left, under the relics'), its window over everything. */
     public readonly wheel: WallWheel;
 
-    public constructor(actions: TrayActions & { rewind(): void; flaunt(): void; retryBoss(): void; floater: FloaterActions; wheelBill(): number }, looks: WardrobeActions) {
+    public constructor(actions: TrayActions & { rewind(): void; flaunt(): void; retryBoss(): void; floater: Pick<FloaterActions, 'words' | 'taken'>; wheelBill(): number; freePunch(): void }, looks: WardrobeActions) {
         super();
         this.flash.tint = 0xfff0dc;
         this.flash.alpha = 0;
@@ -203,7 +219,13 @@ export class WallHud extends PIXI.Container {
             this.announce(`${name}!`, '', 1.1);
             actions.flaunt();
         });
-        this.floater = new Floater(actions.floater);
+        this.floater = new Floater({
+            ...actions.floater,
+            // (A video's bubble waits in the look offer's slot, on the HUD, never over the wall; not while an offer's there.)
+            slot: () => (this.offer.showing || this.busy ? null : { x: this.offer.x, y: this.offer.y, scale: this.offer.scale.x }),
+            offer: (kind, claim, close) => this.offerVideo(kind, actions.floater.words(kind), claim, close),
+        });
+        this.freeUpgrade = new FreeUpgrade({ give: () => actions.freePunch() });
         this.rewindPopup = new RewindPopup(() => actions.rewind(), (open) => (this.tray.visible = !open), () => this.shopPanel.setOpen(true));
         this.rewindButton = new RewindButton(() => {
             WallAnalytics.buttonTapped('rewind');
@@ -266,7 +288,7 @@ export class WallHud extends PIXI.Container {
         // (The settings, where the sound's button was: the sound's in them.)
         this.settingsPanel = new SettingsPanel((open) => (this.tray.visible = !open));
         this.sound = new SettingsButton(SETTINGS_SIZE, () => this.settingsPanel.setOpen(true));
-        this.addChild(this.frenzy.glow, this.flash, this.floater, this.barBack, ...this.floats, this.timer, this.frenzy, this.combo, this.tap, this.retry, this.tray, this.hitPill, this.sound, this.wardrobeButton, this.rewindButton, this.relicButton, this.holdButton, this.sword, this.shopButton, this.crewButton, ...this.powers, this.offer, this.banner, this.wardrobe, this.rewindPopup, this.relicPanel, this.shopPanel, this.crewPanel, this.settingsPanel, this.rewindShow);
+        this.addChild(this.frenzy.glow, this.flash, this.floater, this.barBack, ...this.floats, this.timer, this.frenzy, this.combo, this.tap, this.retry, this.tray, this.hitPill, this.sound, this.wardrobeButton, this.rewindButton, this.relicButton, this.holdButton, this.sword, this.shopButton, this.crewButton, ...this.powers, this.offer, this.freeUpgrade, this.banner, this.notice, this.wardrobe, this.rewindPopup, this.relicPanel, this.shopPanel, this.crewPanel, this.settingsPanel, this.rewindShow);
         this.wheel = new WallWheel({
             bill: () => actions.wheelBill(),
             cash: (amount, at) => this.gotCash(amount, at),
@@ -508,6 +530,31 @@ export class WallHud extends PIXI.Container {
         this.addChildAt(fly, this.getChildIndex(this.wardrobe));
     }
 
+    /**
+     * A video's bubble tapped: what the video gives, CLOSE (the bubble goes) and CLAIM (with the video's icon, pressable only
+     * after a moment, so a tap that opened the window can't start the ad).
+     */
+    private offerVideo(kind: FloaterKind, reward: string, claim: () => void, close: () => void): void {
+        this.notice.show({
+            title: kind === 'chest' ? 'GOLDEN CHEST!' : 'DOUBLE IT!',
+            icon: floaterIcon(kind),
+            lines: [
+                { words: reward, size: 46, color: 0xffe14a },
+                { words: 'WATCH AN AD TO GET IT', size: 28, color: 0xffffff },
+            ],
+            buttons: [
+                { label: 'CLOSE', color: 'Gray', action: () => {
+                    this.notice.hide();
+                    close();
+                } },
+                { label: 'CLAIM', color: 'Green', video: true, wait: VIDEO_CLAIM_WAIT, action: () => {
+                    this.notice.hide();
+                    claim();
+                } },
+            ],
+        });
+    }
+
     /** A wall's there to be hit, and the player's begun (the scene says). */
     public playing = false;
 
@@ -547,10 +594,15 @@ export class WallHud extends PIXI.Container {
         // crowded: the crew's pill over it.)
         const screen = Game.safeScreenData ?? Game.overlayScreenData;
         if (screen && screen.width > screen.height * 1.15) {
-            this.hitPill.position.set(screen.topLeft.x + PILLS_CORNER.side + HIT_PILL.width / 2, screen.topLeft.y + screen.height - PILLS_CORNER.bottom - HIT_PILL.height / 2);
+            // (Bottom left; beside the boosts' column, under the buttons' grid, where the boosts come down to them.)
+            const y = screen.topLeft.y + screen.height - PILLS_CORNER.bottom - HIT_PILL.height / 2;
+            const boostsEnd = screen.topLeft.y + this.tray.wideBadgesBottom;
+            const aside = y - this.hitPill.reachUp < boostsEnd + 10 && y - this.hitPill.reachUp > this.leftWideBottom;
+            this.hitPill.position.set(screen.topLeft.x + (aside ? LEFT_WIDE.x : PILLS_CORNER.side) + HIT_PILL.width / 2, y);
         } else this.hitPill.position.copyFrom(this.tray.hitSpot);
         this.placeCrew();
         this.placeOffer();
+        if (screen && screen.width > screen.height * 1.15) this.placePowersWide(screen);
         this.powers.forEach((button) => button.update(delta, !this.busy));
         if (this.hitPill.visible) this.hitPill.update(delta, this.combo.visible ? this.comboShown : 1);
         this.wardrobe.update();
@@ -591,8 +643,14 @@ export class WallHud extends PIXI.Container {
             this.crewButton.update(delta);
         }
         this.rewindPopup.update(delta);
-        this.offer.update(delta, this.playing && !this.busy, this.busy);
+        // (No new look offer while a video's bubble is in its slot.)
+        this.offer.update(delta, this.playing && !this.busy && !this.floater.docked, this.busy);
         this.floater.update(delta, this.playing, !this.busy);
+        // (The free upgrade: in the offer's slot, only while nothing else is.)
+        this.freeUpgrade.position.copyFrom(this.offer.position);
+        this.freeUpgrade.scale.copyFrom(this.offer.scale);
+        this.freeUpgrade.update(delta, this.playing && !this.busy, !this.offer.showing && !this.floater.docked);
+        this.notice.update(delta);
         this.frenzy.update(delta, this.playing || this.fightOn, !this.busy);
         this.frenzy.y = this.barBack.y + (this.timer.visible ? UNDER.timed : UNDER.frenzy);
         this.rewindShow.update(delta);
@@ -613,16 +671,85 @@ export class WallHud extends PIXI.Container {
             if (button.rest !== scale || !gsap.isTweening(button.scale)) button.scale.set(scale);
             button.rest = scale;
         }
-        if (relicsKnown()) this.crewButton.position.set(this.relicButton.x + (wide ? 150 : 0), this.relicButton.y + (wide ? 0 : (CREW_BUTTON + LEFT_GAP) * scale));
+        if (wide) {
+            this.placeLeftWide(screen);
+            return;
+        }
+        if (relicsKnown()) this.crewButton.position.set(this.relicButton.x, this.relicButton.y + (CREW_BUTTON + LEFT_GAP) * scale);
         else this.crewButton.position.copyFrom(this.relicButton.position);
         // (The wheel's button next: under the crew's (the relics' when it isn't there). On a wide screen the row would run onto
         // the gate, so under the relics' (the boost), where it's clear.)
         const last = this.crewThere ? this.crewButton : this.relicButton;
         const size = WHEEL.button;
-        if (wide) {
-            const x = this.relicButton.x;
-            this.wheel.button.position.set(x, this.relicButton.y + CREW_BUTTON / 2 + LEFT.wheelGap + size * WHEEL_REACH.up);
-        } else this.wheel.button.position.set(last.x, last.y + (CREW_BUTTON / 2) * scale + LEFT.wheelGap + size * WHEEL_REACH.up);
+        this.wheel.button.position.set(last.x, last.y + (CREW_BUTTON / 2) * scale + LEFT.wheelGap + size * WHEEL_REACH.up);
+    }
+
+    /**
+     * Wide: the rewind's, the relics', the crew's and the wheel's buttons in a grid beside the boosts (right of their column,
+     * left of the wall), in as many columns as there's room for, smaller only if their rows don't fit the height over the
+     * damage pills.
+     */
+    private placeLeftWide(screen: { topLeft: PIXI.Point; width: number; height: number; center: PIXI.Point }): void {
+        const { topLeft, height, center } = screen;
+        // (Each with its height: the rewind's last, its flag and medals hanging under it.)
+        const items: { item: PIXI.Container; tall: number }[] = [];
+        if (relicsKnown()) items.push({ item: this.relicButton, tall: LEFT_WIDE.button });
+        if (this.crewThere) items.push({ item: this.crewButton, tall: LEFT_WIDE.button });
+        if (WallProgress.best >= WHEEL.fromWall) items.push({ item: this.wheel.button, tall: WHEEL.button * (WHEEL_REACH.up + WHEEL_REACH.down) + LEFT_WIDE.gap });
+        if (rewindKnown()) items.push({ item: this.rewindButton, tall: LEFT_WIDE.rewind });
+        const from = topLeft.x + LEFT_WIDE.x;
+        const gate = center.x - WIDE.gate * height;
+        const top = topLeft.y + LEFT_WIDE.top;
+        const room = topLeft.y + height - LEFT_WIDE.bottom - top;
+        // Row by row, as many across as fit before the wall; a row as tall as its tallest; smaller only if they don't fit.
+        let scale = 1;
+        let columns = 1;
+        const rowsTall = (count: number): number[] => {
+            const rows: number[] = [];
+            items.forEach(({ tall }, i) => {
+                const row = Math.floor(i / count);
+                rows[row] = Math.max(rows[row] ?? 0, tall);
+            });
+            return rows;
+        };
+        for (; scale > LEFT_WIDE.least; scale -= 0.02) {
+            columns = Math.max(1, Math.min(items.length, Math.floor((gate - from) / (LEFT_WIDE.step * scale))));
+            if (rowsTall(columns).reduce((sum, tall) => sum + tall, 0) * scale <= room) break;
+        }
+        scale = Math.max(LEFT_WIDE.least, scale);
+        const rows = rowsTall(columns);
+        this.leftWideBottom = top + rows.reduce((sum, tall) => sum + tall, 0) * scale;
+        items.forEach(({ item, tall }, i) => {
+            const row = Math.floor(i / columns);
+            const x = from + ((i % columns) + 0.5) * LEFT_WIDE.step * scale;
+            const rowTop = top + rows.slice(0, row).reduce((sum, height) => sum + height, 0) * scale;
+            if (item === this.wheel.button) {
+                item.scale.set(scale);
+                item.position.set(x, rowTop + WHEEL.button * WHEEL_REACH.up * scale);
+                return;
+            }
+            const button = item as PIXI.Container & { rest: number };
+            if (button.rest !== scale || !gsap.isTweening(button.scale)) button.scale.set(scale);
+            button.rest = scale;
+            // (From its top: the rewind's flag and medals are under its button.)
+            const half = (item === this.rewindButton ? LEFT_WIDE.button : tall) / 2;
+            item.position.set(x, rowTop + (half + 8) * scale);
+        });
+    }
+
+    /** Wide: where the buttons' grid ends (the damage pills go under it when the boosts are in their way). */
+    private leftWideBottom = 0;
+
+    /** Wide: the power-ups' column by the cards' left edge, and the look offer under it (or beside it, when it's short). */
+    private placePowersWide(screen: { topLeft: PIXI.Point; height: number }): void {
+        const side = this.tray.wideLeft - 20 - POWER.size / 2;
+        const top = screen.topLeft.y + WIDE.top + 4;
+        this.powers.forEach((button, i) => button.position.set(side, top + i * POWER.every));
+        const below = top + (this.powers.length - 1) * POWER.every + POWER_REACH.down + 14 + OFFER_REACH.up * OFFER_WIDE;
+        const room = below + OFFER_REACH.down * OFFER_WIDE <= screen.topLeft.y + screen.height - 20;
+        this.offer.scale.set(OFFER_WIDE);
+        if (room) this.offer.position.set(side, below);
+        else this.offer.position.set(side - POWER.size / 2 - 16 - (OFFER_GAP.wide * OFFER_WIDE) / 2, top - POWER_REACH.up + OFFER_REACH.up * OFFER_WIDE);
     }
 
     /** The bottom of what's in the left column over the offer (the wheel's pill, the crew's or the relics' button). */
@@ -662,8 +789,11 @@ export class WallHud extends PIXI.Container {
         this.frenzy.reposition(screen.center.x, barY + UNDER.frenzy);
         this.retry.position.set(screen.center.x, topLeft.y + screen.height - (wide ? RETRY.wideUp : TRAY_TOP + RETRY.up));
         this.rewindPopup.reposition();
+        this.notice.reposition();
+        // (The cards first: on a wide screen the power-ups go by them.)
+        this.tray.reposition();
         // Down the right side (on a wide screen, by the cards): the power-ups, and under them what's offered.
-        const side = topLeft.x + screen.width - (wide ? 290 + 24 + 80 : 14 + POWER.size / 2);
+        const side = wide ? this.tray.wideLeft - 20 - POWER.size / 2 : topLeft.x + screen.width - 14 - POWER.size / 2;
         // The right column, upright: the wardrobe's button, then the shop's and the crew's (those that are there), then the
         // power-ups. (On a wide screen the first are in a row up top instead.)
         const wardrobeY = topLeft.y + 54;
@@ -672,12 +802,13 @@ export class WallHud extends PIXI.Container {
         if (this.shopThere) columnY += SHOP_BUTTON + COLUMN.gap;
         const powersTop = wide ? topLeft.y + 160 : Math.max(topLeft.y + 182, columnY + POWER.size / 2 + 6);
         this.powers.forEach((button, i) => button.position.set(side, powersTop + i * POWER.every));
-        if (wide) this.offer.position.set(side - 20, topLeft.y + 160 + this.powers.length * POWER.every + 72);
+        if (wide) this.placePowersWide(screen);
         this.rewindShow.reposition();
         const leftScale = wide ? 1 : LEFT.scale;
-        this.rewindButton.position.set(topLeft.x + (wide ? 24 : 16) + 60 * leftScale, topLeft.y + (wide ? 640 : LEFT.top));
-        // (Under the rewind's, past its strip; on a wide screen, beside it.)
-        this.relicButton.position.set(this.rewindButton.x + (wide ? 150 : 0), this.rewindButton.y + (wide ? 0 : 248 * leftScale));
+        // (Upright, down the left; on a wide screen in a grid beside the boosts: placeCrew.)
+        this.rewindButton.position.set(topLeft.x + 16 + 60 * leftScale, topLeft.y + LEFT.top);
+        // (Under the rewind's, past its strip.)
+        this.relicButton.position.set(this.rewindButton.x, this.rewindButton.y + 248 * leftScale);
         this.relicPanel.reposition();
         // (The wheel's button: placed with the crew's, placeCrew(); its window over all of it.)
         this.placeCrew();
@@ -699,7 +830,6 @@ export class WallHud extends PIXI.Container {
                 button.position.set(side + (POWER.size / 2) * (1 - fit), powersTop - POWER_REACH.up * (1 - fit) + i * POWER.every * fit);
             });
         } else this.powers.forEach((button) => button.setRest(1));
-        this.tray.reposition();
         // The words in the middle: in the clear zone between the side columns (the rewind's and relics' buttons on the left,
         // the power-ups on the right), its top just under the bar and its timer, centred across.
         const zoneLeft = wide ? topLeft.x + BANNER.sides : this.rewindButton.x + REWIND_HALF * leftScale + BANNER.gap;

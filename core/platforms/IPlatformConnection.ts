@@ -46,6 +46,11 @@ export interface IPlatformConnection {
     setItem(key: string, value: string): Promise<void>;
     getItem(key: string): Promise<string | null>;
     removeItem(key: string): Promise<void>;
+    /**
+     * Its storage is the only one: SaveStorage never falls back to the browser's localStorage, nor moves a save from it
+     * (CrazyGames with its SDK up: the Data Module only, as it asks, so no save is ever mixed between the two).
+     */
+    readonly ownStorageOnly?: boolean;
 
     getLanguage?(): Promise<string>;
 

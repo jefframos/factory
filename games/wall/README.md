@@ -16,7 +16,7 @@ Smash through wall after wall with your bare fists, then boxing gloves, hammers,
 Every ad is optional except the short breaks, and the game never stops for one mid-punch.
 
 **Break ads (midgame):**
-- After a boss is beaten, before walking on to the next wall.
+- After a boss is beaten: a BOSS DEFEATED! popup (the reward, the next wall) whose NICE! button asks for it; the game goes on behind it.
 - After a rewind, before the run starts again.
 - Other platforms (not CrazyGames) also have one when a window closes (shop, wardrobe, settings).
 - The platform decides how often one really plays (CrazyGames: at most one every 3 minutes).
@@ -24,8 +24,8 @@ Every ad is optional except the short breaks, and the game never stops for one m
 **Rewarded videos (the player chooses to watch):**
 - **Power-ups (Two Hands, Auto Hit, Crew Rush):** each charges by itself; a video turns it on right away instead of waiting.
 - **Holo Katana:** 30 seconds of triple damage. Offered after a minute of play, then hidden for a minute after each use.
-- **Golden chest:** floats across the wall now and then (from wall 17): a big bundle of cash.
-- **Double earnings:** back after 3+ minutes away, the crew's earnings while away again.
+- **Golden chest:** now and then (from wall 17) a bubble waits in the HUD's offer slot, never over the wall: tapped, a window says what the video gives, with CLOSE and CLAIM (CLAIM can't be pressed for 0.8 s): a big bundle of cash.
+- **Double earnings:** back after 3+ minutes away, the crew's earnings while away again, offered the same way.
 - **New look:** a new outfit offered now and then (some for cash, some free, some for a video).
 - **Wardrobe:** some outfits unlock with a video.
 - **Lucky Wheel:** a free spin every 5 minutes; a video gives an extra spin (cash, bricks or a frenzy).
@@ -115,7 +115,7 @@ The plan for the stores (accounts, costs, in-app purchases, every step): [WALLBR
   who hasn't bought them, free helpers (beaver, hog, monkey) only to who hasn't hired one. A rewind keeps half the weapon's level
   (its popup shows which weapon). Walls 4-30 take about 10-20 s each for a casual player (simulated; a boss up to half a minute).
 - **What floats by** (`ui/Floater`, `floating`, from wall 8): every 16-26 s bills (the wall's HP in cash), a frenzy (from wall 21: all damage
-  x2 for 30 s) or a golden chest (from wall 17, for a video: five walls' worth). Their switch is in the Effects panel.
+  x2 for 30 s) or a golden chest (from wall 17, for a video: five walls' worth; it waits in the HUD's offer slot instead of floating). Their switch is in the Effects panel.
 - **Away** (`away`): back after 3 minutes or more, the crew's earned some cash (paid at the first click; no popup), the same again
   floats by for a video.
 - **The nudge** (`nudge`, from wall 19): something affordable left for 15 s, a hand points at the best of it.

@@ -16,7 +16,7 @@ import { WallAnalytics } from '../analytics/WallAnalytics';
 import { BUY_MODES, BuyMode, WallProgress } from '../data/WallProgress';
 import { WallAudio } from '../audio/WallAudio';
 import { HIT_PILL } from './HitPill';
-import { FillButton, button, flag, frame, plainText, sprite, text, write } from './parts';
+import { FillButton, button, flag, frame, sprite, text, write } from './parts';
 
 /** (As many as fit, and the next one peeking in.) */
 const CARD = { size: 134, height: 164, gap: 11, side: 14, margin: 32, icon: 80 };
@@ -25,7 +25,13 @@ const BADGE = { width: 222, height: 104, gap: 11, shown: 3, upright: 2, icon: 62
 const HIT_GAP = 26;
 /** Between the cards and the row above; on a wide screen the cards are this much bigger. */
 const ROW_GAP = 22;
-const WIDE_SCALE = 1;
+/**
+ * Wide: the cards in as many columns (2 to `most`) as fit between the wall and the screen's right edge, `right` in from it,
+ * the room for the power-ups' column left of them (`powers`) kept; smaller (down to `least`) only if their rows don't fit
+ * the height, from `top` to `bottom` in from the foot. The wall (the gate round it) reaches `gate` of the screen's height each
+ * side of its middle. A column is `step` wide, a row `row` high.
+ */
+export const WIDE = { most: 4, least: 0.62, top: 156, bottom: 20, right: 24, powers: 120, gate: 0.36, step: CARD.size + CARD.gap + 6, row: CARD.height + 20 };
 /** The buttons that say there's more (round, an arrow in them), and the slider under the cards. */
 const ARROW = { size: 60, icon: 32, inset: 40, nudge: 6 };
 const BAR = { height: 14, thumb: 8, below: 13 };
@@ -57,6 +63,8 @@ export interface TrayActions {
     boost(boost: BoostDef): boolean;
 }
 
+/** Wide: the boosts down the left, from this far down (under the cash and the bricks). */
+export const WIDE_BADGES = { top: 160, pills: 130 };
 /** Upright, how far up the screen the cards and the boosts over them come (the HUD's units). */
 export const TRAY_TOP = CARD.margin + CARD.height + PANEL.top + ROW_GAP + BADGE.height;
 
@@ -195,7 +203,8 @@ class Card extends PIXI.Container {
     private readonly metal = new PIXI.Sprite();
     private readonly corner = frame('BasicFrame_Round12', [12, 12, 12, 12], 56, 32, 0.8);
     private readonly count = text('', 23, 0xffffff);
-    private readonly effect = plainText('', 19, 0xffec82);
+    // (Big enough to read on a small screen: one figure, the rounded face, a dark outline.)
+    private readonly effect = text('', 24, 0xffec82, 0x100e18, 6);
     /** The price: a button that fills as the cash comes (full: press it). */
     private readonly bar = new FillButton(STRIP.width, STRIP.height, 'Yellow');
     private readonly price = text('', 29, 0xffffff, 0x100e18, 7);
@@ -431,6 +440,16 @@ export class Tray extends PIXI.Container {
     private shownBricks = 0;
     private order: Card[] = [];
     private wide = false;
+    /** Wide: how far down the boosts' column comes (from the screen's top), with those there are now. */
+    public get wideBadgesBottom(): number {
+        const shown = this.badges.filter((badge) => badge.visible).length;
+        return WIDE_BADGES.top + shown * (BADGE.height + BADGE.gap) - BADGE.gap;
+    }
+    /** Wide: how many boosts fit down the left, over the damage pills in its corner. */
+    private wideBadges = BADGE.shown;
+    /** Wide: the cards' columns, and their left edge (the power-ups go by it). */
+    private columns = 2;
+    public wideLeft = 0;
     private left = 0;
     private listY = 0;
     private scroll = 0;
@@ -799,8 +818,8 @@ export class Tray extends PIXI.Container {
                 frame: CREW_GRADES[Math.min(i, CREW_GRADES.length - 1)],
                 icon: `Wall_${def.id}`,
                 count: owned ? `LV${owned}` : '',
-                // (What they all do now, and what the buy adds.)
-                effect: owned ? `${short(WallProgress.dpsEach(def) * owned)}/s (+${short(adds)})` : `+${short(adds)}/s`,
+                // (What the buy adds: one figure, so it reads at a phone's size.)
+                effect: `+${short(adds)}/s`,
                 price: many > 1 ? `x${many} $${short(cost)}` : `$${short(cost)}`,
                 can,
                 share: WallProgress.cash / cost,
@@ -814,7 +833,7 @@ export class Tray extends PIXI.Container {
         const there = WallProgress.boostsThere;
         this.badges.forEach((badge, i) => {
             const boost = there[i];
-            badge.visible = !!boost && (this.wide || i < BADGE.upright);
+            badge.visible = !!boost && i < (this.wide ? this.wideBadges : BADGE.upright);
             if (boost) badge.set(boost);
             else badge.boost = undefined;
         });
@@ -828,6 +847,7 @@ export class Tray extends PIXI.Container {
         const added = order.filter((card) => !this.order.includes(card));
         this.order = order;
         this.placeRow();
+        this.placeWide();
         this.placeCards(added);
         this.setScroll(0);
     }
@@ -836,8 +856,8 @@ export class Tray extends PIXI.Container {
         const step = CARD.size + CARD.gap;
         this.order.forEach((card, i) => {
             // (Wide: two columns, PUNCH HARDER first; room for the flags between the rows.)
-            const x = this.wide ? ((i + 1) % 2) * (step + 6) : i * step;
-            const y = this.wide ? Math.floor((i + 1) / 2) * (CARD.height + 20) : 0;
+            const x = this.wide ? ((i + 1) % this.columns) * WIDE.step : i * step;
+            const y = this.wide ? Math.floor((i + 1) / this.columns) * WIDE.row : 0;
             gsap.killTweensOf(card.position);
             if (added.includes(card)) {
                 card.position.set(x, y + 60);
@@ -976,24 +996,26 @@ export class Tray extends PIXI.Container {
         this.wide = width > height * 1.15;
         this.screenRight = right;
         this.listMask.clear();
-        this.cards.scale.set(this.wide ? WIDE_SCALE : 1);
+        this.cards.scale.set(1);
         this.cards.position.set(0, 0);
         if (this.wide) {
-            const columns = CARD.size * 2 + CARD.gap + 6;
-            this.cards.position.set(right - columns * WIDE_SCALE - 24, topLeft.y + 156);
             this.left = 0;
-            this.listWidth = columns;
             this.punchBox.position.set(CARD.size / 2, CARD.height / 2);
             this.punchBox.scale.set(1);
             this.panel.visible = false;
             this.listY = CARD.height / 2;
-            this.listMask.beginFill(0xffffff).drawRect(-14, -60, columns + 28, 1400).endFill();
             this.menu.position.set(MENU.size / 2, -44);
             this.mode.position.set(MENU.size + 4, -44);
             const side = topLeft.x + 24;
             this.cash.position.set(side + PILL.cash / 2, topLeft.y + PILL.y + 4);
             this.bricks.position.set(side + PILL.bricks / 2, topLeft.y + PILL.y + 4 + PILL.height + 24);
-            this.badges.forEach((badge, i) => badge.position.set(side + BADGE.width / 2, topLeft.y + 220 + i * (BADGE.height + BADGE.gap)));
+            this.badges.forEach((badge, i) => badge.position.set(side + BADGE.width / 2, topLeft.y + WIDE_BADGES.top + BADGE.height / 2 + i * (BADGE.height + BADGE.gap)));
+            const fit = Math.floor((height - WIDE_BADGES.pills - WIDE_BADGES.top + BADGE.gap) / (BADGE.height + BADGE.gap));
+            if (fit !== this.wideBadges) {
+                this.wideBadges = Math.max(1, Math.min(BADGE.shown, fit));
+                this.dirty = true;
+            }
+            this.placeWide();
         } else {
             this.punchBox.scale.set(PUNCH.scale);
             this.placeRow();
@@ -1007,6 +1029,33 @@ export class Tray extends PIXI.Container {
         this.placeCards();
         this.setScroll(this.scroll);
         this.dirty = true;
+    }
+
+    /** Wide: the cards' columns and size for the room right of the wall (WIDE), and where they go. */
+    private placeWide(): void {
+        const screen = Game.safeScreenData ?? Game.overlayScreenData;
+        if (!this.wide || !screen) return;
+        const { topLeft, width, height, center } = screen;
+        const right = topLeft.x + width - WIDE.right;
+        const roomWidth = right - (center.x + WIDE.gate * height) - WIDE.powers;
+        const roomHeight = height - WIDE.top - WIDE.bottom;
+        // (The weapon's card first, then the crew's.)
+        const count = this.order.length + 1;
+        let scale = 1;
+        let columns = 2;
+        for (; scale > WIDE.least; scale -= 0.02) {
+            columns = Math.max(2, Math.min(WIDE.most, Math.floor((roomWidth + 6) / (WIDE.step * scale))));
+            const rows = Math.ceil(count / columns);
+            if (((rows - 1) * WIDE.row + CARD.height) * scale <= roomHeight) break;
+        }
+        scale = Math.max(WIDE.least, scale);
+        this.columns = columns;
+        const across = columns * WIDE.step - 6;
+        this.cards.scale.set(scale);
+        this.cards.position.set(right - across * scale, topLeft.y + WIDE.top);
+        this.wideLeft = this.cards.x;
+        this.listWidth = across;
+        this.listMask.clear().beginFill(0xffffff).drawRect(-14, -60, across + 28, 4000).endFill();
     }
 
     public stop(): void {

@@ -19,7 +19,7 @@ import ModelLoaderManager from 'core/three/ModelLoaderManager';
 import gsap from 'gsap';
 import * as PIXI from 'pixi.js';
 import * as THREE from 'three';
-import { Gameplay, INTERSTITIALS } from '../ads/Gameplay';
+import { Gameplay, INTERSTITIALS, SDK_CALLS } from '../ads/Gameplay';
 import { WallAnalytics } from '../analytics/WallAnalytics';
 import { WallAudio } from '../audio/WallAudio';
 import { buildEffectsPanel, fx } from '../config/Effects';
@@ -52,6 +52,8 @@ const MODELS_AHEAD = { walls: 6, fights: 2, tools: 2, crew: 2, every: 1 };
 const CREW_MODELS = './wall/models/crew/';
 /** The camera in a fight. */
 const FIGHT_VIEW = CAMERA.fight;
+/** BOSS DEFEATED!'s NICE! (it asks for the ad) can't be pressed for this long, so a tap meant for the boss doesn't press it (seconds). */
+const BOSS_NICE_WAIT = 0.8;
 /** The dark the next gate stands in (the fog: from a little past the wall, to all dark past the next one). */
 const DARK = { from: 2.5, to: 1.45 };
 /** The light: from all round (the sky's and what comes up off the floor), and the sun. */
@@ -244,6 +246,7 @@ export default class WallScene extends ThreeScene {
             flaunt: () => this.flaunt(true),
             retryBoss: () => this.retryBoss(),
             wheelBill: () => this.floaterCash('cash'),
+            freePunch: () => this.freePunch(),
             floater: { words: (kind) => (kind === 'frenzy' ? 'FRENZY!' : `+$${short(this.floaterCash(kind))}`), taken: (kind, at) => this.takeFloater(kind, at) },
         }, {
             changed: () => this.dress(),
@@ -284,6 +287,15 @@ export default class WallScene extends ThreeScene {
         this.handOut(true);
         this.buildDebug();
         buildEffectsPanel();
+        // (Dev builds only: tools/screens/wall-shots.mjs opens the windows and offers through this for its screenshots.)
+        if (import.meta.env.DEV) (window as unknown as { __wallShots?: unknown }).__wallShots = {
+            hud: this.hud,
+            progress: WallProgress,
+            boss: () => this.bossDefeated('BIG BOSS', '+$1.24M   +3 GEMS'),
+            free: () => this.hud.freeUpgrade.arm(),
+            float: (kind: FloaterKind) => this.hud.floatNow(kind),
+            away: () => this.welcomeBack(WallProgress.earnedAway(3600)),
+        };
         this.resize();
         this.hud.setTapHint(WallProgress.wall === 1 && this.wall.share >= 1);
         this.placeTapHint();
@@ -445,8 +457,6 @@ export default class WallScene extends ThreeScene {
             WallAudio.play('collapse');
             WallAudio.play('win');
             gsap.delayedCall(0.35, () => WallAudio.play('applause'));
-            // (The platform's told it's a moment of joy: CrazyGames may celebrate it. Only for bosses, so it stays rare.)
-            void PlatformHandler.instance.platformIfReady?.happyTime?.();
             this.shake = 0.8;
             this.vibrate(60);
         } else {
@@ -456,19 +466,39 @@ export default class WallScene extends ThreeScene {
             WallAudio.play('clear');
         }
         WallProgress.nextWall();
+        // (A boss beaten is a milestone: saved now, not at the next 30 s.)
+        if (boss) WallProgress.saveNow();
         Gameplay.report();
         WallAudio.play('coins');
-        this.hud.announce(boss ? `${bossKind(number, WallProgress.rewinds).name} BEATEN!` : 'CLEAR!', words, boss ? 1.4 : 0.6);
+        if (boss) this.bossDefeated(bossKind(number, WallProgress.rewinds).name, words);
+        else this.hud.announce('CLEAR!', words, 0.6);
         this.between = gsap.delayedCall(boss ? 1 : 0.35, () => {
-            if (this.destroyed_) return;
-            // (A boss beaten: a natural break, its interstitial, before the walk on.)
-            if (boss && INTERSTITIALS.onBoss) {
-                void Gameplay.commercialBreak().then(() => {
-                    if (!this.destroyed_) this.advance();
-                });
-                return;
-            }
-            this.advance();
+            if (!this.destroyed_) this.advance();
+        });
+    }
+
+    /**
+     * BOSS DEFEATED!: what it gave and the wall that's next, and NICE!, which is where the break's ad is asked for (never by
+     * itself, so a tap meant for the wall can't land on an ad); the window goes once the ad's done or didn't come. The game
+     * walks on and the crew go on hitting behind it.
+     */
+    private bossDefeated(name: string, reward: string): void {
+        const { notice } = this.hud;
+        notice.show({
+            title: 'BOSS DEFEATED!',
+            icon: 'ItemIcon_Trophy_Gold',
+            lines: [
+                { words: `${name} BEATEN!`, size: 30, color: 0xffffff },
+                { words: reward, size: 40, color: 0xffe14a },
+                { words: `NEXT: WALL ${WallProgress.wall}`, size: 26, color: 0xd6e6ff },
+            ],
+            buttons: [{ label: 'NICE!', color: 'Green', wait: BOSS_NICE_WAIT, action: () => {
+                if (!INTERSTITIALS.onBoss) {
+                    notice.hide();
+                    return;
+                }
+                void Gameplay.commercialBreak().then(() => notice.hide());
+            } }],
         });
     }
 
@@ -1027,10 +1057,24 @@ export default class WallScene extends ThreeScene {
 
     private punchHarder(): boolean {
         const before = toolAt(WallProgress.punchLevel);
+        const paid = WallProgress.punchLevel > 0;
         if (!WallProgress.punchHarder()) {
             WallAudio.play('error');
             return false;
         }
+        // (Bought with cash: the Free Upgrade video may be offered now.)
+        if (paid) this.hud.freeUpgrade.arm();
+        return this.leveled(before);
+    }
+
+    /** The Free Upgrade video watched: the next level for nothing, shown as a bought one. */
+    private freePunch(): void {
+        const before = toolAt(WallProgress.punchLevel);
+        if (WallProgress.freePunch()) this.leveled(before);
+    }
+
+    /** PUNCH HARDER's gone up a level: the new grade or the new tool, said and shown. */
+    private leveled(before: ReturnType<typeof toolAt>): boolean {
         this.boughtAt = WallProgress.wall;
         WallAnalytics.punch(WallProgress.punchLevel);
         WallAudio.play('claim');
@@ -1088,6 +1132,9 @@ export default class WallScene extends ThreeScene {
         this.hud.rewindShow.play(wall, runMedals, medalMult, WallProgress.multAfterRewind, () => {
             // (Out of sight; the wall holds while the show's on.)
             if (!WallProgress.rewind()) return;
+            WallProgress.saveNow();
+            // (Prestige: the moment CrazyGames' happytime is for; it's rare, as they want it.)
+            Gameplay.happyTime();
             Gameplay.report();
             // (A fight left for it.)
             if (this.phase === 'fighting' && this.fight.kind && !this.fight.farming) WallAnalytics.fight(this.fight.kind, wall, 'fail');
@@ -1529,6 +1576,8 @@ export default class WallScene extends ThreeScene {
             power.phase = 'ready';
             power.left = 0;
         }));
+        panel.button('BOSS DEFEATED POPUP', () => this.bossDefeated('TEST BOSS', '+$1.2K   +3 GEMS'));
+        panel.button('FREE UPGRADE READY', () => this.hud.freeUpgrade.arm());
         panel.button('FLOAT: CASH', () => this.hud.floatNow('cash'));
         panel.button('FLOAT: CHEST', () => this.hud.floatNow('chest'));
         panel.button('FLOAT: FRENZY', () => this.hud.floatNow('frenzy'));
@@ -1548,6 +1597,7 @@ export default class WallScene extends ThreeScene {
         });
         panel.button('KILL ALL ENEMIES', () => this.phase === 'fighting' && this.fight.killAll());
         this.buildBossDebug();
+        this.buildChecksDebug();
         this.buildCameraDebug();
         panel.button(enemiesOn ? 'ENEMIES: ON (switch off, reloads)' : 'ENEMIES: OFF (switch on, reloads)', () => {
             switchEnemies();
@@ -1605,6 +1655,19 @@ export default class WallScene extends ThreeScene {
     }
 
     /** Debug: the bosses, one after another or all together, as they grow and change colour. */
+    /** What the platform's review checks, counted: saves (every 30 s at most on CrazyGames), its SDK calls, the 3D's sharpness. */
+    private buildChecksDebug(): void {
+        const panel = DebugOverlay.instance.panel('Checks', { id: 'wall.checks', persist: false });
+        panel.monitor('Saves this session', () => WallProgress.saves);
+        panel.monitor('Seconds since a save', () => WallProgress.sinceSave.toFixed(0));
+        panel.monitor('happytime calls', () => SDK_CALLS.happytime);
+        panel.monitor('Midgame ads asked', () => SDK_CALLS.midgame);
+        panel.monitor('Rewarded ads asked', () => SDK_CALLS.rewarded);
+        panel.monitor('3D pixel ratio', () => SetupThree.getCurrentPixelRatio().toFixed(2));
+        panel.monitor('3D adaptive share', () => (SetupThree.adaptive?.scale ?? 1).toFixed(2));
+        panel.monitor('Screen (CSS px)', () => `${window.innerWidth}x${window.innerHeight} @${window.devicePixelRatio}`);
+    }
+
     private buildBossDebug(): void {
         if (!enemiesOn) return;
         const { look } = this;

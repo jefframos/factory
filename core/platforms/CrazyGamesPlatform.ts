@@ -43,11 +43,10 @@ function within<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
 }
 
 /**
- * CrazyGames (SDK v3). Saves go through its data module (SDK.data: localStorage's API, kept with the player's CrazyGames account
- * and synced across their devices when they're logged in, on the device for guests), with localStorage as the fallback: before
- * the SDK's up, if it never loads (an ad blocker, a timeout) or if a call throws. Every save is copied to localStorage as well,
- * so a session without the SDK still finds the latest on that device, and a save from before the data module was used (only in
- * localStorage) is moved into it the first time it's read. The platform's mute (SDK.game.settings.muteAudio) reaches the game
+ * CrazyGames (SDK v3). Saves go through its data module only (SDK.data: localStorage's API, kept with the player's CrazyGames
+ * account and synced across their devices when they're logged in, on the device for guests): CrazyGames asks that progress
+ * rely entirely on it, so nothing is copied to or read from localStorage while the SDK is up. Only a session where the SDK never
+ * came up (local runs, an ad blocker, a timeout) saves in localStorage. The platform's mute (SDK.game.settings.muteAudio) reaches the game
  * through onAudioChanged, and wins over the game's own sound toggle (SoundManager.setPlatformMuted).
  */
 export default class CrazyGamesPlatform implements IPlatformConnection {
@@ -65,44 +64,51 @@ export default class CrazyGamesPlatform implements IPlatformConnection {
         return this.crazygamesSDK?.data ?? null;
     }
 
+    /** With the SDK up, the Data Module is the only storage (CrazyGames' rule: no save kept in two places to drift apart). */
+    public get ownStorageOnly(): boolean {
+        return !!this.data;
+    }
+
+    /** Counted for the debug overlay: the Data Module's writes this session (CrazyGames limits how often a game saves). */
+    public static writes = 0;
+
     public async setItem(key: string, value: string): Promise<void> {
         const data = this.data;
-        if (data) {
-            try {
-                await data.setItem(key, value);
-            } catch (error) {
-                console.warn("CrazyGames Platform: data.setItem failed, kept in localStorage", error);
-            }
+        if (!data) {
+            local.set(key, value);
+            return;
         }
-        local.set(key, value);
+        CrazyGamesPlatform.writes++;
+        try {
+            await data.setItem(key, value);
+        } catch (error) {
+            console.warn("CrazyGames Platform: data.setItem failed", error);
+        }
     }
 
     public async getItem(key: string): Promise<string | null> {
-        const kept = local.get(key);
         const data = this.data;
-        if (!data) return kept;
+        if (!data) return local.get(key);
         try {
             const saved = await data.getItem(key);
-            if (saved !== null && saved !== undefined) return String(saved);
-            // (Not in the data module yet: a save from before it was used, moved over.)
-            if (kept !== null) await data.setItem(key, kept);
-            return kept;
+            return saved !== null && saved !== undefined ? String(saved) : null;
         } catch (error) {
-            console.warn("CrazyGames Platform: data.getItem failed, read from localStorage", error);
-            return kept;
+            console.warn("CrazyGames Platform: data.getItem failed", error);
+            return null;
         }
     }
 
     public async removeItem(key: string): Promise<void> {
         const data = this.data;
-        if (data) {
-            try {
-                await data.removeItem(key);
-            } catch (error) {
-                console.warn("CrazyGames Platform: data.removeItem failed", error);
-            }
+        if (!data) {
+            local.remove(key);
+            return;
         }
-        local.remove(key);
+        try {
+            await data.removeItem(key);
+        } catch (error) {
+            console.warn("CrazyGames Platform: data.removeItem failed", error);
+        }
     }
 
     /** The platform's mute: told now, and whenever the player changes it on CrazyGames (without the SDK: never, the game's own toggle stands). */

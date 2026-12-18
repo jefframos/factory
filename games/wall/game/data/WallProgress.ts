@@ -11,7 +11,13 @@ import { AUTO, AWAY, BOOSTS, BoostDef, CREW, CREW_PER_RUN, CrewDef, ENEMIES, HOL
 
 const KEY = 'wall.save';
 const VERSION = 1;
-const SAVE_DELAY_MS = 2000;
+/**
+ * A change is saved this long after (once for all the changes in between). CrazyGames: every 30 s at most, its limit, with
+ * a save at once at the milestones (saveNow: a video's reward, a boss beaten, a rewind, a purchase) and as the game's left.
+ */
+const SAVE_DELAY_MS = String(import.meta.env.VITE_PLATFORM ?? '').startsWith('crazygames') ? 30000 : 2000;
+/** The page hidden and closed come together: one save for both. */
+const LEAVE_GAP_MS = 1000;
 
 /** The wall as it stands. */
 export interface WallState {
@@ -119,6 +125,9 @@ let crewRush = 1;
 /** What the crew earned while they were away, till it's paid. */
 let awayCash = 0;
 let timer: number | undefined;
+/** When it was last saved (Date.now()), and how many times this session (the debug panel's). */
+let savedAt = 0;
+let saves = 0;
 let wallState: (() => WallState | undefined) | undefined;
 const listeners = new Set<() => void>();
 
@@ -165,7 +174,9 @@ export const WallProgress = {
         totals = undefined;
         ready = true;
         awayCash = this.earnedAway(state.at ? (Date.now() - state.at) / 1000 : 0);
-        SaveStorage.saveOnLeave(() => this.saveNow());
+        SaveStorage.saveOnLeave(() => {
+            if (Date.now() - savedAt > LEAVE_GAP_MS) this.saveNow();
+        });
     },
 
     /** Called after any change; returns how to stop. */
@@ -662,6 +673,15 @@ export const WallProgress = {
         return true;
     },
 
+    /** The next level for nothing (the Free Upgrade video); false before the first's been taken. */
+    freePunch(): boolean {
+        if (state.punch === 0) return false;
+        state.punch++;
+        if (state.held !== 'fists') state.held = '';
+        changed();
+        return true;
+    },
+
     /** The next tool, if it hasn't been bought by the wall it's given at; false if not. */
     giveTool(): boolean {
         // (Only the first time up: after a rewind the medals make the going easy.)
@@ -778,6 +798,14 @@ export const WallProgress = {
         return bricks;
     },
 
+    /** Saves this session, and seconds since the last (the debug panel's check of CrazyGames' 30 s). */
+    get saves(): number {
+        return saves;
+    },
+    get sinceSave(): number {
+        return savedAt ? (Date.now() - savedAt) / 1000 : 0;
+    },
+
     saveNow(): void {
         window.clearTimeout(timer);
         timer = undefined;
@@ -787,6 +815,8 @@ export const WallProgress = {
             // (What's waiting to be paid isn't lost if they leave before the first click.)
             if (awayCash === 0) state.at = Date.now();
             SaveStorage.setItem(KEY, JSON.stringify(state));
+            savedAt = Date.now();
+            saves++;
         } catch (error) {
             console.warn('[WallProgress] could not save', error);
         }

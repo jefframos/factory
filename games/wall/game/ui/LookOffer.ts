@@ -72,7 +72,11 @@ export class LookOffer extends PIXI.Container {
         });
     }
 
-    /** `allowed`: nothing's open over the wall, and it's being played. */
+    /** It's up (its slot's taken). */
+    public get showing(): boolean {
+        return !!this.shown;
+    }
+
     /**
      * `allowed`: there's a wall being hit (new offers come, and a shown one's time runs); `covered`: a panel's open over it.
      * Once up it stays up between walls, so it doesn't blink as they go by fast; only a panel hides it.

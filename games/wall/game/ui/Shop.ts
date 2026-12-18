@@ -19,7 +19,7 @@ import { WallAudio } from '../audio/WallAudio';
 import { LOOK_TABS, gainLook, ownsLook } from '../data/Looks';
 import { PRODUCTS, ProductDef, short } from '../data/WallConfig';
 import { WallProgress, type ShopChest } from '../data/WallProgress';
-import { fit, frame, plainText, sprite, text, write } from './parts';
+import { PanelChrome, fit, frame, plainText, sprite, text, write } from './parts';
 
 export const SHOP_ART = [chestWood, chestGem, bestBadge];
 
@@ -27,9 +27,10 @@ const BUTTON = 80;
 const PANEL = { width: 660, height: 1040 };
 const OFFER = { width: 600, height: 176 };
 const CARD = { width: 188, height: 220, gap: 18, icon: 90 };
-const CHEST_HEIGHT = 172;
+const CHEST_HEIGHT = 196;
 const HEADER = { width: 600, height: 36 };
-const VIEW = { top: -PANEL.height / 2 + 125, height: PANEL.height - 155 };
+/** Its content starts this far down (the medals' line over it) and has this much under it; it's never shorter than `least`. */
+const VIEW = { top: 125, foot: 30, least: 420 };
 const CHESTS: { id: ShopChest; name: string; icon: string; wait: number; medals: number; video: boolean; color: number; inner: number }[] = [
     { id: 'hourly', name: 'HOURLY', icon: chestWood, wait: 3600, medals: 1, video: false, color: 0x329e58, inner: 0xa2e6a5 },
     { id: 'threeHour', name: '3 HOURS', icon: 'ItemIcon_Chest_Gold', wait: 10800, medals: 3, video: true, color: 0xd89518, inner: 0xffd66b },
@@ -111,6 +112,9 @@ export class ShopPanel extends PIXI.Container {
     private readonly balanceLayer = new PIXI.Container();
     private readonly scrollbar = new PIXI.Graphics();
     private body = new PIXI.Container();
+    private readonly chrome = new PanelChrome('SHOP', COLORS.panel, COLORS.inner, () => this.setOpen(false));
+    /** Where its content shows (panel units): as tall as it is, as far as the screen allows; it scrolls for the rest. */
+    private view = { top: 0, height: 0 };
     private scroll = 0;
     private scrollMax = 0;
     private drag?: { y: number; scroll: number; moved: boolean };
@@ -132,16 +136,11 @@ export class ShopPanel extends PIXI.Container {
         this.dim.eventMode = 'static';
         this.dim.on('pointerdown', (event: PIXI.FederatedPointerEvent) => event.stopPropagation());
         this.dim.on('pointertap', () => this.setOpen(false));
-        const back = frame('CardFrame03_n_Bg', [30, 29, 30, 33], PANEL.width, PANEL.height);
-        back.tint = COLORS.panel;
-        const inner = frame('CardFrame03_n_InnerBg', [18, 18, 18, 18], PANEL.width - 30, PANEL.height - 30);
-        inner.tint = COLORS.inner;
-        back.eventMode = 'static';
         this.panel.eventMode = 'static';
         this.panel.on('pointerdown', (event: PIXI.FederatedPointerEvent) => {
             event.stopPropagation();
             const point = this.panel.toLocal(event.global);
-            if (point.y >= VIEW.top && point.y <= VIEW.top + VIEW.height) this.drag = { y: point.y, scroll: this.scroll, moved: false };
+            if (point.y >= this.view.top && point.y <= this.view.top + this.view.height) this.drag = { y: point.y, scroll: this.scroll, moved: false };
         });
         this.panel.on('globalpointermove', (event: PIXI.FederatedPointerEvent) => {
             if (!this.drag) return;
@@ -153,20 +152,11 @@ export class ShopPanel extends PIXI.Container {
         this.panel.on('pointerup', endDrag);
         this.panel.on('pointerupoutside', endDrag);
         this.panel.on('wheel', (event: PIXI.FederatedWheelEvent) => this.setScroll(this.scroll + event.deltaY * 0.6));
-        this.viewportMask.beginFill(0xffffff).drawRect(-PANEL.width / 2 + 16, VIEW.top, PANEL.width - 32, VIEW.height).endFill();
         this.viewport.mask = this.viewportMask;
         this.viewport.addChild(this.body);
-        const ribbon = sprite('Title_Ribbon04_Red', 480);
-        ribbon.y = -PANEL.height / 2 + 4;
-        const title = text('SHOP', 50, 0xffffff, 0x5c0f16, 9);
-        title.y = -PANEL.height / 2 - 8;
-        const close = sprite('Icon_Close02', 52);
-        close.position.set(PANEL.width / 2 - 50, -PANEL.height / 2 + 52);
-        close.eventMode = 'static';
-        close.cursor = 'pointer';
-        close.on('pointerdown', (event: PIXI.FederatedPointerEvent) => event.stopPropagation());
-        close.on('pointertap', () => this.setOpen(false));
-        this.panel.addChild(back, inner, this.viewportMask, this.viewport, this.scrollbar, this.balanceLayer, ribbon, title, close);
+        this.chrome.header.addChild(this.balanceLayer);
+        this.chrome.resize(PANEL.width, PANEL.height);
+        this.panel.addChild(this.chrome.under, this.viewportMask, this.viewport, this.scrollbar, this.chrome.over);
         this.addChild(this.dim, this.panel);
     }
 
@@ -210,10 +200,10 @@ export class ShopPanel extends PIXI.Container {
         this.balanceLayer.removeChildren().forEach((child) => child.destroy({ children: true }));
         this.chestRefreshers = [];
         const balanceIcon = sprite('ItemIcon_Badge_Gold', 32);
-        balanceIcon.position.set(-PANEL.width / 2 + 52, -PANEL.height / 2 + 88);
-        const balance = text(`MEDALS ${short(WallProgress.medals)}`, 22, 0xffe14a, 0x7a3a00, 5);
+        balanceIcon.position.set(-PANEL.width / 2 + 52, 88);
+        const balance = text(`MEDALS ${short(WallProgress.medals)}`, 28, 0xffe14a, 0x7a3a00, 6);
         balance.anchor.set(0, 0.5);
-        balance.position.set(-PANEL.width / 2 + 75, -PANEL.height / 2 + 88);
+        balance.position.set(-PANEL.width / 2 + 75, 88);
         fit(balance, PANEL.width - 210);
         this.balanceLayer.addChild(balanceIcon, balance);
         let y = 0;
@@ -269,21 +259,33 @@ export class ShopPanel extends PIXI.Container {
         }
         if (this.message) {
             const message = text(this.message, 18, 0xffffff, 0x0a1030, 3);
-            message.position.set(0, -PANEL.height / 2 + 109);
+            message.position.set(0, 109);
             fit(message, PANEL.width - 40);
             this.balanceLayer.addChild(message);
         }
-        this.scrollMax = Math.max(0, y - VIEW.height + 16);
+        this.shape(y + 16);
         this.setScroll(this.scroll);
+    }
+
+    /** As tall as its content (`content` high), no taller than the screen has room for at full size; it scrolls for the rest. */
+    private shape(content: number): void {
+        const screen = Game.safeScreenData ?? Game.overlayScreenData;
+        const room = screen ? Math.max(VIEW.least, screen.height - 110) : PANEL.height;
+        const height = Math.max(VIEW.least, Math.min(PANEL.height, room, VIEW.top + content + VIEW.foot));
+        this.chrome.resize(PANEL.width, height);
+        this.view = { top: -height / 2 + VIEW.top, height: height - VIEW.top - VIEW.foot };
+        this.scrollMax = Math.max(0, content - this.view.height);
+        this.viewportMask.clear().beginFill(0xffffff).drawRect(-PANEL.width / 2 + 16, this.view.top, PANEL.width - 32, this.view.height).endFill();
     }
 
     private setScroll(value: number): void {
         this.scroll = Math.max(0, Math.min(this.scrollMax, value));
-        this.body.y = VIEW.top - this.scroll;
+        this.body.y = this.view.top - this.scroll;
         this.scrollbar.clear();
         if (this.scrollMax <= 0) return;
-        const height = Math.max(40, VIEW.height * VIEW.height / (VIEW.height + this.scrollMax));
-        const top = VIEW.top + (VIEW.height - height) * this.scroll / this.scrollMax;
+        const view = this.view.height;
+        const height = Math.max(40, view * view / (view + this.scrollMax));
+        const top = this.view.top + (view - height) * this.scroll / this.scrollMax;
         this.scrollbar.beginFill(0xffffff, 0.55).drawRoundedRect(PANEL.width / 2 - 20, top, 5, height, 2).endFill();
     }
 
@@ -298,17 +300,17 @@ export class ShopPanel extends PIXI.Container {
         const inner = frame('CardFrame03_n_InnerBg', [18, 18, 18, 18], CARD.width - 18, CHEST_HEIGHT - 12);
         inner.tint = def.inner;
         const icon = sprite(def.icon, 70);
-        icon.y = -41;
-        const name = text(`${def.name}  +${def.medals}`, 20, 0x1b2456, 0xffffff, 3);
-        name.y = 5;
+        icon.y = -50;
+        const name = text(`${def.name}  +${def.medals}`, 26, 0x1b2456, 0xffffff, 4);
+        name.y = 4;
         fit(name, CARD.width - 18);
         const button = new PIXI.Container();
-        button.addChild(frame('ItemFrame02_Single_Yellow', [25, 27, 25, 27], CARD.width - 32, 42));
-        const label = text('', 20, 0xffffff, 0x7a3a00, 4);
-        const video = sprite('ItemIcon_Video', 24);
-        video.position.set(-49, 0);
+        button.addChild(frame('ItemFrame02_Single_Yellow', [25, 27, 25, 27], CARD.width - 24, 52));
+        const label = text('', 26, 0xffffff, 0x7a3a00, 5);
+        const video = sprite('ItemIcon_Video', 32);
+        video.position.set(-56, 0);
         button.addChild(video, label);
-        button.y = 53;
+        button.y = 60;
         button.cursor = 'pointer';
         button.on('pointertap', () => { if (!this.drag?.moved) void this.claimChest(def); });
         card.addChild(back, inner, icon, name, button);
@@ -318,7 +320,7 @@ export class ShopPanel extends PIXI.Container {
             const remaining = `${Math.floor(seconds / 3600)}:${String(Math.floor(seconds / 60) % 60).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
             write(label, seconds > 0 ? remaining : !available ? 'NO VIDEO' : def.video ? 'WATCH' : 'FREE', CARD.width - 45);
             video.visible = def.video && seconds === 0 && available;
-            label.x = video.visible ? 10 : 0;
+            label.x = video.visible ? 14 : 0;
             button.eventMode = seconds === 0 && available && !this.chestBusy && !this.buying ? 'static' : 'none';
             button.alpha = button.eventMode === 'static' ? 1 : 0.6;
         };
@@ -531,7 +533,7 @@ export class ShopPanel extends PIXI.Container {
         const { width, height, center } = screen;
         this.dim.clear().beginFill(0x070b1c, 0.8).drawRect(full.topLeft.x - 400, full.topLeft.y - 400, full.width + 800, full.height + 800).endFill();
         this.panel.position.set(center.x, center.y + 16);
-        this.panel.scale.set(Math.min(1, (height - 70) / (PANEL.height + 40), (width - 30) / PANEL.width));
+        this.panel.scale.set(Math.min(1, (height - 70) / (this.chrome.height + 40), (width - 30) / PANEL.width));
     }
 }
 

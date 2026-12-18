@@ -13,15 +13,19 @@ import { WallAnalytics } from '../analytics/WallAnalytics';
 import { WallAudio } from '../audio/WallAudio';
 import { CREW, CrewDef, MAX_RANK, RANKS, hatOf, nextHatAt, rankCost, rankMult, short } from '../data/WallConfig';
 import { WallProgress } from '../data/WallProgress';
-import { fit, frame, plainText, sprite, text, write } from './parts';
+import { PanelChrome, fit, frame, plainText, sprite, text, write } from './parts';
 import { CARD_SLICE } from './Rarity';
 
 /** Its button: as the relics' (the same size, frame and strip). */
 const BUTTON = { size: 104, icon: 66, strip: 28 };
 export const CREW_BUTTON = BUTTON.size;
-const PANEL = { width: 640, height: 900, top: 200 };
-const VIEW = { top: -PANEL.height / 2 + PANEL.top, height: PANEL.height - PANEL.top - 24 };
-const ROW = { width: 590, height: 80, gap: 6, icon: 64, hat: 42, buy: { width: 150, height: 64 } };
+/**
+ * Upright, `height` tall; on a wide screen two columns of rows (`gap` between), as tall as the screen has room for (`least` at
+ * least) and no taller than its rows: it scrolls rather than shrinks. The rows start `top` down (`wideTop`: the note's under
+ * the gems); `foot` under them.
+ */
+const PANEL = { width: 640, height: 900, top: 200, wideTop: 184, gap: 20, foot: 24, least: 420 };
+const ROW = { width: 590, height: 96, gap: 6, icon: 64, hat: 42, buy: { width: 150, height: 64 } };
 /** The hats' names, for "VIKING AT LV 40". */
 const HAT_NAMES = ['HARD HAT', 'VIKING', 'CROWN'];
 const COLORS = { panel: 0x2f7a3a, inner: 0x3f9e4c, row: 0x1a3a20, locked: 0x2a2f33 };
@@ -110,9 +114,13 @@ export class CrewPanel extends PIXI.Container {
     private readonly viewportMask = new PIXI.Graphics();
     private readonly scrollbar = new PIXI.Graphics();
     private rows = new PIXI.Container();
-    private readonly height_ = PANEL.height;
+    private readonly chrome = new PanelChrome('CREW', COLORS.panel, COLORS.inner, () => this.setOpen(false));
+    private readonly note = plainText('BOSSES AND FIGHTS DROP GEMS · RANKS ARE FOR GOOD', 22, 0xe8ffe8);
+    /** The rows' window (panel units), one column or two. */
+    private view = { top: 0, height: 0 };
+    private columns = 1;
     private scroll = 0;
-    private readonly scrollMax = Math.max(0, CREW.length * (ROW.height + ROW.gap) - ROW.gap - VIEW.height);
+    private scrollMax = 0;
     private drag?: { y: number; scroll: number; moved: boolean; bar: boolean };
     private previewAll = false;
 
@@ -122,16 +130,11 @@ export class CrewPanel extends PIXI.Container {
         this.dim.eventMode = 'static';
         this.dim.on('pointerdown', (event: PIXI.FederatedPointerEvent) => event.stopPropagation());
         this.dim.on('pointertap', () => this.setOpen(false));
-        const back = frame('CardFrame03_n_Bg', [30, 29, 30, 33], PANEL.width, this.height_);
-        back.tint = COLORS.panel;
-        const inner = frame('CardFrame03_n_InnerBg', [18, 18, 18, 18], PANEL.width - 30, this.height_ - 30);
-        inner.tint = COLORS.inner;
-        back.eventMode = 'static';
         this.panel.eventMode = 'static';
         this.panel.on('pointerdowncapture', (event: PIXI.FederatedPointerEvent) => {
             const point = this.panel.toLocal(event.global);
-            if (point.y >= VIEW.top && point.y <= VIEW.top + VIEW.height) {
-                this.drag = { y: point.y, scroll: this.scroll, moved: false, bar: point.x >= PANEL.width / 2 - 30 };
+            if (point.y >= this.view.top && point.y <= this.view.top + this.view.height) {
+                this.drag = { y: point.y, scroll: this.scroll, moved: false, bar: point.x >= this.chrome.width / 2 - 30 };
             }
         });
         this.panel.on('pointerdown', (event: PIXI.FederatedPointerEvent) => event.stopPropagation());
@@ -140,39 +143,27 @@ export class CrewPanel extends PIXI.Container {
             const moved = this.panel.toLocal(event.global).y - this.drag.y;
             if (Math.abs(moved) > 8) this.drag.moved = true;
             if (!this.drag.moved) return;
-            const thumb = Math.max(44, VIEW.height * VIEW.height / (VIEW.height + this.scrollMax));
-            this.setScroll(this.drag.scroll + (this.drag.bar ? moved * this.scrollMax / (VIEW.height - thumb) : -moved));
+            const { height } = this.view;
+            const thumb = Math.max(44, height * height / (height + this.scrollMax));
+            this.setScroll(this.drag.scroll + (this.drag.bar ? moved * this.scrollMax / (height - thumb) : -moved));
         });
         const endDrag = () => window.setTimeout(() => { this.drag = undefined; }, 0);
         this.panel.on('pointerup', endDrag);
         this.panel.on('pointerupoutside', endDrag);
         this.panel.on('pointercancel', endDrag);
         this.panel.on('wheel', (event: PIXI.FederatedWheelEvent) => this.setScroll(this.scroll + event.deltaY * 0.6));
-        this.viewportMask.beginFill(0xffffff).drawRect(-PANEL.width / 2 + 15, VIEW.top, PANEL.width - 30, VIEW.height).endFill();
         this.viewport.mask = this.viewportMask;
         this.viewport.addChild(this.rows);
-        const top = -this.height_ / 2;
-        const ribbon = sprite('Title_Ribbon04_Red', 480);
-        ribbon.y = top + 4;
-        const title = text('CREW', 50, 0xffffff, 0x5c0f16, 9);
-        title.y = top - 8;
-        const close = sprite('Icon_Close02', 52);
-        close.position.set(PANEL.width / 2 - 50, top + 52);
-        close.eventMode = 'static';
-        close.cursor = 'pointer';
-        close.on('pointerdown', (event: PIXI.FederatedPointerEvent) => event.stopPropagation());
-        close.on('pointertap', () => this.setOpen(false));
-        // The gems there are, and where they come from.
+        // The gems there are, and where they come from (hung from its top).
         const purse = frame('ResourceBar_Single_Bg', [11, 11, 11, 11], 230, 62);
         purse.tint = 0x1c1d33;
-        purse.position.set(-115, top + 76);
+        purse.position.set(-115, 76);
         const gem = sprite('Icon_Gem', 64);
-        gem.position.set(-104, top + 106);
+        gem.position.set(-104, 106);
         this.gems.anchor.set(0, 0.5);
-        this.gems.position.set(-62, top + 106);
-        const note = plainText('BOSSES AND FIGHTS DROP GEMS · RANKS ARE FOR GOOD', 19, 0xe8ffe8);
-        note.y = top + 162;
-        this.panel.addChild(back, inner, purse, gem, this.gems, note, this.viewportMask, this.viewport, this.scrollbar, ribbon, title, close);
+        this.gems.position.set(-62, 106);
+        this.chrome.header.addChild(purse, gem, this.gems, this.note);
+        this.panel.addChild(this.chrome.under, this.viewportMask, this.viewport, this.scrollbar, this.chrome.over);
         this.addChild(this.dim, this.panel);
     }
 
@@ -198,14 +189,44 @@ export class CrewPanel extends PIXI.Container {
         if (this.isOpen) this.build();
     }
 
+    /** Its shape for the screen: wide, two columns as tall as there's room for (it scrolls); upright, as it was. */
+    private shape(): void {
+        const screen = Game.safeScreenData ?? Game.overlayScreenData;
+        const wide = !!screen && screen.width > screen.height * 1.15;
+        this.columns = wide ? 2 : 1;
+        const top = wide ? PANEL.wideTop : PANEL.top;
+        const rows = Math.ceil(CREW.length / this.columns);
+        const content = rows * (ROW.height + ROW.gap) - ROW.gap;
+        const width = wide ? 2 * ROW.width + PANEL.gap + 50 : PANEL.width;
+        // (Wide: no taller than the screen has room for at full size, the ribbon over it; it scrolls for the rest.)
+        const room = screen ? screen.height - 110 : PANEL.height;
+        const height = wide ? Math.max(PANEL.least, Math.min(top + content + PANEL.foot, room)) : PANEL.height;
+        this.chrome.resize(width, height);
+        this.view = { top: -height / 2 + top, height: height - top - PANEL.foot };
+        this.scrollMax = Math.max(0, content - this.view.height);
+        this.viewportMask.clear().beginFill(0xffffff).drawRect(-width / 2 + 15, this.view.top, width - 30, this.view.height).endFill();
+        if (wide) {
+            this.note.anchor.set(0.5);
+            this.note.position.set(0, 106 + 48);
+            fit(this.note, width - 80);
+        } else {
+            this.note.anchor.set(0.5);
+            fit(this.note, PANEL.width - 40);
+            this.note.position.set(0, 162);
+        }
+    }
+
     private build(): void {
+        this.shape();
         write(this.gems, short(WallProgress.gems), 150);
         this.rows.destroy({ children: true });
         this.rows = new PIXI.Container();
         this.viewport.addChild(this.rows);
         CREW.forEach((def, i) => {
             const row = this.row(def);
-            row.y = VIEW.top + ROW.height / 2 + i * (ROW.height + ROW.gap);
+            const column = i % this.columns;
+            row.x = this.columns > 1 ? (column - 0.5) * (ROW.width + PANEL.gap) : 0;
+            row.y = this.view.top + ROW.height / 2 + Math.floor(i / this.columns) * (ROW.height + ROW.gap);
             this.rows.addChild(row);
         });
         this.setScroll(this.scroll);
@@ -216,10 +237,11 @@ export class CrewPanel extends PIXI.Container {
         this.rows.y = -this.scroll;
         this.scrollbar.clear();
         if (!this.scrollMax) return;
-        const thumb = Math.max(44, VIEW.height * VIEW.height / (VIEW.height + this.scrollMax));
-        const x = PANEL.width / 2 - 20;
-        this.scrollbar.beginFill(0x102619, 0.8).drawRoundedRect(x, VIEW.top, 9, VIEW.height, 4).endFill();
-        this.scrollbar.beginFill(0xe4ffe9, 0.9).drawRoundedRect(x, VIEW.top + (VIEW.height - thumb) * this.scroll / this.scrollMax, 9, thumb, 4).endFill();
+        const { top, height } = this.view;
+        const thumb = Math.max(44, height * height / (height + this.scrollMax));
+        const x = this.chrome.width / 2 - 20;
+        this.scrollbar.beginFill(0x102619, 0.8).drawRoundedRect(x, top, 9, height, 4).endFill();
+        this.scrollbar.beginFill(0xe4ffe9, 0.9).drawRoundedRect(x, top + (height - thumb) * this.scroll / this.scrollMax, 9, thumb, 4).endFill();
     }
 
     /** A kind: itself in its hat, its name, its level and what it does, the next hat; and its next level's price (or MAX). */
@@ -245,18 +267,22 @@ export class CrewPanel extends PIXI.Container {
         }
         const name = text(there ? def.plural.toUpperCase() : '???', 26, there ? 0xffffff : 0x9aa3a8, 0x100e18, 6);
         name.anchor.set(0, 0.5);
-        name.position.set(-ROW.width / 2 + 104, -14);
-        // (Its level and damage; then when its next hat comes.)
+        name.position.set(-ROW.width / 2 + 104, -24);
+        // (Two lines, each short enough to read at a phone's size: its level and damage; then when its next hat comes.)
         const hatNext = nextHatAt(level);
-        const said = !there ? '???'
-            : max ? `LV ${level} · x${short(rankMult(level))} DAMAGE · CROWNED`
-                : level ? `LV ${level} · x${short(rankMult(level))} DAMAGE · ${HAT_NAMES[hatOf(hatNext!) - 1]} AT LV ${hatNext}`
-                    : `NO RANK YET · ${HAT_NAMES[0]} AT LV 1`;
-        const what = plainText(said, 18, level ? 0x7dffa2 : 0xb9c3cc);
-        what.anchor.set(0, 0.5);
-        what.position.set(-ROW.width / 2 + 104, 16);
-        fit(what, ROW.width - 104 - ROW.buy.width - 30);
-        row.addChild(name, what);
+        const [first, second] = !there ? ['???', '']
+            : max ? [`LV ${level} · x${short(rankMult(level))} DAMAGE`, 'CROWNED']
+                : level ? [`LV ${level} · x${short(rankMult(level))} DAMAGE`, `${HAT_NAMES[hatOf(hatNext!) - 1]} AT LV ${hatNext}`]
+                    : ['NO RANK YET', `${HAT_NAMES[0]} AT LV 1`];
+        const room = ROW.width - 104 - ROW.buy.width - 30;
+        const lines = [first, second].map((said, i) => {
+            const line = plainText(said, 21, i === 0 && level ? 0x7dffa2 : 0xd0d8de);
+            line.anchor.set(0, 0.5);
+            line.position.set(-ROW.width / 2 + 104, 6 + i * 25);
+            fit(line, room);
+            return line;
+        });
+        row.addChild(name, ...lines);
         if (!there) return row;
         // The next hat, and its price.
         const buy = new PIXI.Container();
@@ -306,6 +332,6 @@ export class CrewPanel extends PIXI.Container {
         const { width, height, center } = screen;
         this.dim.clear().beginFill(0x070b1c, 0.78).drawRect(full.topLeft.x - 400, full.topLeft.y - 400, full.width + 800, full.height + 800).endFill();
         this.panel.position.set(center.x, center.y + 16);
-        this.panel.scale.set(Math.min(1, (height - 70) / (this.height_ + 40), (width - 30) / PANEL.width));
+        this.panel.scale.set(Math.min(1, (height - 70) / (this.chrome.height + 40), (width - 30) / this.chrome.width));
     }
 }

@@ -23,6 +23,8 @@ export const INTERSTITIALS = { onClose: !CRAZY, onBoss: true };
 
 /** The walls of the game's content (its last unlock: wall 100): how far through it the best wall is, for the platform. */
 const CONTENT_WALLS = 100;
+/** A video's reward is saved this long after it's watched (once its show has given it). */
+const REWARD_SAVE_MS = 2500;
 
 /**
  * The videos: 'on' (rewarded ads work), 'free' (a build without ads, e.g. local: the video's offers are given for nothing),
@@ -31,6 +33,9 @@ const CONTENT_WALLS = 100;
  */
 export type Videos = 'on' | 'free' | 'off';
 let blocked = false;
+
+/** What's been asked of the platform this session (the debug panel's checks: happytime only on a rewind, and so on). */
+export const SDK_CALLS = { happytime: 0, midgame: 0, rewarded: 0 };
 
 const blocks = new Set<Block>();
 let begun = false;
@@ -113,7 +118,14 @@ export const Gameplay = {
         // (A build without ads, e.g. crazygames-no-ads: never one.)
         // (NO ADS, bought: never one either.)
         if (!PlatformHandler.ENABLE_VIDEO_ADS || !interstitialsReady || WallProgress.noAds || blocks.has('purchase') || ads > 0) return;
+        SDK_CALLS.midgame++;
         await ad(() => PlatformHandler.instance.platform.showCommercialBreak(), false);
+    },
+
+    /** A big moment (a rewind): the platform may celebrate it (CrazyGames' happytime; kept rare, as it asks). */
+    happyTime(): void {
+        SDK_CALLS.happytime++;
+        void PlatformHandler.instance.platformIfReady?.happyTime?.();
     },
 
     /** The videos now: on, free (no ads in this build) or off (none to be had). */
@@ -150,9 +162,12 @@ export const Gameplay = {
         }
         videoLoading = true;
         videoNoticeUntil = 0;
+        SDK_CALLS.rewarded++;
         try {
             const watched = await ad(async () => (await PlatformHandler.instance.platform.showRewardedVideo()) !== false, false);
             if (!watched) videoNoticeUntil = Date.now() + 2500;
+            // (A reward had is a milestone: saved as soon as it's been given, which some do after a short show.)
+            else window.setTimeout(() => WallProgress.saveNow(), REWARD_SAVE_MS);
             return watched;
         } finally {
             videoLoading = false;

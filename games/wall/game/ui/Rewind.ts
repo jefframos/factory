@@ -15,11 +15,16 @@ import { MEDAL, REWIND, short, toolAt } from '../data/WallConfig';
 import { WallProgress } from '../data/WallProgress';
 import { Clock } from './Clock';
 import { HudBar } from './HudBar';
-import { fit, flag, frame, ringSprite, sprite, text, write } from './parts';
+import { PanelChrome, fit, flag, frame, ringSprite, sprite, text, write } from './parts';
 import { toolArt } from './Wardrobe';
 
 const BUTTON = { size: 118, icon: 92, pill: 32, below: 24, won: 80 };
-const PANEL = { width: 640, height: 1000 };
+/**
+ * Upright (Android has GO AD-FREE under the rows: room for it there only). Wide, side by side: the medal and what a rewind
+ * gives on the left, what's kept and what's reset on the right (`half` from the middle, `rowsUp`: how much higher the rows
+ * are than upright), the button under both.
+ */
+const PANEL = { width: 640, height: import.meta.env.VITE_PLATFORM === 'android' ? 1000 : 880, wide: { width: 1240, height: 600, half: 300, rowsUp: 370 } };
 const COLORS = { panel: 0x5b2bd0, inner: 0x7a48f0, keep: 0x2fbf5b, lose: 0xe0405a };
 const ITEM = { size: 92, gap: 16 };
 /** Medals won: the big one and the small (sizes), how long it's held up, how many fly at most, how far they scatter. */
@@ -249,6 +254,11 @@ export class RewindPopup extends PIXI.Container {
         return star;
     });
     private body = new PIXI.Container();
+    private readonly chrome = new PanelChrome('REWIND', COLORS.panel, COLORS.inner, () => this.setOpen(false));
+    /** The medal, its light and stars, over the words. */
+    private readonly art = new PIXI.Container();
+    /** Side by side (a wide screen). */
+    private wide = false;
     private readonly adFree = new PIXI.Container();
     private adFreeLeft = 0;
     private bar?: HudBar;
@@ -260,25 +270,9 @@ export class RewindPopup extends PIXI.Container {
         this.dim.eventMode = 'static';
         this.dim.on('pointerdown', (event: PIXI.FederatedPointerEvent) => event.stopPropagation());
         this.dim.on('pointertap', () => this.setOpen(false));
-        const back = frame('CardFrame03_n_Bg', [30, 29, 30, 33], PANEL.width, PANEL.height);
-        back.tint = COLORS.panel;
-        const inner = frame('CardFrame03_n_InnerBg', [18, 18, 18, 18], PANEL.width - 30, PANEL.height - 30);
-        inner.tint = COLORS.inner;
-        back.eventMode = 'static';
-        back.on('pointerdown', (event: PIXI.FederatedPointerEvent) => event.stopPropagation());
-        const top = new PIXI.Container();
-        top.y = -PANEL.height / 2 + 186;
-        top.addChild(this.rays, this.cup, ...this.stars);
-        const ribbon = sprite('Title_Ribbon04_Red', 480);
-        ribbon.y = -PANEL.height / 2 + 4;
-        const title = text('REWIND', 50, 0xffffff, 0x5c0f16, 9);
-        title.y = -PANEL.height / 2 - 8;
-        const close = sprite('Icon_Close02', 52);
-        close.position.set(PANEL.width / 2 - 50, -PANEL.height / 2 + 52);
-        close.eventMode = 'static';
-        close.cursor = 'pointer';
-        close.on('pointerdown', (event: PIXI.FederatedPointerEvent) => event.stopPropagation());
-        close.on('pointertap', () => this.setOpen(false));
+        this.art.y = 186;
+        this.art.addChild(this.rays, this.cup, ...this.stars);
+        this.chrome.header.addChild(this.art);
         const adFreeBack = frame('Button01_s_Green', [28, 31, 28, 60], 430, 72, 0.85);
         const adIcon = sprite('ItemIcon_Video', 50);
         adIcon.x = -160;
@@ -307,7 +301,7 @@ export class RewindPopup extends PIXI.Container {
             this.setOpen(false, false);
             this.onShop();
         });
-        this.panel.addChild(back, inner, top, this.body, ribbon, title, close, this.adFree);
+        this.panel.addChild(this.chrome.under, this.body, this.chrome.over, this.adFree);
         this.addChild(this.dim, this.panel);
     }
 
@@ -338,19 +332,27 @@ export class RewindPopup extends PIXI.Container {
     private build(): void {
         this.body.destroy({ children: true });
         this.body = new PIXI.Container();
-        this.panel.addChildAt(this.body, 3);
-        const add = (child: PIXI.Container, x: number, y: number) => {
-            child.position.set(x, y);
+        this.panel.addChildAt(this.body, 1);
+        const screen = Game.safeScreenData ?? Game.overlayScreenData;
+        this.wide = !!screen && screen.width > screen.height * 1.15;
+        const { wide } = this;
+        const size = wide ? PANEL.wide : PANEL;
+        this.chrome.resize(size.width, size.height);
+        this.art.x = wide ? -PANEL.wide.half : 0;
+        // (Wide: the medal's side to the left, the rows to the right and up; the button under both, at the foot.)
+        const top = -size.height / 2;
+        const add = (child: PIXI.Container, x: number, y: number, side: 'left' | 'right' | 'foot' = 'left') => {
+            const shift = !wide || side === 'foot' ? { x: 0, y: 0 } : side === 'left' ? { x: -PANEL.wide.half, y: 0 } : { x: PANEL.wide.half, y: -PANEL.wide.rowsUp };
+            child.position.set(x + shift.x, y + shift.y);
             this.body.addChild(child);
             return child;
         };
-        const top = -PANEL.height / 2;
         const can = WallProgress.canRewind;
         // What it does, in one line; and the numbers.
         const trade = WallProgress.runMedals > 0 ? `CASH IN ${short(WallProgress.runMedals)} MEDALS!` : 'WIN MEDALS!';
         add(text(trade, 38, 0xffffff, 0x2a0f5c, 8), 0, top + 304);
         add(text(`+${Math.round(REWIND.perMedal * 100)}% DAMAGE EACH, FOREVER`, 28, 0xffe14a, 0x2a0f5c, 7), 0, top + 347);
-        add(text('YOU START AGAIN AT WALL 1', 22, 0xe6d6ff, 0x2a0f5c, 5), 0, top + 380);
+        add(text('YOU START AGAIN AT WALL 1', 26, 0xe6d6ff, 0x2a0f5c, 6), 0, top + 382);
         const now = text(`x${short(WallProgress.medalMult)}`, 46, 0xd9c8ff, 0x2a0f5c, 8);
         const then = text(`x${short(Math.max(WallProgress.multAfterRewind, WallProgress.medalMult))}`, 78, 0xffe14a, 0x7a3a00, 12);
         const arrow = sprite('Icon_Arrow_Next1', 46);
@@ -366,7 +368,8 @@ export class RewindPopup extends PIXI.Container {
             const strip = frame('BasicFrame_Round12', [12, 12, 12, 12], PANEL.width - 70, 150);
             strip.tint = 0x2a0f5c;
             strip.alpha = 0.45;
-            strip.y += y;
+            strip.position.x += wide ? PANEL.wide.half : 0;
+            strip.y += y - (wide ? PANEL.wide.rowsUp : 0);
             this.body.addChild(strip);
             const label = text(title, 27, color, 0x1a0838, 6);
             label.anchor.set(0, 0.5);
@@ -374,14 +377,14 @@ export class RewindPopup extends PIXI.Container {
             const step = ITEM.size + (items.length > 3 ? 6 : ITEM.gap);
             const left = -PANEL.width / 2 + 52;
             fit(label, Math.min(150, PANEL.width / 2 - 92 - (items.length - 1) * step - ITEM.size / 2 - 12 - left));
-            add(label, left, y);
+            add(label, left, y, 'right');
             items.forEach(([art, name], i) => {
                 const x = PANEL.width / 2 - 92 - (items.length - 1 - i) * step;
-                add(frameAt('ItemFrame02_Single_' + (color === COLORS.keep ? 'Green' : 'Gray'), ITEM.size), x, y - 14);
-                add(art, x, y - 16);
-                const words = text(name, 20, 0xffffff, 0x1a0838, 5);
+                add(frameAt('ItemFrame02_Single_' + (color === COLORS.keep ? 'Green' : 'Gray'), ITEM.size), x, y - 14, 'right');
+                add(art, x, y - 16, 'right');
+                const words = text(name, 23, 0xffffff, 0x1a0838, 5);
                 fit(words, ITEM.size + (items.length > 3 ? 2 : 12));
-                add(words, x, y + 48);
+                add(words, x, y + 48, 'right');
             });
         };
         const picto = sprite('PictoIcon_Clothes', 62);
@@ -403,14 +406,14 @@ export class RewindPopup extends PIXI.Container {
                 this.setOpen(false);
                 this.onRewind();
             });
-            add(button, 0, PANEL.height / 2 - 6);
+            add(button, 0, size.height / 2 - 6, 'foot');
             gsap.to(button.scale, { x: 1.06, y: 1.06, duration: 0.5, yoyo: true, repeat: -1, ease: 'sine.inOut' });
             return;
         }
         this.bar = new HudBar(420, 52, 0xb06bff);
-        add(this.bar, -210, PANEL.height / 2 - 8);
+        add(this.bar, -210, size.height / 2 - 8, 'foot');
         this.bar.setShare(rewindShare(1));
-        add(text(`READY AT WALL ${REWIND.wall}`, 27, 0xffffff, 0x2a0f5c, 6), 0, PANEL.height / 2 - 10);
+        add(text(`READY AT WALL ${REWIND.wall}`, 27, 0xffffff, 0x2a0f5c, 6), 0, size.height / 2 - 10, 'foot');
     }
 
     public update(delta: number): void {
@@ -436,7 +439,7 @@ export class RewindPopup extends PIXI.Container {
         this.dim.clear().beginFill(0x0c0618, 0.78).drawRect(topLeft.x - 400, topLeft.y - 400, width + 800, height + 800).endFill();
         this.panel.position.set(center.x, center.y + 6);
         // (Its ribbon over its top, its button over its foot.)
-        this.panel.scale.set(Math.min(1, (height - 60) / (PANEL.height + 150), (width - 30) / PANEL.width));
+        this.panel.scale.set(Math.min(1, (height - 60) / (this.chrome.height + 150), (width - 30) / this.chrome.width));
     }
 }
 

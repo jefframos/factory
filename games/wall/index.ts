@@ -27,6 +27,14 @@ type PlatformConfigEntry = { gameId?: string; enableAds?: boolean; folderPath?: 
 const FONTS = ['Baloo2-ExtraBold'];
 /** The longest the loading screen waits for the hands (the wall's there without them). */
 const MAX_SCENE_WAIT_MS = 8000;
+/**
+ * Landscape, the HUD's design is as tall as makes it this big on screen (`scale`: a design pixel, CSS pixels), from `least`
+ * to `most` (upright's 1080): a Chromebook's 420 px or a phone's 290 are drawn bigger (not 1080 squeezed in), and the
+ * layout spreads over the width that's then left (WallHud, Tray: their wide layout).
+ */
+const LANDSCAPE = { scale: 0.6, least: 600, most: 1080 };
+/** The 3D's pixel ratio is never lowered under this for speed (CSS pixel: 1). */
+const MIN_3D_RATIO = 0.9;
 
 export default class WallGame extends Game {
     private gameContainer = new PIXI.Container();
@@ -78,6 +86,8 @@ export default class WallGame extends Game {
             SetupThree.OPAQUE = true;
             if (phone) CheapLights.install();
             SetupThree.adaptive ??= new AdaptiveResolution(phone ? PHONE_START : 0);
+            // (Never under this pixel ratio for a slow device: lower, a 1x screen's wall and numbers blur past reading.)
+            SetupThree.MIN_ADAPTIVE_RATIO = MIN_3D_RATIO;
             const scene = this.sceneManager.register<WallScene>('wall', WallScene, this);
             this.sceneManager.changeScene('wall');
             this.sceneManager.resize();
@@ -87,6 +97,8 @@ export default class WallGame extends Game {
             Gameplay.report();
             void Gameplay.checkAds();
             this.loaderScene.hide();
+            // (The frames the loading slowed don't count against the device.)
+            SetupThree.adaptive?.restart();
             WallAnalytics.loaded(performance.now() / 1000);
             // The sounds, behind it.
             WallAudio.loadInBackground();
@@ -104,6 +116,9 @@ export default class WallGame extends Game {
     }
 
     protected override onResize(): void {
+        // (Landscape: a shorter design, so a short window draws the HUD bigger; see LANDSCAPE.)
+        const { innerWidth: width, innerHeight: height } = window;
+        Game.DESIGN_HEIGHT = width > height ? Math.round(Math.max(LANDSCAPE.least, Math.min(LANDSCAPE.most, height / LANDSCAPE.scale))) : LANDSCAPE.most;
         super.onResize();
         this.sceneManager?.resize();
     }

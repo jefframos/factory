@@ -1,8 +1,10 @@
 // Floater.ts
 //
-// What drifts across the wall now and then while playing (`floating` in ui/wall.json): a bundle of bills (free cash), a golden
-// chest (a lot of it, for a video), a bolt (a frenzy); and, back after a while away, what the crew earned again for a video.
-// Tapped, it's had; left, it floats off. Nothing stops for it.
+// What comes now and then while playing (`floating` in ui/wall.json): a bundle of bills (free cash) and a bolt (a frenzy) drift
+// across the wall; a golden chest (a lot of cash) and, back after a while away, what the crew earned again are for a video,
+// and those never go over the wall (a tap meant for it mustn't start an ad): they wait in the HUD's offer slot (the look
+// offer's, when it's free), and a tap opens a window saying what the video gives, with CLOSE (the bubble goes) and CLAIM.
+// Tapped, it's had; left, it floats off (or fades from its slot). Nothing stops for it.
 
 import * as PIXI from 'pixi.js';
 import { bakedIcon } from 'core/ui/BakedIcon';
@@ -47,7 +49,18 @@ export interface FloaterActions {
     /** What's under it now. */
     words(kind: FloaterKind): string;
     taken(kind: FloaterKind, at: PIXI.Point): void;
+    /** Where a video's bubble waits on the HUD (its middle, and how big that slot is); null while it's taken. */
+    slot(): { x: number; y: number; scale: number } | null;
+    /** A video's bubble tapped: the window that offers it; `claim` watches the video, `close` lets it go. */
+    offer(kind: FloaterKind, claim: () => void, close: () => void): void;
 }
+
+/** The picture of a kind (for the window that offers it). */
+export const floaterIcon = (kind: FloaterKind): string => LOOKS[kind].icon;
+/** A video's bubble in the HUD's slot is this much of the slot's size. */
+const DOCKED = 1.3;
+/** No slot free for a video's bubble: looked at again after this long (seconds). */
+const SLOT_RETRY = 2;
 
 export class Floater extends PIXI.Container {
     private readonly body = new PIXI.Container();
@@ -66,6 +79,8 @@ export class Floater extends PIXI.Container {
     private side = 1;
     private count = 0;
     private busy = false;
+    /** A video's bubble, in the HUD's slot (not drifting over the wall). */
+    public docked = false;
 
     public constructor(private readonly actions: FloaterActions) {
         super();
@@ -95,7 +110,10 @@ export class Floater extends PIXI.Container {
             // (No videos to be had: one that's only for a video comes as plain cash.)
             if (this.timer <= 0) {
                 const wanted = this.next ?? this.pick();
-                this.appear(LOOKS[wanted].video && Gameplay.videos === 'off' ? 'cash' : wanted);
+                const kind = LOOKS[wanted].video && Gameplay.videos === 'off' ? 'cash' : wanted;
+                // (A video's waits for the HUD's slot to be free.)
+                if (LOOKS[kind].video && !this.actions.slot()) this.timer = SLOT_RETRY;
+                else this.appear(kind);
             }
             return;
         }
@@ -106,7 +124,7 @@ export class Floater extends PIXI.Container {
             this.leave();
             return;
         }
-        this.place();
+        if (!this.place()) return;
         this.rays.rotation = this.clock * 0.6;
         this.glow.alpha = 0.5 + 0.2 * Math.sin(this.clock * 5);
         this.body.rotation = Math.sin(this.clock * 2.4) * 0.1;
@@ -114,6 +132,7 @@ export class Floater extends PIXI.Container {
         // (Springs up, then breathes.)
         const t = Math.min(1, this.clock / FADE) - 1;
         this.body.scale.set((1 + t * t * (2.7 * t + 1.7)) * (1 + 0.05 * Math.sin(this.clock * 6)));
+        if (this.docked) this.body.rotation *= 0.5;
         write(this.label, this.actions.words(this.kind));
         this.video.x = -this.label.width / 2 - 7;
     }
@@ -131,6 +150,7 @@ export class Floater extends PIXI.Container {
         this.next = undefined;
         this.clock = 0;
         this.stays = FLOATING.stays[kind];
+        this.docked = !!LOOKS[kind].video;
         this.side = -this.side;
         this.dress(LOOKS[kind]);
         WallAnalytics.floater(kind, 'visible');
@@ -158,17 +178,31 @@ export class Floater extends PIXI.Container {
         this.label.x = this.video.visible ? 14 : 0;
     }
 
-    private place(): void {
+    /** Where it is now: drifting, or in the HUD's slot (false: the slot's gone, and so is it). */
+    private place(): boolean {
+        if (this.docked) {
+            const slot = this.actions.slot();
+            if (!slot) {
+                this.leave();
+                return false;
+            }
+            this.position.set(slot.x, slot.y);
+            this.scale.set(slot.scale * DOCKED);
+            return true;
+        }
+        this.scale.set(1);
         const screen = Game.overlayScreenData;
-        if (!screen) return;
+        if (!screen) return true;
         const half = screen.width > screen.height * 1.15 ? PATH.wideHalf : PATH.half;
         const through = this.clock / this.stays;
         const bob = Math.sin(through * Math.PI * 2 * PATH.waves) * PATH.bob;
         this.position.set(screen.center.x + this.side * half * (through * 2 - 1), screen.topLeft.y + screen.height * PATH.down + bob);
+        return true;
     }
 
     private leave(): void {
         this.kind = undefined;
+        this.docked = false;
         this.visible = false;
         const [least, most] = FLOATING.every;
         this.timer = least + Math.random() * (most - least);
@@ -179,16 +213,31 @@ export class Floater extends PIXI.Container {
         if (!kind || !this.visible || this.busy) return;
         WallAnalytics.floater(kind, 'interact');
         if (LOOKS[kind].video) {
+            // (It waits, still, while the window's up.)
             this.busy = true;
-            const watched = await Gameplay.watchVideo();
-            this.busy = false;
-            if (this.destroyed) return;
-            if (!watched) {
-                WallAnalytics.floater(kind, 'no-video');
-                WallAudio.play('error');
-                return;
-            }
+            this.actions.offer(kind, () => void this.watch(kind), () => {
+                this.busy = false;
+                this.leave();
+            });
+            return;
         }
+        this.give(kind);
+    }
+
+    /** CLAIM: the video, and what it gives if it was watched. */
+    private async watch(kind: FloaterKind): Promise<void> {
+        const watched = await Gameplay.watchVideo();
+        this.busy = false;
+        if (this.destroyed) return;
+        if (!watched) {
+            WallAnalytics.floater(kind, 'no-video');
+            WallAudio.play('error');
+            return;
+        }
+        this.give(kind);
+    }
+
+    private give(kind: FloaterKind): void {
         const at = new PIXI.Point(this.x, this.y);
         this.leave();
         WallAudio.play('claim', 0.5, 1.35);
