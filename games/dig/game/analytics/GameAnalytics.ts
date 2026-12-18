@@ -228,6 +228,10 @@ export const GameAnalytics = {
     skinOffer(who: string, kind: string, id: string, action: 'visible' | 'interact' | 'gift' | 'unlocked' | 'no-video'): void {
         send('skin-offer', who === 'tractor' ? `tractor-${kind}-${id}` : lookId(kind, id), action);
     },
+    /** The cash card (x2 a level's or a task's cash, a bag of cash) for a video. */
+    cashOffer(kind: string, action: 'visible' | 'interact' | 'given' | 'no-video'): void {
+        send('cash-offer', kind, action);
+    },
 
     backpackBought(level: number, capacity: number): void {
         send('upgrade', `bag-${pad(level)}-${capacity}`, 'complete');

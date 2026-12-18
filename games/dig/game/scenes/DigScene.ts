@@ -37,6 +37,7 @@ import { Portal } from '../world/Portal';
 import { shortMoney } from '../utils/Numbers';
 import { UpgradePads } from '../world/UpgradePads';
 import { CosmeticOffer, COSMETIC_OFFER_SIZE } from '../ui/CosmeticOffer';
+import { CashOffer, CashKind } from '../ui/CashOffer';
 import { watchRewardedVideo } from '../ads/RewardedVideo';
 import { Guide } from '../world/Guide';
 import { RelicHunt } from '../world/RelicHunt';
@@ -127,13 +128,6 @@ function cameraOffset(camera: THREE.PerspectiveCamera): THREE.Vector3 {
 const MAX_FRAME_SEC = 0.1;
 /** Footsteps sound this often (world units walked). */
 const STEP_DISTANCE = 0.9;
-/** Commercial breaks (after a BUY tap only): at most one this often, and none this soon after the session starts. */
-/** A level's interstitial: this long after its fanfare (s). */
-/** After a level / a new zone / an achievement paid: the wait (s) before its interstitial, so the moment plays first. */
-const DIG_AD_PAUSE = { levelDelay: 1.6, zoneDelay: 1.6, taskDelay: 1.8 };
-const AD_BREAK_COOLDOWN_MS = 3 * 60 * 1000;
-/** Wait after the BUY tap, so the purchase's fanfare plays before the break. */
-const AD_BREAK_DELAY_MS = 900;
 /** Tries at digging with a full backpack before the guide's arrows lead back to the ATM. */
 const FULL_PUSHES_TO_GUIDE = 2;
 /** The move hint goes once the miner has walked this far. */
@@ -151,6 +145,11 @@ const RIDE_COMBO_STEP = 200;
 const VIEW = { perDistance: 1.9, more: 6 };
 /** A cosmetic's card (seconds of play): the first this soon after the first bigger bag; it stays, then the next waits. */
 const SKIN_OFFER = { first: 15, stays: 28, wait: 40, right: 24, y: 0.42 };
+/**
+ * The cash card (seconds of play), on the left under the lucky wheel (DigHud.sideLayout): x2 a level-up's or a task's cash, staying
+ * `stays`, from `wait` after the last double; a bag of cash `bagFirst` into play and every `bagEvery` after, staying `bagStays`.
+ */
+const CASH_OFFER = { stays: 14, wait: 20, bagFirst: 75, bagEvery: 100, bagStays: 22 };
 /** Embers over the lava near the miner: one tried every so often, within this many blocks. */
 const EMBER = { every: 0.07, range: 13, colors: [0xff7a2e, 0xffc04a, 0xff4a1e] };
 /** Driving (or walking) through lava smokes this often. */
@@ -245,15 +244,19 @@ export default class DigScene extends ThreeScene {
     private currentZone = 0;
     /** The wheel of fortune (its button and window), once its art's in. */
     private wheel?: DigWheel;
+    /** A menu's window was open last frame (its opening: an interstitial). */
+    private lastMenu = false;
     /** A window was open last frame (its closing: an interstitial). */
     private lastWindow = false;
     private platformPaused = false;
     /** On the way to another mine (the screen is fading): the miner stays still. */
     private leaving = false;
-    /** A commercial break is on its way or playing (adBreakAfterBuy). */
-    private adBreakRunning = false;
-    /** When the last commercial break ended (or the session started): the cooldown counts from here. */
-    private lastAdBreak = performance.now();
+    /** Cash for a video (CashOffer): the card, how long the shown one has left, the next bag's wait, a video playing. */
+    private cashOffer!: CashOffer;
+    private cashLeft = 0;
+    private bagTimer = CASH_OFFER.bagFirst;
+    private doubleWait = 0;
+    private cashBusy = false;
     /** A phone sale's rewarded video is playing. */
     private phoneBusy = false;
     private tractorOfferOpen = false;
@@ -313,6 +316,9 @@ export default class DigScene extends ThreeScene {
         this.skinOffer = new CosmeticOffer(() => void this.takeSkinOffer());
         // Behind the HUD (its panels open over it).
         this.game.uiLayer.addChildAt(this.skinOffer, this.game.uiLayer.getChildIndex(this.hud));
+        this.cashOffer = new CashOffer(() => void this.takeCashOffer());
+        this.placeCashOffer();
+        this.game.uiLayer.addChildAt(this.cashOffer, this.game.uiLayer.getChildIndex(this.hud));
         DigProgress.levelUpListeners.push(this.onLevelUp);
         // The wheel of fortune (its art first): its button on the right, its window over everything.
         void Promise.all([LuckyWheel.load(), RewardChest.load()]).then(() => {
@@ -537,11 +543,6 @@ export default class DigScene extends ThreeScene {
             DigProgress.addXp(DIG.levels.xp.zone * zone);
             this.hud.say(t('newZone', { name }), 0x8fe3ff);
             DigAudio.play('quest');
-            // (A new zone: a natural pause, an interstitial once it's been said.)
-            const id = DIG.zones[zone].id;
-            gsap.delayedCall(DIG_AD_PAUSE.zoneDelay, () => {
-                if (!this.sceneDestroyed && DigProgress.tutorialOver && !this.hud.busy) void Interstitial.show('area', id);
-            });
         } else {
             this.hud.say(name, 0xd8e6f0);
         }
@@ -554,12 +555,14 @@ export default class DigScene extends ThreeScene {
         panel.monitor('Tool', () => DigProgress.tool.name);
         panel.monitor('Zone', () => DIG.zones[this.currentZone].name);
         panel.toggle(INTERSTITIAL, 'on', { label: 'Interstitials' });
+        panel.toggle(INTERSTITIAL, 'onOpen', { label: 'Interstitial: a menu window opened' });
         panel.toggle(INTERSTITIAL, 'onClose', { label: 'Interstitial: a window closed' });
-        panel.toggle(INTERSTITIAL, 'onLevel', { label: 'Interstitial: a level reached' });
-        panel.toggle(INTERSTITIAL, 'onArea', { label: 'Interstitial: a new zone reached' });
-        panel.toggle(INTERSTITIAL, 'onTask', { label: 'Interstitial: an achievement done' });
         panel.toggle(REWARDED_BOOSTS, 'on', { label: 'Power-ups: a level for a video (no cash)' });
-        panel.toggle(INTERSTITIAL, 'onBuy', { label: 'Interstitial: after a buy (old, 3 min apart)' });
+        panel.button('CASH CARD: x2 LEVEL', () => this.offerCash('level', DigProgress.cashBag));
+        panel.button('CASH CARD: BAG', () => {
+            this.cashOffer.hide();
+            this.bagTimer = 0;
+        });
         panel.monitor('Interstitials asked', () => Interstitial.asked);
         panel.toggle(DIG_WHEEL, 'on', { label: 'Lucky wheel' });
         panel.slider(DIG_WHEEL, 'fromLevel', 1, 20, 1, 'Lucky wheel from player level');
@@ -640,6 +643,7 @@ export default class DigScene extends ThreeScene {
         this.pads.update(delta, this.player.transform.position);
         this.updateLava(delta);
         this.updateSkinOffer(delta);
+        this.updateCashOffer(delta);
         this.hud.tick();
         this.wheel?.tick(delta);
         this.updateInterstitials();
@@ -652,7 +656,7 @@ export default class DigScene extends ThreeScene {
         this.treasureBeacons.focus = this.relicHunt.targetCell;
         this.treasureBeacons.update(delta, this.player.transform.position);
         if (PlatformHandler.ENABLE_VIDEO_ADS) this.powerChests.update(this.player.transform.position, Gameplay.active && !this.tractorOfferOpen
-            && !this.phoneBusy && !this.adBreakRunning && this.hud.canOfferTractor);
+            && !this.phoneBusy && this.hud.canOfferTractor);
         this.updateTractorBadge();
         this.updatePowerSurge(delta);
         this.terrain.viewRange = cameraOffset(this.threeCamera).length() * VIEW.perDistance + VIEW.more;
@@ -804,7 +808,6 @@ export default class DigScene extends ThreeScene {
     private createHud(): DigHud {
         const hud = new DigHud(() => {
             this.mining.toolChanged();
-            void this.adBreakAfterBuy();
         }, () => void this.sellByPhone(), () => this.player.applyLook(DigProgress.look), () => this.rebirth(), (index) => this.travelTo(index));
         this.game.uiLayer.addChild(hud);
         return hud;
@@ -819,6 +822,8 @@ export default class DigScene extends ThreeScene {
         this.hud.destroy();
         this.hud = this.createHud();
         this.game.uiLayer.addChildAt(this.skinOffer, this.game.uiLayer.getChildIndex(this.hud));
+        this.game.uiLayer.addChildAt(this.cashOffer, this.game.uiLayer.getChildIndex(this.hud));
+        this.placeCashOffer();
         this.hud.openLanguage();
         if (this.moveHintActive) this.hud.moveHint.show();
         this.hub.relabel();
@@ -966,31 +971,6 @@ export default class DigScene extends ThreeScene {
         window.setTimeout(() => DigScene.restart?.(title, names.theme(theme.name), apply), 0);
     }
 
-    /**
-     * The platform's commercial break, only ever right after the player taps BUY on an upgrade (a natural pause, and
-     * an input of theirs — never on walking somewhere): not during the tutorial (until the first animal's called),
-     * at most once every AD_BREAK_COOLDOWN_MS (counted from the session start too), and a beat after the tap so the
-     * "UPGRADED!" fanfare lands first. Gameplay stops for it; the miner's next move starts it again.
-     */
-    private async adBreakAfterBuy(): Promise<void> {
-        const now = performance.now();
-        if (!INTERSTITIAL.onBuy || this.adBreakRunning || this.tractorOfferOpen || !DigProgress.tutorialOver || now - this.lastAdBreak < AD_BREAK_COOLDOWN_MS) return;
-        this.adBreakRunning = true;
-        this.lastAdBreak = now;
-        await new Promise((resolve) => window.setTimeout(resolve, AD_BREAK_DELAY_MS));
-        if (this.sceneDestroyed) return;
-        GameAnalytics.adBreak('start');
-        try {
-            Gameplay.stop();
-            await PlatformHandler.instance.platformIfReady?.showCommercialBreak();
-        } catch (error) {
-            console.warn('[DigScene] Commercial break failed', error);
-        }
-        this.lastAdBreak = performance.now();
-        this.adBreakRunning = false;
-        if (!this.sceneDestroyed) GameAnalytics.adBreak('complete');
-    }
-
     /** Something out of the bag flies onto a pad's stand (money, once the bag's empty). */
     private pour(to: THREE.Vector3): void {
         const id = Object.keys(DigProgress.backpack).find((key) => DigProgress.backpack[key] > 0);
@@ -1042,11 +1022,20 @@ export default class DigScene extends ThreeScene {
         }
     }
 
-    /** A window closed (the shop's, the wardrobe, the mines, the wheel, the tractor's offer...): an interstitial. */
+    /**
+     * A window closed (the shop's, the wardrobe, the mines, the wheel, the tractor's offer...): an interstitial. And one as a
+     * menu's window opens from its button (the HUD's menus, the wheel), play stopped for it: never one that pops up by itself,
+     * nor a station's panel walked off (hud.modalOpen leaves those out: the miner's moving again).
+     */
     private updateInterstitials(): void {
-        const open = this.hud.busy || this.tractorOfferOpen || !!this.wheel?.open;
-        if (this.lastWindow && !open && DigProgress.tutorialOver) void Interstitial.show('close', 'window');
+        const open = this.hud.modalOpen || this.tractorOfferOpen || !!this.wheel?.open;
+        const menu = this.hud.menuOpen || !!this.wheel?.open;
+        if (DigProgress.tutorialOver) {
+            if (menu && !this.lastMenu) void Interstitial.show('open', 'menu');
+            else if (this.lastWindow && !open) void Interstitial.show('close', 'window');
+        }
         this.lastWindow = open;
+        this.lastMenu = menu;
     }
 
     /** A new level: said big, with what it pays. */
@@ -1057,10 +1046,8 @@ export default class DigScene extends ThreeScene {
         DigAudio.play('quest');
         const text = t('levelUp', { level });
         this.hud.say(`${text}  +${shortMoney(cash)}`, 0xffe27a);
-        // (A natural pause: an interstitial once the level's had its moment.)
-        gsap.delayedCall(DIG_AD_PAUSE.levelDelay, () => {
-            if (!this.sceneDestroyed && DigProgress.tutorialOver) void Interstitial.show('level', `${level}`);
-        });
+        // (Its cash again for a video, on the cash card: no ad of the game's own in the middle of play.)
+        this.offerCash('level', cash);
         const at = this.player.transform.position.clone();
         this.effects.floatText(at.clone().setY(3), text, '#ffe27a');
         this.burst(at.setY(0.6));
@@ -1093,12 +1080,8 @@ export default class DigScene extends ThreeScene {
         if (this.achievementsIn <= 0 && !this.hud.busy && !this.leaving && DigProgress.tutorialOver) {
             this.achievementsIn = ACHIEVEMENTS_SEC;
             const done = this.hud.payAchievements();
-            // (A task done and paid: an interstitial once the cash has flown in.)
-            if (done) {
-                gsap.delayedCall(DIG_AD_PAUSE.taskDelay, () => {
-                    if (!this.sceneDestroyed && !this.hud.busy) void Interstitial.show('task', done);
-                });
-            }
+            // (A task done and paid: its cash again for a video, on the cash card.)
+            if (done) this.offerCash('task', this.hud.lastPaid);
         }
         const card = this.skinOffer;
         const { offered } = card;
@@ -1119,6 +1102,63 @@ export default class DigScene extends ThreeScene {
         if (!next) return;
         card.offer(next);
         GameAnalytics.skinOffer(next.who, next.kind, next.item.id, 'visible');
+    }
+
+    /** x2 a level's or a task's cash, offered on the cash card (not during the tutorial, nor too soon after the last). */
+    private offerCash(kind: CashKind, amount: number): void {
+        if (amount <= 0 || this.cashBusy || !DigProgress.tutorialOver || this.doubleWait > 0) return;
+        this.cashOffer.offer(kind, amount);
+        this.cashLeft = kind === 'bag' ? CASH_OFFER.bagStays : CASH_OFFER.stays;
+        if (kind !== 'bag') this.doubleWait = CASH_OFFER.wait;
+        GameAnalytics.cashOffer(kind, 'visible');
+    }
+
+    /** The cash card's time (it goes by itself), and the bag of cash now and then while digging. */
+    private updateCashOffer(delta: number): void {
+        this.placeCashOffer();
+        if (this.cashBusy || this.hud.busy || !Gameplay.active) return;
+        this.doubleWait = Math.max(0, this.doubleWait - delta);
+        if (this.cashOffer.offered) {
+            this.cashLeft -= delta;
+            if (this.cashLeft <= 0) this.cashOffer.hide();
+            return;
+        }
+        if (!DigProgress.tutorialOver || PowerSurge.active) return;
+        this.bagTimer -= delta;
+        if (this.bagTimer > 0) return;
+        this.bagTimer = CASH_OFFER.bagEvery;
+        this.cashOffer.offer('bag', DigProgress.cashBag);
+        this.cashLeft = CASH_OFFER.bagStays;
+        GameAnalytics.cashOffer('bag', 'visible');
+    }
+
+    /** The cash card in the HUD's left column, under the lucky wheel and its chest (the HUD keeps them apart). */
+    private placeCashOffer(): void {
+        const reach = CashOffer.reach;
+        this.hud.setSideCard(reach.width, reach.above, reach.below);
+        const spot = this.hud.cardSpot();
+        if (!spot) return;
+        this.cashOffer.position.set(spot.x, spot.y);
+        this.cashOffer.fit(spot.scale);
+    }
+
+    /** The cash card tapped: its video, then the cash flies in from it. */
+    private async takeCashOffer(): Promise<void> {
+        const offered = this.cashOffer.offered;
+        if (!offered || this.cashBusy) return;
+        this.cashBusy = true;
+        GameAnalytics.cashOffer(offered.kind, 'interact');
+        const watched = await watchRewardedVideo(`cash ${offered.kind}`);
+        this.cashBusy = false;
+        if (this.sceneDestroyed) return;
+        GameAnalytics.cashOffer(offered.kind, watched ? 'given' : 'no-video');
+        if (!watched) {
+            this.hud.say(t('noVideo'), 0xff9a8a);
+            return;
+        }
+        this.hud.giveCash(offered.amount, this.cashOffer.getGlobalPosition());
+        this.cashOffer.hide();
+        DigAudio.play('buyFanfare');
     }
 
     /** The offered one tapped: its video (none for the gift), then it's theirs, and on. */
@@ -1288,6 +1328,7 @@ export default class DigScene extends ThreeScene {
         this.hud?.reposition();
         this.map?.reposition();
         const screen = Game.overlayScreenData;
+        if (this.cashOffer) this.placeCashOffer();
         if (screen) this.skinOffer?.position.set(screen.topLeft.x + screen.width - SKIN_OFFER.right - COSMETIC_OFFER_SIZE.width / 2, screen.topLeft.y + screen.height * SKIN_OFFER.y + COSMETIC_OFFER_SIZE.height / 2);
         if (this.mapButton && screen) {
             // Under the mute button (top-left corner).
@@ -1328,7 +1369,7 @@ export default class DigScene extends ThreeScene {
         const position = this.player.transform.position;
         const moved = Math.hypot(position.x - this.gameplayLast.x, position.z - this.gameplayLast.z) > 0.02;
         this.gameplayLast.copy(position);
-        if (moved && Gameplay.started && !Gameplay.active && !this.tractorOfferOpen && !this.phoneBusy && !this.adBreakRunning) Gameplay.start();
+        if (moved && Gameplay.started && !Gameplay.active && !this.tractorOfferOpen && !this.phoneBusy && !this.cashBusy) Gameplay.start();
     }
 
     public destroy(): void {
@@ -1344,6 +1385,7 @@ export default class DigScene extends ThreeScene {
         const listener = DigProgress.levelUpListeners.indexOf(this.onLevelUp);
         if (listener >= 0) DigProgress.levelUpListeners.splice(listener, 1);
         this.skinOffer?.destroy();
+        this.cashOffer?.destroy();
         this.pads?.destroy();
         this.backpack?.destroy();
         this.crew?.destroy();

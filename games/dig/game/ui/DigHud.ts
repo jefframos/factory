@@ -79,8 +79,11 @@ const PHONE = { width: 112, height: 116, shine: 180 };
 const PHONE_TOOL_LEVEL = 2;
 /** The stickers at the bottom left (POWER-UPS, the tractor), and the tractor's, this long after its first one's bought. */
 const STICKER = { size: 92, gap: 16, margin: 24 };
-/** The lucky wheel and chest's column (sideSpot): from this far under the top, kept this far off the stickers, off the left edge. */
-const SIDE = { top: 170, gap: 18, margin: 20 };
+/**
+ * The lucky wheel, chest and cash card's column (sideLayout): from this far under the top, kept this far off the stickers, off
+ * the left edge; the cash card shrinks to `minCard` at most before it moves to the column next to the stickers.
+ */
+const SIDE = { top: 170, gap: 18, margin: 20, minCard: 0.7 };
 /** On a screen narrower than this the level goes under the corners, not between them. */
 const WIDE = 900;
 /** The rebirth's confirmation. */
@@ -482,7 +485,9 @@ export class DigHud extends PIXI.Container {
         this.corner.addChild(this.achievementsButton);
     }
 
-    /** Achievements reached: paid at once, their cash flying off the memo pad, and said. */
+    /** The cash the last payAchievements() paid (the scene's x2 offer). */
+    public lastPaid = 0;
+
     /** Pays every achievement reached; returns the first one's id (for the scene's interstitial), or '' when none was. */
     public payAchievements(): string {
         let reward = 0;
@@ -502,6 +507,7 @@ export class DigHud extends PIXI.Container {
                 again = true;
             }
         }
+        this.lastPaid = reward;
         if (reward <= 0) return done;
         this.holdSale(reward, 0);
         DigAudio.play('buyCash');
@@ -560,11 +566,24 @@ export class DigHud extends PIXI.Container {
     }
 
     /** A panel opened from the HUD is up. */
+    /** A menu's window is up (opened from its HUD button): the scene's interstitial as it opens. */
+    public get menuOpen(): boolean {
+        return this.overlayOpen;
+    }
+
     private get overlayOpen(): boolean {
         return this.achievements.visible || this.language.visible || this.mines.visible || this.panel.visible || this.perks.visible || this.tractorPanel.visible || this.wardrobe.visible;
     }
 
     /** Any panel at all is up (nothing's offered meanwhile). */
+    /**
+     * A window the player opened or must answer is up (a menu's, the rebirth or tractor's confirm): not a station's panel,
+     * which opens and closes as the miner walks on and off it (its closing is play going on, no place for an interstitial).
+     */
+    public get modalOpen(): boolean {
+        return this.overlayOpen || this.rebirthConfirm.visible || this.tractorConfirm.visible;
+    }
+
     public get busy(): boolean {
         return this.station === 'collection' || this.overlayOpen || this.rebirthConfirm.visible || this.tractorConfirm.visible;
     }
@@ -827,6 +846,15 @@ export class DigHud extends PIXI.Container {
         this.holdSale(amount, 0);
         DigProgress.claimReward(id);
         if (id !== COLLECTION_REWARD) GameAnalytics.findClaimed(id);
+        DigAudio.play('buyCash');
+        this.flyCash(amount, from);
+    }
+
+    /** Cash given (a rewarded video's): paid now, flying in as coins from `from` (on screen). */
+    public giveCash(amount: number, from: PIXI.Point): void {
+        if (amount <= 0) return;
+        DigProgress.addEarned(amount);
+        this.holdSale(amount, 0);
         DigAudio.play('buyCash');
         this.flyCash(amount, from);
     }
@@ -1182,6 +1210,15 @@ export class DigHud extends PIXI.Container {
         return holder;
     }
 
+    /** The wheel's reach (from its sideSpot calls) and the cash card's (setSideCard): the left column holds both. */
+    private wheelReach?: { width: number; above: number; chestGap: number; chestBelow: number };
+    private sideCard?: { width: number; above: number; below: number };
+
+    /** The cash card's reach (its width, over and under its centre at its biggest): kept in the column under the wheel. */
+    public setSideCard(width: number, above: number, below: number): void {
+        this.sideCard = { width, above, below };
+    }
+
     /**
      * Where the lucky wheel and the reward chest go, clear of everything else on the HUD: the right edge is full (cash,
      * backpack, achievements, map, the ad card, the phone, the tool), so the left edge, between the top-left buttons and the
@@ -1189,18 +1226,54 @@ export class DigHud extends PIXI.Container {
      * reach over / under its centre; `chestGap`: centre to the chest's centre; `chestBelow`: the chest's reach under it.
      */
     public sideSpot(width: number, above: number, chestGap: number, chestBelow: number): { x: number; y: number } | null {
+        this.wheelReach = { width, above, chestGap, chestBelow };
+        return this.sideLayout()?.wheel ?? null;
+    }
+
+    /** Where the cash card goes (and how big): in the wheel's column, under the chest, never over it or the stickers. */
+    public cardSpot(): { x: number; y: number; scale: number } | null {
+        return this.sideLayout()?.card ?? null;
+    }
+
+    /**
+     * The left column, top to bottom: the wheel, its chest, the cash card, centred between the top-left buttons and the
+     * stickers. Too short for all three: the wheel at the column's top and the card shrunk into what's left (down to
+     * SIDE.minCard), else the card in the column next to the stickers; too short for the wheel: the wheel there instead
+     * and the card shrunk into the column.
+     */
+    private sideLayout(): { wheel: { x: number; y: number }; card: { x: number; y: number; scale: number } } | null {
         const screen = Game.overlayScreenData;
         if (!screen) return null;
-        const need = above + chestGap + chestBelow;
+        const wheel = this.wheelReach ?? { width: 0, above: 0, chestGap: 0, chestBelow: 0 };
+        const card = this.sideCard ?? { width: 0, above: 0, below: 0 };
+        const wheelNeed = wheel.above + wheel.chestGap + wheel.chestBelow;
+        const cardNeed = card.above + card.below;
         const top = screen.topLeft.y + SIDE.top;
         const stickerTop = screen.topLeft.y + screen.height - STICKER.margin - STICKER.size * 4 - STICKER.gap * 3;
         const bottom = stickerTop - SIDE.gap;
-        if (bottom - top >= need) {
-            return { x: screen.topLeft.x + SIDE.margin + width / 2, y: top + (bottom - top - need) / 2 + above };
+        const room = bottom - top;
+        const left = screen.topLeft.x + SIDE.margin;
+        const next = screen.topLeft.x + STICKER.margin + STICKER.size + SIDE.gap;
+        const screenBottom = screen.topLeft.y + screen.height - STICKER.margin;
+        if (wheelNeed + SIDE.gap + cardNeed <= room) {
+            const start = top + (room - wheelNeed - SIDE.gap - cardNeed) / 2;
+            return {
+                wheel: { x: left + wheel.width / 2, y: start + wheel.above },
+                card: { x: left + card.width / 2, y: start + wheelNeed + SIDE.gap + card.above, scale: 1 },
+            };
         }
+        if (wheelNeed <= room) {
+            const wheelSpot = { x: left + wheel.width / 2, y: top + wheel.above };
+            const cardTop = top + wheelNeed + SIDE.gap;
+            const scale = Math.min(1, (bottom - cardTop) / Math.max(cardNeed, 1));
+            if (scale >= SIDE.minCard) return { wheel: wheelSpot, card: { x: left + card.width * scale / 2, y: cardTop + card.above * scale, scale } };
+            const nextScale = Math.min(1, (screenBottom - top) / Math.max(cardNeed, 1));
+            return { wheel: wheelSpot, card: { x: next + card.width * nextScale / 2, y: screenBottom - card.below * nextScale, scale: nextScale } };
+        }
+        const scale = Math.max(0.3, Math.min(1, room / Math.max(cardNeed, 1)));
         return {
-            x: screen.topLeft.x + STICKER.margin + STICKER.size + SIDE.gap + width / 2,
-            y: screen.topLeft.y + screen.height - STICKER.margin - need + above,
+            wheel: { x: next + wheel.width / 2, y: screenBottom - wheelNeed + wheel.above },
+            card: { x: left + card.width * scale / 2, y: top + Math.max(0, room - cardNeed * scale) / 2 + card.above * scale, scale },
         };
     }
 

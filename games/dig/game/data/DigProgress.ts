@@ -525,6 +525,11 @@ export const DigProgress = {
         this.scheduleSave();
     },
 
+    /** A bag of cash for a video (the cash offer): what the next level pays. */
+    get cashBag(): number {
+        return tidyPrice(DIG.levels.cash.base * Math.pow(this.level + 1, DIG.levels.cash.power) * this.valueFactor);
+    },
+
     /** Debug: experience enough for the next level. */
     levelUp(): void {
         const { into, need } = this.levelNow;

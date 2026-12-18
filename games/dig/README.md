@@ -301,8 +301,14 @@ are translated through keys like `tool_<id>` — **add the key to `en.json` when
 - **Platforms** come from `VITE_PLATFORM` (`platforms.config.json`). Local runs and cached builds use the **mock
   platform**: every SDK call is logged to the console as `[Mock]`, commercial breaks resolve at once, and rewarded
   videos show a 1-second placeholder before paying out.
-- **Ads**: a rewarded video behind **SELL x2**; a commercial break only after a BUY tap (never in the tutorial, at
-  most every 3 minutes).
+- **Ads** (YouTube review: interstitials only at natural pauses, no cooldowns, as many rewarded as possible):
+  - **Interstitials** (`game/ads/Interstitial.ts`): when a menu window opens from its button (POWER-UPS, wardrobe,
+    map, achievements, wheel...) and when a window closes. Never in the middle of play: none on a level-up, a new
+    zone or a task done. No cooldown (the platform decides); none during the tutorial.
+  - **Rewarded**: SELL x2 (the phone), POWER-UPS rows you can't afford (FREE with video), the wheel, the reward
+    chest, power chests, the tractor and wardrobe items, the cosmetic card (right), and the cash card (left,
+    `game/ui/CashOffer.ts`): x2 a level-up's or a task's cash for a short while, and a bag of cash now and then.
+    Cards leave by themselves: no claim screens.
 - **Analytics** (`game/analytics/GameAnalytics.ts`, sent to Poki): the numbered tutorial funnel, play-time
   milestones, purchases, boosts, mines, finds, achievements, bag full / blocked rock, ads. The file's header table
   lists every event — add new ones there.

@@ -13,12 +13,14 @@ import { DigAudio } from '../audio/DigAudio';
 const WIDTH = 760;
 const HEIGHT = 690;
 export const UPGRADE_LIST_SIZE = { width: WIDTH, height: HEIGHT };
-const ROW = { width: 712, height: 88, step: 96, perPage: 5, firstY: -HEIGHT / 2 + 108 };
+const ROW = { width: 712, height: 88, step: 94, perPage: 5, firstY: -HEIGHT / 2 + 100 };
 const AT = { icon: -304, frame: 72, art: 52, text: -250, textWidth: 396, button: 270, buttonWidth: 156 };
 const BAR = { width: 396, height: 9, most: 25 };
 const COLORS = { done: 0x5fd35a, next: 0xffd86b, todo: 0x4a5263 };
-const PAGER_Y = HEIGHT / 2 - 148;
-const FOOTER_Y = HEIGHT / 2 - 98;
+/** The page arrows (50 tall) clear of the last row, the footer line under them, the action button along the bottom. */
+const PAGER_Y = ROW.firstY + (ROW.perPage - 1) * ROW.step + ROW.height / 2 + 34;
+const FOOTER_Y = HEIGHT / 2 - 96;
+const FOOTER_ALONE_Y = HEIGHT / 2 - 62;
 const ACTION = { y: HEIGHT / 2 - 48, width: 420, height: 68 };
 
 export interface UpgradeRow {
@@ -103,7 +105,7 @@ export class UpgradeList extends PIXI.Container {
         }
         const footer = UiKit.fit(UiKit.text('upgrades', 'itemInfo', { text: this.spec.footer() }), WIDTH - 60);
         footer.anchor.set(0.5);
-        footer.y = this.spec.action ? FOOTER_Y : FOOTER_Y + 34;
+        footer.y = this.spec.action ? FOOTER_Y : FOOTER_ALONE_Y;
         this.body.addChild(footer);
         const purse = this.spec.purse?.();
         if (purse) {
